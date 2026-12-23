@@ -109,39 +109,42 @@ export function getMemoryShardColor(rs, i) {
     return _palette[rs.memoryShardColor[i]];
 }
 
+/** One shard around (0, 0). */
+export function drawMemoryShard(ctx, color) {
+    // Glow
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = color;
+
+    // Diamond
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(0, 15);
+    ctx.lineTo(-10, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner highlight
+    ctx.fillStyle = '#fff';
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-5, 0);
+    ctx.closePath();
+    ctx.fill();
+}
+
+/** Same for every shard: they float together. */
+export const memoryShardBob = () => Math.sin(viewNow() / 500) * 5;
+
 export function drawMemoryShards(ctx, rs) {
-    // floatOffset is global (Date.now() based), same for every shard.
-    const floatOffset = Math.sin(viewNow() / 500) * 5;
     for (let i = 0; i < rs.memoryShardCount; i++) {
-        const color = _palette[rs.memoryShardColor[i]];
         ctx.save();
-        ctx.translate(rs.memoryShardX[i], rs.memoryShardY[i] + floatOffset);
-
-        // Glow
-        ctx.shadowBlur = 20;
-        ctx.shadowColor = color;
-
-        // Diamond
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(0, -15);
-        ctx.lineTo(10, 0);
-        ctx.lineTo(0, 15);
-        ctx.lineTo(-10, 0);
-        ctx.closePath();
-        ctx.fill();
-
-        // Inner highlight
-        ctx.fillStyle = '#fff';
-        ctx.globalAlpha = 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, -8);
-        ctx.lineTo(5, 0);
-        ctx.lineTo(0, 8);
-        ctx.lineTo(-5, 0);
-        ctx.closePath();
-        ctx.fill();
-
+        ctx.translate(rs.memoryShardX[i], rs.memoryShardY[i] + memoryShardBob());
+        drawMemoryShard(ctx, _palette[rs.memoryShardColor[i]]);
         ctx.restore();
     }
 }

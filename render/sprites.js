@@ -4,6 +4,8 @@
 import { drawCoin, COIN_BOX, goldDropBob } from '../core/systems/goldDropSystem.js';
 import { drawDot, DOT_SIZE, particleColor } from '../core/systems/particleSystem.js';
 import { CRIT_PULSE, drawOutlinedText, floatingTextFont, floatingTextLook } from '../core/systems/floatingTextSystem.js';
+import { drawEnemyBody, enemyGradient, enemyOutline, hasOwnArt } from '../core/systems/enemyArt.js';
+import { ENEMY_FLAG, getEnemyPaletteColor, getEnemySubType } from '../core/systems/enemySystem.js';
 import { viewNow } from '../core/viewClock.js';
 import { rgba } from './color.js';
 
@@ -11,7 +13,10 @@ const BYTES = 32; // rect 4×f32, uv 4×u16, tint 4×u8, angle f32
 const COIN_FRAMES = 40; // over a quarter turn: one simulation step each
 const TEXT_PAD = 8; // room for the outline
 
+const RADIUS_STEP = 4; // enemies are painted in sizes this far apart and scaled a little
+
 const WHITE = [255, 255, 255, 255];
+const turn = Math.PI * 2;
 
 export function createSprites(device, atlas) {
     const { gl } = device;
@@ -80,6 +85,63 @@ export function createSprites(device, atlas) {
         });
     }
 
+    // Pictures around their own middle: `half` = half the size.
+    const centred = (key, half, draw) => atlas.get(key) || atlas.add(key, half * 2, half * 2, c => { c.translate(half, half); draw(c); });
+    const place = (pic, half, x, y, color, opacity, scaleX = 1, scaleY = scaleX, angle = 0) => add(pic, x - half * scaleX, y - half * scaleY, color, opacity, scaleX, scaleY, angle);
+
+    // White, to be tinted. `dashed` rings turn with nothing and keep their dash length.
+    const ring = (x, y, radius, width, color, opacity, dashed = false) => {
+        const r = Math.ceil(radius / 8) * 8, half = r + width;
+        place(centred(`ring${r}:${width}:${dashed}`, half, c => {
+            c.strokeStyle = '#fff'; c.lineWidth = width;
+            if (dashed) c.setLineDash([5, 5]);
+            c.beginPath(); c.arc(0, 0, r, 0, turn); c.stroke();
+        }), half, x, y, color, opacity, radius / r);
+    };
+    const bar = (x, y, length, width, color, opacity, angle) => place(centred('bar', 4, c => { c.fillStyle = '#fff'; c.fillRect(-4, -4, 8, 8); }), 4, x, y, color, opacity, length / 8, width / 8, angle);
+
+    /** A standard enemy, as Enemy.draw paints it. `lit`: real light falls on it. */
+    function enemy(rs, i, target, lit) {
+        const x = rs.enemyX[i], y = rs.enemyY[i], r = rs.enemyRadius[i], sides = rs.enemySides[i], alpha = rs.enemyAlpha[i];
+        const elite = (rs.enemyFlags[i] & ENEMY_FLAG.IS_ELITE) && rs.enemyEliteType[i];
+        if (elite) {
+            ring(x, y, r + 10, 3, rgba(elite.color), 1, true);
+            place(centred('crown', 16, c => { c.font = '20px Arial'; c.textAlign = 'center'; c.fillText('👑', 0, 7); }), 16, x, y - r - 17, WHITE, 1);
+        }
+        const angle = Math.atan2(target.y - y, target.x - x);
+        const size = Math.ceil(r / RADIUS_STEP) * RADIUS_STEP, half = size + 3, scale = r / size, color = getEnemyPaletteColor(rs.enemyColor[i]);
+        place(centred(`enemy${color}:${sides}:${size}:${lit}`, half, c => drawEnemyBody(c, enemyGradient(c, color, size, lit ? 0 : undefined), sides, size)),
+            half, x, y, WHITE, alpha, scale, scale, angle);
+
+        const flash = rs.enemyHitFlashTimer[i], stacks = rs.enemyPoisonStacks[i];
+        const cover = (tint, opacity) => place(centred(`cover${sides}:${size}`, half, c => { c.fillStyle = '#fff'; enemyOutline(c, sides, size); c.fill(); }), half, x, y, tint, opacity, scale, scale, angle);
+        if (flash > 0) cover(WHITE, flash / 6 * 0.7);
+        if (stacks > 0) {
+            const heavy = Math.min(1, stacks / 100), t = rs.frame;
+            cover(rgba('#39d353'), 0.25 + heavy * 0.35);
+            ring(x, y, r + 4 + Math.sin(t * 0.18) * 3, 3, rgba('#76ff03'), 0.4 + heavy * 0.45);
+            if (heavy > 0.3) {
+                const bubbles = Math.floor(1 + heavy * 3), s = Math.sin(angle), k = Math.cos(angle);
+                for (let b = 0; b < bubbles; b++) {
+                    const bx = Math.cos(b / bubbles * turn + t * 0.04) * r * 0.6, by = 6 - (t * 0.8 + b * 37) % (r * 2 + 12);
+                    place(dot(), DOT_SIZE / 2, x + bx * k - by * s, y + bx * s + by * k, rgba('#b9f6ca'), 0.7 * heavy, (4 + heavy * 4) / DOT_SIZE);
+                }
+            }
+        }
+
+        const type = getEnemySubType(rs, i);
+        if (type === 'SNIPER') bar(x + Math.cos(angle) * 200, y + Math.sin(angle) * 200, 400, 1, rgba('red'), 0.3, angle);
+        else if (type === 'BOMBER') ring(x, y, r + Math.sin(rs.frame * 0.2) * 5, 2, rgba('orange'), alpha);
+        else if (type === 'SHIELDER') {
+            const a = angle + rs.frame * 0.1;
+            bar(x + Math.cos(a) * (r + 10), y + Math.sin(a) * (r + 10), 10, 20, rgba('#95a5a6'), alpha, a);
+        }
+
+        // Online: the server's hits, shown as a disc.
+        const hit = (rs.enemyFlags[i] & ENEMY_FLAG.GHOST) && rs.enemyExtras[i]?._hitFlash;
+        if (hit > 0) place(centred(`cover0:${size}`, half, c => { c.fillStyle = '#fff'; enemyOutline(c, 0, size); c.fill(); }), half, x, y, WHITE, hit / 6 * 0.55, scale * 1.05);
+    }
+
     return {
         get count() { return count; },
         begin() { count = 0; },
@@ -113,6 +175,14 @@ export function createSprites(device, atlas) {
                 const scale = look.size * look.pulse / size;
                 add(pic, rs.floatingTextX[i] - TEXT_PAD * scale, rs.floatingTextY[i] - (TEXT_PAD + size) * scale,
                     rgba(look.color), look.alpha, scale, scale);
+            }
+        },
+
+        /** Every enemy that no DLC paints itself. */
+        enemies(rs, lit) {
+            for (let i = 0; i < rs.enemyCount; i++) {
+                if (rs.enemyExtras[i]?._netHidden || !(rs.enemyRadius[i] > 0) || hasOwnArt(getEnemySubType(rs, i))) continue;
+                enemy(rs, i, rs.player, lit);
             }
         },
 

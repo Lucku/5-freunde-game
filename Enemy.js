@@ -9,7 +9,7 @@
 import { FloatingText } from './Entities/FloatingText.js';
 import { Particle } from './Entities/Particle.js';
 import { Projectile } from './Entities/Projectile.js';
-import { shadeColor } from './Utils.js';
+import { drawEnemyBody, enemyGradient, enemyOutline, hasOwnArt } from './core/systems/enemyArt.js';
 import { runState, hazardTargets } from './RunState.js';
 import {
     allocEnemySlot, copyToEnemySlot, registerEnemyPrototype, acquireEnemySlot, MAX_ENEMIES,
@@ -452,11 +452,7 @@ class Enemy {
 
     draw() {
         // DLC Hook: Draw
-        if (window.ENEMY_LOGIC && window.ENEMY_LOGIC[this.subType] && typeof window.ENEMY_LOGIC[this.subType].draw === 'function') {
-            if (window.ENEMY_LOGIC[this.subType].draw(ctx, this)) {
-                return;
-            }
-        }
+        if (hasOwnArt(this.subType) && window.ENEMY_LOGIC[this.subType].draw(ctx, this)) return;
 
         ctx.save(); ctx.translate(this.x, this.y);
 
@@ -487,57 +483,15 @@ class Enemy {
 
         ctx.globalAlpha = this.alpha;
 
-        // 3D body — radial gradient lit from top-left (cached per enemy instance)
-        if (!this._bodyGradient) {
-            const r = this.radius;
-            const g = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.04, 0, 0, r);
-            g.addColorStop(0,    shadeColor(this.color, +55));
-            g.addColorStop(0.50, this.color);
-            g.addColorStop(1,    shadeColor(this.color, -60));
-            this._bodyGradient = g;
-        }
-        ctx.fillStyle = this._bodyGradient;
-        ctx.strokeStyle = '#111';
-        ctx.lineWidth = 2;
-
-        ctx.beginPath();
-        if (this.sides === 0) {
-            ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-        } else {
-            ctx.moveTo(this.radius, 0);
-            for (let i = 1; i <= this.sides; i++) {
-                ctx.lineTo(this.radius * Math.cos(i * 2 * Math.PI / this.sides), this.radius * Math.sin(i * 2 * Math.PI / this.sides));
-            }
-        }
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-
-        // Evil glowing eye slits — angled inward (angry expression)
-        const _er = this.radius;
-        ctx.save();
-        ctx.shadowColor = '#ff2200';
-        ctx.shadowBlur = 4;
-        ctx.strokeStyle = '#ff4400';
-        ctx.lineWidth = Math.max(1.5, _er * 0.09);
-        ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(_er * 0.20, -_er * 0.12); ctx.lineTo(_er * 0.48, -_er * 0.30); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(_er * 0.20,  _er * 0.12); ctx.lineTo(_er * 0.48,  _er * 0.30); ctx.stroke();
-        ctx.restore();
+        this._bodyGradient ||= enemyGradient(ctx, this.color, this.radius); // cached per enemy
+        drawEnemyBody(ctx, this._bodyGradient, this.sides, this.radius);
 
         // Hit flash — white overlay that fades over 6 frames
         if (this.hitFlashTimer > 0) {
             ctx.save();
             ctx.globalAlpha = (this.hitFlashTimer / 6) * 0.7;
             ctx.fillStyle = '#fff';
-            ctx.beginPath();
-            if (this.sides === 0) {
-                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-            } else {
-                ctx.moveTo(this.radius, 0);
-                for (let i = 1; i <= this.sides; i++) {
-                    ctx.lineTo(this.radius * Math.cos(i * 2 * Math.PI / this.sides), this.radius * Math.sin(i * 2 * Math.PI / this.sides));
-                }
-            }
-            ctx.closePath();
+            enemyOutline(ctx, this.sides, this.radius);
             ctx.fill();
             ctx.restore();
         }
@@ -550,16 +504,7 @@ class Enemy {
             // Green body tint
             ctx.globalAlpha = 0.25 + stackPct * 0.35;
             ctx.fillStyle = '#39d353';
-            ctx.beginPath();
-            if (this.sides === 0) {
-                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-            } else {
-                ctx.moveTo(this.radius, 0);
-                for (let i = 1; i <= this.sides; i++) {
-                    ctx.lineTo(this.radius * Math.cos(i * 2 * Math.PI / this.sides), this.radius * Math.sin(i * 2 * Math.PI / this.sides));
-                }
-            }
-            ctx.closePath();
+            enemyOutline(ctx, this.sides, this.radius);
             ctx.fill();
 
             // Pulsing toxic ring
@@ -600,9 +545,7 @@ class Enemy {
             // Laser sight
             ctx.globalAlpha = 0.3;
             ctx.strokeStyle = 'red'; ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(0, 0);
-            const angle = Math.atan2(player.y - this.y, player.x - this.x);
-            ctx.lineTo(Math.cos(angle) * 400, Math.sin(angle) * 400);
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(400, 0); // turned towards the player already
             ctx.stroke();
         }
         if (this.subType === 'BOMBER') {

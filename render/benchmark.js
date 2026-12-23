@@ -5,18 +5,11 @@
 //
 // The settings used here are never saved.
 
+import { clearStage as stage, enterStage } from './stage.js';
+
 const LEVELS = ['high', 'medium', 'low'];
 const SETTLE_MS = 1500, MEASURE_MS = 6000;
-const GPU_BUDGET_MS = 10, STUTTER_MS = 50;
-
-function stage(biome) {
-    TestingGrounds.clearAll();
-    window.currentBiomeType = biome;
-    arena.generate(biome, 1);
-    Object.assign(player, { x: 1500, y: 1500, aimAngle: 0, isInvincible: true, xp: 0, maxXp: 1e9 }); // no level-ups: they pause
-    player.controller = { getInput: () => ({ x: 0, y: 0, aimAngle: player.aimAngle, usingGamepad: true }) };
-    window.waveTimer = 1e9;
-}
+const GPU_BUDGET_MS = 10, STUTTER_MS = 50, FLUENT_MS = 17.5; // a little over 60 fps' 16.7
 
 function shoot() {
     player.aimAngle += 0.3;
@@ -58,12 +51,22 @@ export function summarize(values) {
     return { p50: at(0.5), p95: at(0.95), max: at(1) };
 }
 
-/** The best level that stays within the budget in every scene, or null. */
+/**
+ * The best level that stays within the GPU budget in every scene and does not
+ * cost frames compared with `low`, or null. Frames that are just as late on
+ * `low` are not the lighting's fault.
+ */
 export function recommend(rows) {
+    const low = scene => rows.find(r => r.scene === scene && r.level === 'low');
     return LEVELS.find(level => {
         const mine = rows.filter(r => r.level === level);
-        return mine.length && mine.every(r => r.gpu.p95 <= GPU_BUDGET_MS && r.frame.p95 < 1.3 * r.refresh);
+        return mine.length && mine.every(r => r.samples && r.gpu.p95 <= GPU_BUDGET_MS && r.frame.p50 <= 1.2 * low(r.scene).frame.p50);
     }) || null;
+}
+
+/** Scenes below 60 fps even on `low`: too much work outside the lighting. */
+export function slowScenes(rows) {
+    return rows.filter(r => r.level === 'low' && r.frame.p50 > FLUENT_MS).map(r => r.scene);
 }
 
 function measure(scene) {
@@ -87,7 +90,7 @@ function measure(scene) {
 }
 
 function report(rows, gl) {
-    const ms = v => v.toFixed(1).padStart(6), best = recommend(rows);
+    const ms = v => v.toFixed(1).padStart(6), best = recommend(rows), slow = slowScenes(rows);
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     const lines = [
         `5 Freunde ${window.APP_VERSION}, lighting benchmark`,
@@ -98,7 +101,9 @@ function report(rows, gl) {
         ...rows.map(r => `${r.scene.padEnd(7)} ${r.level.padEnd(8)} ${ms(r.frame.p50)}${ms(r.frame.p95)}${ms(r.frame.max)}    ${ms(r.gpu.p50)}${ms(r.gpu.p95)}${ms(r.gpu.max)}${r.samples ? '' : '  no GPU timer'}`),
         '',
         `Goal: GPU p95 at most ${GPU_BUDGET_MS} ms, no frame over ${STUTTER_MS} ms.`,
-        best ? `Best level within the goal: ${best}` : 'No level reaches the goal.',
+        !rows.some(r => r.samples) ? 'This computer has no GPU timer: no recommendation.'
+            : best ? `Best lighting level: ${best}` : 'No lighting level reaches the goal.',
+        ...(slow.length ? [`Below 60 fps at every level, so not because of the lighting: ${slow.join(', ')}`] : []),
     ];
     return lines.join('\n');
 }
@@ -109,22 +114,16 @@ export async function runBenchmark() {
     document.body.appendChild(box);
     const text = t => { box.textContent = t; };
     try {
-        if (!gameRenderer.active) throw new Error('the GPU renderer is off or not available');
         // One pixel per CSS pixel: 1280 x 800 on the Steam Deck.
         Object.assign(gameConfig, { renderScale: 1, postFX: true, pauseOnFocusLoss: false });
-        window.selectedHeroType = 'fire';
-        document.getElementById('menu-overlay').style.display = 'none';
-        window.isTestingMode = true;
-        await startGame('TESTING');
-        window.gamePaused = false;
-        window.setUIState('GAME');
+        await enterStage();
 
         const rows = [], total = LEVELS.length * Object.keys(SCENES).length;
         for (const [scene, run] of Object.entries(SCENES)) {
             for (const level of LEVELS) {
                 text(`Measuring ${rows.length + 1} of ${total}: ${scene}, ${level}`);
                 gameConfig.lighting = level;
-                rows.push({ scene, level, refresh: 1000 / 60, ...await measure(run) });
+                rows.push({ scene, level, ...await measure(run) });
             }
         }
         const result = report(rows, gameRenderer.device.gl), { fs, path, appSavePath } = window.Platform || {};

@@ -43,11 +43,14 @@ export function createLights() {
 
         /**
          * A light with a lifetime: `ttl` in milliseconds, fading out.
-         * `z` and `radius` in world units, `color` as in CSS.
+         * `z` and `radius` in world units, `color` as in CSS. Returns the light,
+         * so that a tool can move it (with `ttl: Infinity`).
          */
         add({ x, y, z = 40, radius = 160, color = '#fff', intensity = 1, flicker = 0, shadow = false, priority = PRIORITY.spell, ttl = 250 }) {
             if (flashes.length === MAX_FLASHES) flashes.shift();
-            flashes.push({ x, y, z, radius, color, intensity, flicker, shadow, priority, ttl, born: viewNow() });
+            const flash = { x, y, z, radius, color, intensity, flicker, shadow, priority, ttl, born: viewNow() };
+            flashes.push(flash);
+            return flash;
         },
 
         begin() { used = 0; },

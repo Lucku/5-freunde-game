@@ -88,6 +88,7 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
         rgba16f: [gl.RGBA16F],        // light with a fourth value
         rgb11f:  [gl.R11F_G11F_B10F], // light, half the size
         rg16f:   [gl.RG16F],          // distances, offsets (signed)
+        rg8:     [gl.RG8],            // two fractions
     };
 
     function bindTexture(texture, unit = 0) {
@@ -102,17 +103,17 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
         bindTexture(texture);
     }
 
-    /** `bytes`: RGBA content of an rgba8 texture. */
-    function createTexture(width, height, { format = 'rgba8', filter = gl.LINEAR, wrapS = gl.CLAMP_TO_EDGE, wrapT = wrapS, bytes = null } = {}) {
+    /** `bytes`: RGBA content of an rgba8 texture. `mips`: with smaller copies, see shrink(). */
+    function createTexture(width, height, { format = 'rgba8', filter = gl.LINEAR, wrapS = gl.CLAMP_TO_EDGE, wrapT = wrapS, bytes = null, mips = false } = {}) {
         const texture = { handle: gl.createTexture(), width, height };
         const [internal, layout, type] = FORMATS[format];
         editTexture(texture);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, internal, width, height);
+        gl.texStorage2D(gl.TEXTURE_2D, mips ? 1 + Math.floor(Math.log2(Math.max(width, height))) : 1, internal, width, height);
         if (bytes) {
             gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
             gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, layout, type, bytes);
         }
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapT);
@@ -126,11 +127,23 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
     }
 
-    function createTarget(width, height, options) {
+    /** Bring the smaller copies of a texture with `mips` up to date. */
+    function shrink(texture) {
+        editTexture(texture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+    }
+
+    /** `second`: format of another texture that shaders fill at the same time, as `target.second`. */
+    function createTarget(width, height, { second, ...options } = {}) {
         const target = createTexture(width, height, options);
+        if (second) target.second = createTexture(width, height, { format: second });
         target.framebuffer = gl.createFramebuffer();
         bindTarget(target);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.handle, 0);
+        if (second) {
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, target.second.handle, 0);
+            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        }
         return target;
     }
 
@@ -145,6 +158,7 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
 
     function free(texture) {
         if (!texture) return;
+        free(texture.second);
         if (texture.framebuffer) gl.deleteFramebuffer(texture.framebuffer);
         gl.deleteTexture(texture.handle);
         bound.textures = bound.textures.map(t => (t === texture ? null : t));
@@ -212,6 +226,6 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
     reset();
     return {
         gl, get hdr() { return hdr; }, // can draw into float targets
-        addProgram, programsReady, use, createTexture, createTarget, upload, free, bindTexture, bindTarget, blend, pass, timer,
+        addProgram, programsReady, use, createTexture, createTarget, upload, shrink, free, bindTexture, bindTarget, blend, pass, timer,
     };
 }

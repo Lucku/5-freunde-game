@@ -3,6 +3,7 @@ precision highp float;
 // Drawing + light = picture in HDR.
 uniform sampler2D uAlbedo; // the world as drawn
 uniform sampler2D uRelief;
+uniform sampler2D uMaterial; // gloss, glow
 uniform sampler2D uShade;
 uniform sampler2D uLight;
 uniform sampler2D uNoise;
@@ -32,6 +33,8 @@ void main() {
     float onGround = 1.0 - smoothstep(0.05, 0.4, g.a), low = 1.0 - smoothstep(0.6, 0.9, g.a);
     float sun = 1.0 - max(shade.r * low, shade.b * onGround);
     float key = max(dot(n, uSun), 0.0) / uSun.z;
+    vec2 material = texture(uMaterial, vUV).rg;
+    key += pow(max(dot(n, normalize(uSun + vec3(0.0, 0.0, 1.0))), 0.0), mix(8.0, 90.0, material.r)) * material.r * 3.0;
     vec3 light = (uAmbient + uKey * key * sun) * (1.0 - 0.55 * shade.g * onGround) + points.rgb;
     // Characters stand out from the ground, unless they are bright already.
     light *= 1.0 + 0.3 * smoothstep(0.2, 0.5, g.a) * low * (1.0 - max(drawn.r, max(drawn.g, drawn.b)));
@@ -39,8 +42,11 @@ void main() {
     // Bright drawings are light sources: shots, eyes, health bars, numbers.
     vec3 surface = toLinear(drawn);
     float glow = smoothstep(uGlow, 1.0, max(drawn.r, max(drawn.g, drawn.b)));
+    // Bodies are lit even if they are bright; what shines on them is painted as such.
+    float shines = material.g * smoothstep(0.55, 0.95, max(drawn.r, max(drawn.g, drawn.b)));
+    glow = max(glow * (1.0 - 0.85 * smoothstep(0.2, 0.5, g.a) * low), shines);
     // All of them by the same amount, or symbols would fade into their background.
-    vec3 lit = surface * mix(light, vec3(1.2), glow);
+    vec3 lit = surface * mix(light, vec3(1.2 + 1.8 * shines), glow);
     // The edges of blocks catch a little light, so black walls show on black ground.
     lit += (0.03 * uAmbient + 0.02 * points.rgb) * (1.0 - low) * dot(slope, slope);
 

@@ -121,21 +121,25 @@ export function updatePowerUps(rs) {
     }
 }
 
+/** One power-up around (0, 0). */
+export function drawPowerUp(ctx, ti) {
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = 'white';
+    ctx.fillStyle = _COLORS[ti];
+    ctx.beginPath();
+    ctx.arc(0, 0, POWERUP_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0; // icon strokes/fills shouldn't bloom like the disc
+    drawPowerUpIcon(ctx, ti, POWERUP_RADIUS);
+}
+
+export const powerUpBob = (rs, i) => Math.sin(rs.frame * 0.1 + rs.powerUpOscill[i]) * 5;
+
 export function drawPowerUps(ctx, rs) {
-    const f = rs.frame;
     for (let i = 0; i < rs.powerUpCount; i++) {
-        const ti = rs.powerUpType[i];
-        const oy = Math.sin(f * 0.1 + rs.powerUpOscill[i]) * 5;
         ctx.save();
-        ctx.translate(rs.powerUpX[i], rs.powerUpY[i] + oy);
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = 'white';
-        ctx.fillStyle = _COLORS[ti];
-        ctx.beginPath();
-        ctx.arc(0, 0, POWERUP_RADIUS, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0; // icon strokes/fills shouldn't bloom like the disc
-        drawPowerUpIcon(ctx, ti, POWERUP_RADIUS);
+        ctx.translate(rs.powerUpX[i], rs.powerUpY[i] + powerUpBob(rs, i));
+        drawPowerUp(ctx, rs.powerUpType[i]);
         ctx.restore();
     }
 }

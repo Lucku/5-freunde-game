@@ -242,6 +242,26 @@ export function updateCompanions(rs) {
     }
 }
 
+/** The companion itself around (0, 0), without beam and tether. */
+export function drawCompanionBody(ctx, color) {
+    ctx.beginPath();
+    ctx.arc(0, 0, COMPANION_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Glow
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = color;
+    ctx.fill();
+
+    // Visor
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-10, -4, 20, 8);
+}
+
 export function drawCompanions(ctx, rs) {
     for (let i = 0; i < rs.companionCount; i++) {
         if (!rs.companionActive[i]) continue;
@@ -275,23 +295,8 @@ export function drawCompanions(ctx, rs) {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Body
-        ctx.beginPath();
-        ctx.arc(cx, cy, COMPANION_RADIUS, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Glow
-        ctx.shadowBlur = 10;
-        ctx.shadowColor = color;
-        ctx.fill();
-
-        // Visor
-        ctx.fillStyle = '#000';
-        ctx.fillRect(cx - 10, cy - 4, 20, 8);
+        ctx.translate(cx, cy);
+        drawCompanionBody(ctx, color);
 
         ctx.restore();
     }

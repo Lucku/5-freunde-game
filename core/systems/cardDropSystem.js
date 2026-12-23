@@ -71,32 +71,35 @@ export function updateCardDrops(rs) {
     }
 }
 
+/** One card around (0, 0). */
+export function drawCard(ctx, color) {
+    // Card body
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-10, -14, 20, 28);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-10, -14, 20, 28);
+
+    ctx.fillStyle = color;
+    ctx.fillRect(-8, -12, 16, 24);
+
+    // Icon
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('C', 0, 1);
+}
+
 export function drawCardDrops(ctx, rs) {
     for (let i = 0; i < rs.cardDropCount; i++) {
         ctx.save();
         ctx.translate(rs.cardDropX[i], rs.cardDropY[i]);
         ctx.rotate(rs.cardDropAngle[i]);
         ctx.scale(rs.cardDropScale[i], rs.cardDropScale[i]);
-
-        // Card body
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(-10, -14, 20, 28);
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(-10, -14, 20, 28);
-
-        // Inner — colored by COLLECTOR_CARDS entry.
+        // Colored by COLLECTOR_CARDS entry.
         const card = (typeof COLLECTOR_CARDS !== 'undefined') ? COLLECTOR_CARDS[rs.cardDropKey[i]] : null;
-        ctx.fillStyle = card ? card.color : '#333';
-        ctx.fillRect(-8, -12, 16, 24);
-
-        // Icon
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 14px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('C', 0, 1);
-
+        drawCard(ctx, card ? card.color : '#333');
         ctx.restore();
     }
 }

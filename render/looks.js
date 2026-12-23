@@ -8,6 +8,7 @@
 //   glow       from which brightness on a drawing counts as glowing (0..1).
 //              Biomes with a light floor need a high value.
 //   rough      how uneven the ground is
+//   gloss      how smooth it is: 0 = earth, 1 = polished
 //   bloom      strength, tint
 //   grade      exposure, contrast, saturation, tint of the shadows and of the lights
 //
@@ -24,6 +25,7 @@ const NEUTRAL = {
     shafts: ['#ffffff', 0],
     glow: 0.8,
     rough: 0.5,
+    gloss: 0.15,
     bloom: [0.55, '#ffffff'],
     exposure: 1.15, contrast: 1.06, saturation: 1.05,
     shadows: '#ffffff', lights: '#ffffff',
@@ -32,28 +34,28 @@ const NEUTRAL = {
 const LOOKS = {
     // Base game
     fire:  { ambient: ['#a89296', 1.0], key: ['#ffdcc4', 0.8], fog: ['#a85a3a', 0.07], rough: 0.8, bloom: [0.8, '#ffd9b8'], shadows: '#ffe6e0', lights: '#fff2e2' },
-    water: { ambient: ['#7fa6d6', 1.0], key: ['#c8ecff', 0.8], fog: ['#2f8fd0', 0.07], shafts: ['#9fdcff', 0.050], rough: 0.4, shadows: '#e2ecff', lights: '#f0fbff' },
-    ice:   { ambient: ['#9fbbe0', 1.05], key: ['#eaf6ff', 0.85], fog: ['#cfe6ff', 0.06], glow: 0.95, rough: 0.35, bloom: [0.6, '#e2f1ff'], shadows: '#e0eaff', lights: '#f6fbff' },
+    water: { gloss: 0.7, ambient: ['#7fa6d6', 1.0], key: ['#c8ecff', 0.8], fog: ['#2f8fd0', 0.07], shafts: ['#9fdcff', 0.050], rough: 0.4, shadows: '#e2ecff', lights: '#f0fbff' },
+    ice:   { gloss: 0.8, ambient: ['#9fbbe0', 1.05], key: ['#eaf6ff', 0.85], fog: ['#cfe6ff', 0.06], glow: 0.95, rough: 0.35, bloom: [0.6, '#e2f1ff'], shadows: '#e0eaff', lights: '#f6fbff' },
     plant: { ambient: ['#8fb596', 1.0], key: ['#fff0b8', 0.9], fog: ['#7fc060', 0.05], shafts: ['#fff3b0', 0.060], rough: 0.7, shadows: '#e6f2e4', lights: '#fffbe8' },
-    metal: { ambient: ['#a9b2c2', 1.0], key: ['#ffe2b8', 0.8], fog: ['#8f8a80', 0.04], rough: 0.25, contrast: 1.1, saturation: 0.98 },
-    black: { ambient: ['#7a74a0', 2.2], key: ['#b9b0ff', 0.9], fog: ['#4a3a7a', 0.10], rough: 0.5, bloom: [0.75, '#e6dcff'], shadows: '#e4e0ff' },
+    metal: { gloss: 0.55, ambient: ['#a9b2c2', 1.0], key: ['#ffe2b8', 0.8], fog: ['#8f8a80', 0.04], rough: 0.25, contrast: 1.1, saturation: 0.98 },
+    black: { gloss: 0.45, ambient: ['#7a74a0', 2.2], key: ['#b9b0ff', 0.9], fog: ['#4a3a7a', 0.10], rough: 0.5, bloom: [0.75, '#e6dcff'], shadows: '#e4e0ff' },
 
     // DLC
     earth:     { ambient: ['#b8a58c', 1.0], key: ['#ffd9a0', 0.95], fog: ['#b8894f', 0.06], shafts: ['#ffdca0', 0.030], rough: 1, shadows: '#f4ece0' },
-    lightning: { ambient: ['#8088c0', 0.95], key: ['#cfd8ff', 0.7], fog: ['#5a66b0', 0.11], rough: 0.4, bloom: [0.75, '#dfe6ff'], shadows: '#e2e4ff' },
-    gravity:   { ambient: ['#9a7fc0', 1.9], key: ['#e2c8ff', 0.85], fog: ['#6a3aa0', 0.08], bloom: [0.75, '#f0dcff'], shadows: '#ece0ff' },
-    void:      { ambient: ['#6f94a8', 1.6], key: ['#a8f0ff', 0.75], fog: ['#0f6f7a', 0.08], bloom: [0.75, '#d8fbff'], shadows: '#e0f0f6' },
+    lightning: { gloss: 0.4, ambient: ['#8088c0', 0.95], key: ['#cfd8ff', 0.7], fog: ['#5a66b0', 0.11], rough: 0.4, bloom: [0.75, '#dfe6ff'], shadows: '#e2e4ff' },
+    gravity:   { gloss: 0.4, ambient: ['#9a7fc0', 1.9], key: ['#e2c8ff', 0.85], fog: ['#6a3aa0', 0.08], bloom: [0.75, '#f0dcff'], shadows: '#ece0ff' },
+    void:      { gloss: 0.5, ambient: ['#6f94a8', 1.6], key: ['#a8f0ff', 0.75], fog: ['#0f6f7a', 0.08], bloom: [0.75, '#d8fbff'], shadows: '#e0f0f6' },
     air:       { ambient: ['#c4d8f0', 0.95], key: ['#fff6dc', 0.75], fog: ['#ffffff', 0.06], shafts: ['#fff6d8', 0.025], glow: 0.97, rough: 0.2, exposure: 1.0, bloom: [0.3, '#ffffff'] },
-    spirit:    { ambient: ['#b8a27a', 0.95], key: ['#ffe29a', 0.9], fog: ['#c79a3a', 0.05], shafts: ['#ffe08a', 0.060], bloom: [0.7, '#fff0c8'], shadows: '#f6ecd8' },
-    chance:    { ambient: ['#a880b8', 0.95], key: ['#ffc0f0', 0.65], fog: ['#a02a90', 0.06], bloom: [0.85, '#ffdcf8'], saturation: 1.1 },
+    spirit:    { gloss: 0.35, ambient: ['#b8a27a', 0.95], key: ['#ffe29a', 0.9], fog: ['#c79a3a', 0.05], shafts: ['#ffe08a', 0.060], bloom: [0.7, '#fff0c8'], shadows: '#f6ecd8' },
+    chance:    { gloss: 0.6, ambient: ['#a880b8', 0.95], key: ['#ffc0f0', 0.65], fog: ['#a02a90', 0.06], bloom: [0.85, '#ffdcf8'], saturation: 1.1 },
     sound:     { ambient: ['#c6d6e6', 0.95], key: ['#fff4e4', 0.75], glow: 0.97, rough: 0.2, exposure: 1.0, bloom: [0.3, '#ffffff'] },
-    poison:    { ambient: ['#bccfae', 0.95], key: ['#fbffd8', 0.7], fog: ['#8fc04a', 0.10], glow: 0.97, exposure: 1.0, bloom: [0.3, '#f4ffdc'] },
-    time:      { ambient: ['#b09c88', 0.95], key: ['#ffe0ac', 0.8], fog: ['#a88a5a', 0.05], bloom: [0.7, '#fff0d4'] },
+    poison:    { gloss: 0.4, ambient: ['#bccfae', 0.95], key: ['#fbffd8', 0.7], fog: ['#8fc04a', 0.10], glow: 0.97, exposure: 1.0, bloom: [0.3, '#f4ffdc'] },
+    time:      { gloss: 0.35, ambient: ['#b09c88', 0.95], key: ['#ffe0ac', 0.8], fog: ['#a88a5a', 0.05], bloom: [0.7, '#fff0d4'] },
     love:      { ambient: ['#c094a8', 0.95], key: ['#ffd0d8', 0.8], fog: ['#d05a80', 0.05], bloom: [0.75, '#ffe0ea'] },
     psycho:    { ambient: ['#9a88b0', 1.7], key: ['#f0c8ff', 0.85], fog: ['#7a4a9a', 0.07], bloom: [0.7, '#f4e0ff'] },
     smoke:     { ambient: ['#a09c90', 0.9], key: ['#ffd8a0', 0.75], fog: ['#7a766a', 0.16], shafts: ['#ffd8a0', 0.025], saturation: 0.95 },
-    mirror:    { ambient: ['#8fb0d0', 0.95], key: ['#e6f6ff', 0.85], rough: 0.1, bloom: [0.75, '#e4f4ff'], contrast: 1.1 },
-    light:     { ambient: ['#c4b490', 0.95], key: ['#fff0c0', 0.9], fog: ['#d8b860', 0.04], shafts: ['#ffeeb0', 0.070], bloom: [0.7, '#fff4d4'] },
+    mirror:    { gloss: 0.9, ambient: ['#8fb0d0', 0.95], key: ['#e6f6ff', 0.85], rough: 0.1, bloom: [0.75, '#e4f4ff'], contrast: 1.1 },
+    light:     { gloss: 0.5, ambient: ['#c4b490', 0.95], key: ['#fff0c0', 0.9], fog: ['#d8b860', 0.04], shafts: ['#ffeeb0', 0.070], bloom: [0.7, '#fff4d4'] },
     thorn:     { ambient: ['#b0888c', 0.95], key: ['#ffd8c0', 0.8], fog: ['#a03a44', 0.05], rough: 0.7, bloom: [0.7, '#ffe0dc'] },
     dream:     { ambient: ['#a094d0', 1.0], key: ['#f0dcff', 0.75], fog: ['#8a7ae0', 0.08], shafts: ['#d8c8ff', 0.040], bloom: [0.85, '#ece0ff'] },
 };
@@ -96,7 +98,7 @@ export function lookOf(biome) {
         sun: [r.sun[0] / length * flat, r.sun[1] / length * flat, r.height],
         fog: [...linearRgb(r.fog[0]), r.fog[1]],
         shafts: scaled(r.shafts),
-        glow: r.glow, rough: r.rough,
+        glow: r.glow, rough: r.rough, gloss: r.gloss,
         bloom: scaled([r.bloom[1], r.bloom[0]]),
         exposure: r.exposure, contrast: r.contrast, saturation: r.saturation,
         shadows: hue(r.shadows), lights: hue(r.lights),

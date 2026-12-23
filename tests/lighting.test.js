@@ -1,16 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { runState } from '../RunState.js'; // first, as in game.js: the entity systems import it in a circle
 import { createLights, MAX_LIGHTS, PRIORITY } from '../render/lights.js';
-import { createScene, KIND, WARP } from '../render/scene.js';
+import { createScene, WARP } from '../render/scene.js';
+import { enemyForm, FORMS } from '../render/art.js';
 import { currentLook, lookOf } from '../render/looks.js';
 import { createLevelPicker } from '../render/level.js';
 import { createNoise } from '../render/noise.js';
 import { viewOf } from '../render/lighting.js';
-import { recommend } from '../render/benchmark.js';
+import { recommend, slowScenes } from '../render/benchmark.js';
 import { createDevice } from '../render/gl.js';
 import { createLayer } from '../render/layers.js';
 import { setViewSize } from '../core/view.js';
-import { advanceViewClock, setViewClock } from '../core/viewClock.js';
-import { runState } from '../RunState.js';
+import { advanceViewClock, setViewClock, viewNow } from '../core/viewClock.js';
+import { goldDropBob } from '../core/systems/goldDropSystem.js';
+import { powerUpBob } from '../core/systems/powerUpSystem.js';
 import { PROJ_FLAG, clearProjectiles, spawnProjectile } from '../core/systems/projectileSystem.js';
 
 // A canvas that knows hex colours, for render/color.js.
@@ -96,46 +99,121 @@ describe('light pool', () => {
 
 describe('scene for the lighting', () => {
     const arena = (extra = {}) => ({ obstacles: [], biomeZones: [], traps: [], ...extra });
-    const collect = (scene, tables, options) => {
-        scene.collect(runState, { arena: arena(), enemies: [], projectiles: [], ...tables }, everywhere, options);
+    // A form sheet without a canvas: hands out cells and notes what was asked for.
+    const sheet = (room = 99) => {
+        const asked = [], cell = painted => ({ x: 48, y: 48, half: 47, radius: 32, painted });
+        return {
+            asked, begin() { asked.length = 0; }, finish() {},
+            fixed(art) { asked.push(art); return cell(!!art.painted); },
+            live(x, y, radius, draw) { if (asked.filter(a => a === 'live').length >= room) return null; asked.push('live'); draw(); return { ...cell(false), radius }; },
+        };
+    };
+    const hero = { x: 500, y: 500, radius: 20, stats: { color: '#00ff00' }, draw() {} };
+    const slot = fields => ({ x: 600, y: 400, alpha: 1, sides: 6, radius: 20, subType: 'BASIC', color: '#ff0000', _slotIdx: () => 0, ...fields });
+    const collect = (scene, tables, options, from = sheet()) => {
+        scene.collect(runState, { arena: arena(), enemies: [], projectiles: [], ...tables }, everywhere, from, options);
         scene.lights.choose(everywhere, 8, options?.calm);
-        return { shapes: rows(scene.shapes), warps: rows(scene.warps), lights: rows(scene.lights.chosen) };
+        return { blocks: rows(scene.blocks), bodies: rows(scene.bodies), forms: Array.from({ length: scene.forms.count }, (_, i) => [...scene.forms.data.subarray(i * 12, i * 12 + 12)]), warps: rows(scene.warps), lights: rows(scene.lights.chosen) };
     };
     const saved = {};
-    beforeEach(() => { for (const k of ['player', 'player2', 'currentWeather']) { saved[k] = runState[k]; runState[k] = null; } clearProjectiles(runState); });
+    beforeEach(() => { for (const k of ['player', 'player2', 'currentWeather']) { saved[k] = runState[k]; runState[k] = null; } clearProjectiles(runState); runState.player = hero; });
     afterEach(() => { Object.assign(runState, saved); clearProjectiles(runState); });
 
     it('never gives away an enemy the player cannot see', () => {
-        const enemy = { x: 400, y: 300, radius: 20, color: '#ff0000', isElite: true, alpha: 1 };
-        expect(collect(createScene(), { enemies: [enemy] }).shapes).toHaveLength(1);
+        const enemy = slot({ x: 400, y: 300, isElite: true });
+        const alone = collect(createScene(), {});
+        expect(collect(createScene(), { enemies: [enemy] }).forms).toHaveLength(alone.forms.length + 1);
         for (const hidden of [{ alpha: 0.1 }, { isBurrowed: true }, { _netHidden: true }]) {
-            const seen = collect(createScene(), { enemies: [{ ...enemy, ...hidden }] });
-            expect(seen).toEqual({ shapes: [], warps: [], lights: [] });
+            expect(collect(createScene(), { enemies: [{ ...enemy, ...hidden }] })).toEqual(alone);
         }
     });
 
     it('builds obstacles where they block, and none where one can walk', () => {
-        const { shapes } = collect(createScene(), { arena: arena({ obstacles: [{ x: 100, y: 200, w: 60, h: 40 }, { x: 300, y: 200, w: 60, h: 40, solid: false }] }) });
-        expect(shapes).toHaveLength(1);
-        expect(shapes[0].slice(0, 5)).toEqual([130, 220, 30, 20, 0]);
-        expect(shapes[0][6]).toBe(KIND.obstacle);
+        const { blocks } = collect(createScene(), { arena: arena({ obstacles: [{ x: 100, y: 200, w: 60, h: 40 }, { x: 300, y: 200, w: 60, h: 40, solid: false }] }) });
+        expect(blocks).toHaveLength(1);
+        expect(blocks[0].slice(0, 4)).toEqual([130, 220, 30, 20]);
+    });
+
+    it('gives an enemy the relief of its picture, in its size and direction', () => {
+        const from = sheet(), { forms, bodies } = collect(createScene(), { enemies: [slot({ x: 500, y: 300, radius: 16 })] }, {}, from);
+        expect(from.asked[0]).toBe(enemyForm(6));
+        const [x, y, half, angle, , , scale, squeeze, height, , painted, radius] = forms[0];
+        expect([x, y, scale, squeeze, height, painted, radius]).toEqual([500, 300, 2, 1, 24, 1, 32]); // 32 texels for 16 units
+        expect(half).toBe(23.5);
+        expect(angle).toBeCloseTo(Math.PI / 2, 5); // the hero stands below
+        expect(bodies[0].slice(0, 3)).toEqual([500, 300, 16]);
+    });
+
+    it('draws moving art into the sheet: heroes, bosses, online bosses, DLC enemies', () => {
+        const drawn = [], thing = (name, extra) => ({ x: 600, y: 400, radius: 30, draw: () => drawn.push(name), ...extra });
+        globalThis.ENEMY_LOGIC = { HARPY: { draw() {} } };
+        try {
+            runState.player = { ...hero, draw: () => drawn.push('hero') };
+            collect(createScene(), { enemies: [
+                thing('boss', { isBoss: true }), thing('wrong', { isBoss: true, _ghost: true, drawGhost: () => drawn.push('online boss') }),
+                slot({ subType: 'HARPY', draw: () => drawn.push('harpy') }), slot({ draw: () => drawn.push('wrong') }),
+            ] });
+        } finally { delete globalThis.ENEMY_LOGIC; }
+        expect(drawn).toEqual(['boss', 'online boss', 'harpy', 'hero']);
+    });
+
+    it('falls back to a disc when the sheet is full, and skips what is out of sight', () => {
+        const from = sheet(0), boss = { x: 600, y: 400, radius: 30, isBoss: true, draw() {} };
+        expect(collect(createScene(), { enemies: [boss] }, {}, from).forms).toHaveLength(2);
+        expect(from.asked).toEqual([FORMS.disc, FORMS.disc]);
+        const far = collect(createScene(), { enemies: [{ ...boss, x: -300 }] });
+        expect(far.forms).toHaveLength(1);  // the hero only …
+        expect(far.bodies).toHaveLength(2); // … but it still blocks light
+    });
+
+    it('gives every pickup its own shape, turned and lifted as it is drawn', () => {
+        const counts = ['goldDropCount', 'powerUpCount', 'holyMaskCount'], before = counts.map(k => runState[k]), from = sheet();
+        runState.player = null;
+        try {
+            Object.assign(runState, { goldDropCount: 1, powerUpCount: 1, holyMaskCount: 1 });
+            runState.goldDropX[0] = 200; runState.goldDropY[0] = 300; runState.goldDropTier[0] = 2; runState.goldDropAngle[0] = Math.PI / 3;
+            runState.powerUpX[0] = 400; runState.powerUpY[0] = 300; runState.powerUpType[0] = 3; runState.powerUpOscill[0] = 1;
+            runState.holyMaskX[0] = 600; runState.holyMaskY[0] = 300; runState.holyMaskIsTrueGolden[0] = 1;
+            const { forms, bodies } = collect(createScene(), {}, {}, from);
+            expect(from.asked).toEqual([FORMS.coins[2], FORMS.powerUps[3], FORMS.masks[1]]);
+            expect(forms.map(f => f[0])).toEqual([200, 400, 600]);
+            expect(forms[0][7]).toBeCloseTo(0.5, 5); // a coin seen from the side is narrow
+            expect(forms[0][1]).toBeCloseTo(300 + goldDropBob(runState, 0, viewNow() / 1000), 3);
+            expect(forms[1][1]).toBeCloseTo(300 + powerUpBob(runState, 0), 3);
+            expect(bodies).toEqual([]); // too small to block a lamp
+        } finally { counts.forEach((k, i) => { runState[k] = before[i]; }); }
+    });
+
+    it('gives only so many DLC enemies a shape of their own, bosses always', () => {
+        let drawn = 0;
+        globalThis.ENEMY_LOGIC = { HARPY: { draw() {} } };
+        try {
+            const harpies = Array.from({ length: 40 }, () => slot({ subType: 'HARPY', draw: () => { drawn++; } }));
+            runState.player = null;
+            const scene = createScene();
+            collect(scene, { enemies: harpies });
+            expect(drawn).toBe(24);
+            drawn = 0; // the next frame has room again
+            collect(scene, { enemies: [...harpies, { x: 600, y: 400, radius: 30, isBoss: true, draw: () => { drawn += 100; } }] });
+            expect(drawn).toBe(124);
+        } finally { delete globalThis.ENEMY_LOGIC; }
     });
 
     it('lights enemy shots before anything decorative, and no hidden ones', () => {
-        const slot = isEnemy => { spawnProjectile(runState, 200 + runState.projectileCount * 100, 100, { x: 0, y: 0 }, 1, '#ff0000', 5, 'fire', 0, isEnemy); return {}; };
-        const projectiles = [slot(false), slot(true), slot(true)];
+        const shot = isEnemy => { spawnProjectile(runState, 200 + runState.projectileCount * 100, 100, { x: 0, y: 0 }, 1, '#ff0000', 5, 'fire', 0, isEnemy); return {}; };
+        const projectiles = [shot(false), shot(true), shot(true)];
         projectiles[2]._netTwin = true;
+        runState.player = null;
         const { lights } = collect(createScene(), { projectiles });
         expect(runState.projectileFlags[1] & PROJ_FLAG.IS_ENEMY).toBeTruthy();
         expect(lights.map(l => l[0])).toEqual([300, 200]);
     });
 
     it('shows only the arena and the boss in a cinematic', () => {
-        runState.player = { x: 500, y: 500, radius: 20, stats: { color: '#00ff00' } };
-        const boss = { x: 640, y: 400, radius: 60, isBoss: true, color: '#ff0000' }, tables = { enemies: [boss, { x: 100, y: 100, radius: 20 }] };
-        expect(collect(createScene(), tables).shapes).toHaveLength(3);
-        expect(collect(createScene(), tables, { only: boss }).shapes.map(s => s[0])).toEqual([640]);
-        expect(collect(createScene(), tables, { only: null }).shapes).toEqual([]);
+        const boss = { x: 640, y: 400, radius: 60, isBoss: true, color: '#ff0000', draw() {} }, tables = { enemies: [boss, slot({ x: 100, y: 100 })] };
+        expect(collect(createScene(), tables).forms).toHaveLength(3);
+        expect(collect(createScene(), tables, { only: boss }).forms.map(f => f[0])).toEqual([640]);
+        expect(collect(createScene(), tables, { only: null }).forms).toEqual([]);
     });
 
     it('bends the air over lava, but not with reduced motion', () => {
@@ -146,7 +224,7 @@ describe('scene for the lighting', () => {
     });
 
     it('changes nothing in the run', () => {
-        const zone = Object.freeze({ x: 0, y: 0, w: 50, h: 50, type: 'LAVA' }), enemy = Object.freeze({ x: 1, y: 1, radius: 9, alpha: 1 });
+        const zone = Object.freeze({ x: 0, y: 0, w: 50, h: 50, type: 'LAVA' }), enemy = Object.freeze(slot({ x: 1, y: 1, radius: 9 }));
         const rng = runState.rng;
         let rolls = 0;
         runState.rng = () => { rolls++; return 0.5; };
@@ -207,11 +285,23 @@ describe('lighting level', () => {
         expect(picker.level).toBe('low');
     });
 
-    it('recommends the best level that is fast enough in every scene', () => {
-        const row = (level, gpu, frame = 16.7) => ({ level, refresh: 16.7, gpu: { p95: gpu }, frame: { p95: frame } });
-        expect(recommend([row('high', 8), row('high', 12), row('medium', 7), row('medium', 9), row('low', 4)])).toBe('medium');
-        expect(recommend([row('high', 8), row('high', 8, 33), row('medium', 9, 33), row('low', 4)])).toBe('low');
-        expect(recommend([row('high', 20), row('medium', 20), row('low', 20)])).toBeNull();
+    const row = (scene, level, frame, gpu, samples = 300) => ({ scene, level, samples, frame: { p50: frame }, gpu: { p95: gpu } });
+
+    it('recommends the best level the GPU can afford in every scene', () => {
+        const rows = [row('a', 'high', 16.7, 8), row('b', 'high', 16.7, 12), row('a', 'medium', 16.7, 7), row('b', 'medium', 16.7, 9), row('a', 'low', 16.7, 4), row('b', 'low', 16.7, 4)];
+        expect(recommend(rows)).toBe('medium');
+        expect(recommend(rows.map(r => ({ ...r, gpu: { p95: 20 } })))).toBeNull();
+        expect(recommend(rows.map(r => ({ ...r, samples: 0 })))).toBeNull(); // no GPU timer
+        expect(slowScenes(rows)).toEqual([]);
+    });
+
+    it('blames the lighting only for frames that a lower level would save', () => {
+        // Steam Deck OLED at 90 Hz, measured 2026-12-23.
+        const deck = [row('swarm', 'high', 22.2, 2.9), row('swarm', 'medium', 22.2, 1.8), row('swarm', 'low', 22.2, 1.8), row('storm', 'high', 11.1, 2.9), row('storm', 'medium', 11.1, 2.7), row('storm', 'low', 11.1, 1.8)];
+        expect(recommend(deck)).toBe('high');
+        expect(slowScenes(deck)).toEqual(['swarm']);
+        const costly = [row('a', 'high', 33.3, 8), row('a', 'medium', 16.7, 6), row('a', 'low', 16.7, 4)];
+        expect(recommend(costly)).toBe('medium');
     });
 });
 
@@ -278,6 +368,19 @@ describe('device', () => {
         calls.length = 0;
         device.use('p', { uA: a });
         expect(of('bindTexture')).toHaveLength(1);
+    });
+});
+
+describe('two targets at once', () => {
+    it('draws into both and frees both', () => {
+        const calls = [];
+        const gl = new Proxy({}, { get: (_, name) => (name === name.toUpperCase() ? name : (...args) => { calls.push([name, ...args]); return name.startsWith('create') ? { n: calls.length } : undefined; }) });
+        const device = createDevice({ width: 1, height: 1, getContext: () => gl, addEventListener() {} });
+        const target = device.createTarget(8, 8, { second: 'rg8' });
+        expect(calls.filter(c => c[0] === 'drawBuffers')).toEqual([['drawBuffers', ['COLOR_ATTACHMENT0', 'COLOR_ATTACHMENT1']]]);
+        expect(calls.filter(c => c[0] === 'framebufferTexture2D').map(c => [c[2], c[4]])).toEqual([['COLOR_ATTACHMENT0', target.handle], ['COLOR_ATTACHMENT1', target.second.handle]]);
+        device.free(target);
+        expect(calls.filter(c => c[0] === 'deleteTexture').map(c => c[1])).toEqual([target.second.handle, target.handle]);
     });
 });
 

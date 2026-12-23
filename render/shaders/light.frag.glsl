@@ -2,8 +2,8 @@
 precision highp float;
 // What one point light adds. Alpha: light in the air, without the surface.
 uniform sampler2D uRelief;
+uniform sampler2D uMaterial;
 uniform sampler2D uReach; // polar.frag
-uniform vec2 uTexel;      // one pixel of the light buffer
 uniform float uRows;
 uniform float uColumns;
 in vec2 vWorld;
@@ -17,11 +17,15 @@ void main() {
     if (q >= 1.0) discard;
     float fall = (1.0 - q * q) * (1.0 - q * q) / (1.0 + 3.0 * q * q);
 
-    vec4 g = texture(uRelief, gl_FragCoord.xy * uTexel);
+    vec4 g = texelFetch(uRelief, ivec2(gl_FragCoord.xy), 0);
     vec2 slope = g.xy * 2.0 - 1.0;
     vec3 n = vec3(slope, sqrt(max(1.0 - dot(slope, slope), 0.0)));
     vec3 l = normalize(vec3(to, max(vLight.z - g.z * 128.0, 12.0)));
     float facing = max((dot(n, l) + 0.35) / 1.35, 0.0);
+    // Highlight on smooth surfaces, seen from straight above. It is multiplied with
+    // the surface's colour like all light, as on metal.
+    float gloss = texelFetch(uMaterial, ivec2(gl_FragCoord.xy), 0).r;
+    facing += pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), mix(8.0, 90.0, gloss)) * gloss * 5.0;
     // Nobody is lit by the light they carry inside themselves.
     facing *= mix(1.0, smoothstep(10.0, 90.0, away), smoothstep(0.1, 0.4, g.a) * (1.0 - smoothstep(0.6, 0.9, g.a)));
 

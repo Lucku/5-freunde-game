@@ -77,6 +77,13 @@ GameContext._ctxBacking    = null;
 Object.defineProperty(GameContext, 'canvas', _ownedDescriptor('_canvasBacking', 'canvas'));
 Object.defineProperty(GameContext, 'ctx',    _ownedDescriptor('_ctxBacking',    'ctx'));
 
+/** Run `draw` with `ctx` (also the global one) pointing to another canvas. */
+GameContext.drawInto = (other, draw) => {
+    const page = GameContext._ctxBacking;
+    GameContext._ctxBacking = other; // the alias on window reads this value
+    try { draw(other); } finally { GameContext._ctxBacking = page; }
+};
+
 // User config (settings, key bindings, accessibility). Session 5 flip:
 // Config.js writes via setter on init; all later mutations are deep-prop
 // (`gameConfig.X = …` or `Object.assign(gameConfig, …)`) so object identity

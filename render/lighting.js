@@ -1,12 +1,14 @@
 // lighting.js — turns the drawn world into a lit picture:
 //
-//   ground + shapes ─→ relief (slope, height, kind)
-//   shapes ──────────→ shade (shadow of the key light, contact)
-//   shapes + lights ─→ reach (shadow maps) ─→ light (up to 128 point lights)
+//   drawing + blocks + forms ─→ relief (slope, height, kind), material (gloss, glow)
+//   blocks + forms ──→ shade (shadow of the key light, contact)
+//   blocks + bodies + lights ─→ reach (shadow maps) ─→ light (up to 128 point lights)
 //   drawing × (ambient + key + light) + fog + shafts ─→ HDR ─→ bloom
 //   HDR + bloom, bent by warps ─→ tonemap, colour mood ─→ + HUD ─→ picture
 
-import { createScene, KIND } from './scene.js';
+import { createScene } from './scene.js';
+import { createForms } from './forms.js';
+import { FORMS } from './art.js';
 import { currentLook, lookOf } from './looks.js';
 import { createNoise, NOISE_SIZE } from './noise.js';
 import { FIELDS } from './list.js';
@@ -18,6 +20,11 @@ import lightVert from './shaders/light.vert.glsl?raw';
 import groundFrag from './shaders/ground.frag.glsl?raw';
 import reliefFrag from './shaders/relief.frag.glsl?raw';
 import shadeFrag from './shaders/shade.frag.glsl?raw';
+import formVert from './shaders/form.vert.glsl?raw';
+import embossFrag from './shaders/emboss.frag.glsl?raw';
+import formShadeFrag from './shaders/formshade.frag.glsl?raw';
+import grooves from './shaders/grooves.glsl?raw';
+import cell from './shaders/cell.glsl?raw';
 import polarFrag from './shaders/polar.frag.glsl?raw';
 import lightFrag from './shaders/light.frag.glsl?raw';
 import litFrag from './shaders/lit.frag.glsl?raw';
@@ -40,11 +47,16 @@ export const LEVELS = {
 const BLOOM_LEVELS = 6;
 const COLUMNS = 1024, ROWS = 16, SHAPES = 64; // polar.frag
 
+const PARTS = { grooves, cell }; // shader code used in several places
+const whole = shader => shader.replace(/^\/\/#include (\w+)$/gm, (_, name) => PARTS[name]);
+
 /** Before `device.programsReady()`. */
 export function addLightingPrograms(device) {
-    device.addProgram('ground', screenVert, groundFrag);
-    device.addProgram('relief', shapeVert, reliefFrag);
+    device.addProgram('ground', screenVert, whole(groundFrag));
+    device.addProgram('relief', shapeVert, whole(reliefFrag));
     device.addProgram('shade', shapeVert, shadeFrag);
+    device.addProgram('emboss', formVert, whole(embossFrag));
+    device.addProgram('formShade', formVert, whole(formShadeFrag));
     device.addProgram('polar', screenVert, polarFrag);
     device.addProgram('light', lightVert, lightFrag);
     device.addProgram('lit', screenVert, litFrag);
@@ -54,14 +66,14 @@ export function addLightingPrograms(device) {
     device.addProgram('grade', screenVert, gradeFrag);
 }
 
-// Instances of eight floats, one square each.
-function createQuads(device) {
+// Instances made of vec4s, one square each.
+function createQuads(device, fields = FIELDS) {
     const { gl } = device, vao = gl.createVertexArray(), buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    for (const index of [0, 1]) {
+    for (let index = 0; index < fields / 4; index++) {
         gl.enableVertexAttribArray(index);
-        gl.vertexAttribPointer(index, 4, gl.FLOAT, false, FIELDS * 4, index * 16);
+        gl.vertexAttribPointer(index, 4, gl.FLOAT, false, fields * 4, index * 16);
         gl.vertexAttribDivisor(index, 1);
     }
     gl.bindVertexArray(null);
@@ -70,7 +82,7 @@ function createQuads(device) {
         load(list) {
             count = list.count;
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, list.data.subarray(0, count * FIELDS), gl.STREAM_DRAW);
+            gl.bufferData(gl.ARRAY_BUFFER, list.data.subarray(0, count * fields), gl.STREAM_DRAW);
         },
         draw() {
             if (!count) return;
@@ -99,7 +111,8 @@ export function createLighting(device, scene = createScene()) {
     const { gl } = device;
     const noise = device.createTexture(NOISE_SIZE, NOISE_SIZE, { wrapS: gl.REPEAT, bytes: createNoise() });
     const reach = device.createTarget(COLUMNS, ROWS, { format: 'rg16f', wrapS: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE });
-    const quads = { shapes: createQuads(device), lights: createQuads(device), warps: createQuads(device) };
+    const forms = createForms(device);
+    const quads = { blocks: createQuads(device), forms: createQuads(device, scene.forms.fields), lights: createQuads(device), warps: createQuads(device) };
     const boxes = new Float32Array(SHAPES * 4), circles = new Float32Array(SHAPES * 4), casters = new Float32Array(ROWS * 4);
     let size = '', buffers = null, frame = null;
 
@@ -116,7 +129,7 @@ export function createLighting(device, scene = createScene()) {
         const lw = Math.max(1, Math.round(w * scale)), lh = Math.max(1, Math.round(h * scale));
         buffers = {
             albedo: device.createTexture(w, h),
-            relief: device.createTarget(lw, lh),
+            relief: device.createTarget(lw, lh, { second: 'rg8' }),
             shade: device.createTarget(lw, lh),
             light: device.createTarget(lw, lh, { format: 'rgba16f' }),
             warp: device.createTarget(Math.max(1, w >> 2), Math.max(1, h >> 2), { format: 'rg16f' }),
@@ -131,34 +144,40 @@ export function createLighting(device, scene = createScene()) {
 
     // The shadow casters nearest to the middle of the picture.
     function loadCasters({ left, right, top, bottom }, rows) {
-        const { data, count } = scene.shapes, x = (left + right) / 2, y = (top + bottom) / 2;
-        const distance = i => Math.hypot(data[i * FIELDS] - x, data[i * FIELDS + 1] - y);
-        const pick = kind => {
-            const found = [];
-            for (let i = 0; i < count; i++) if (data[i * FIELDS + 6] === kind) found.push(i);
-            if (found.length > SHAPES) found.sort((a, b) => distance(a) - distance(b)).length = SHAPES;
-            return found;
+        const x = (left + right) / 2, y = (top + bottom) / 2;
+        const nearest = ({ data, count }) => {
+            const distance = i => Math.hypot(data[i * FIELDS] - x, data[i * FIELDS + 1] - y);
+            const all = Array.from({ length: count }, (_, i) => i);
+            if (count > SHAPES) all.sort((a, b) => distance(a) - distance(b)).length = SHAPES;
+            return all;
         };
-        const blocks = pick(KIND.obstacle), bodies = pick(KIND.character);
-        blocks.forEach((from, i) => boxes.set(data.subarray(from * FIELDS, from * FIELDS + 4), i * 4));
-        bodies.forEach((from, i) => { circles[i * 4] = data[from * FIELDS]; circles[i * 4 + 1] = data[from * FIELDS + 1]; circles[i * 4 + 2] = data[from * FIELDS + 4]; });
+        const load = (into, list) => {
+            const picked = nearest(list);
+            picked.forEach((from, i) => into.set(list.data.subarray(from * FIELDS, from * FIELDS + 4), i * 4));
+            return picked.length;
+        };
+        const counts = { boxes: load(boxes, scene.blocks), circles: load(circles, scene.bodies) };
         const lights = scene.lights.chosen;
         for (let i = 0; i < lights.count; i++) {
             const at = i * FIELDS, row = lights.data[at + 7];
             if (row >= 0 && row < rows) { casters[row * 4] = lights.data[at]; casters[row * 4 + 1] = lights.data[at + 1]; casters[row * 4 + 2] = lights.data[at + 3]; }
         }
-        return { boxes: blocks.length, circles: bodies.length };
+        return counts;
     }
 
     return {
-        scene, free,
+        scene, forms, free,
+        inspect: 0, // the forge viewer shows one of the buffers instead: see inspect.frag
 
         /** Run every pass once with something of everything. */
         warmUp(canvas, w, h, target, overlay, post) {
             fit(w, h, LEVELS.high);
             device.upload(buffers.albedo, canvas);
-            scene.shapes.count = scene.warps.count = scene.lights.chosen.count = 0;
-            scene.shapes.add(10, 10, 5, 5, 0, 40, KIND.obstacle, 0);
+            scene.blocks.count = scene.forms.count = scene.bodies.count = scene.warps.count = scene.lights.chosen.count = 0;
+            scene.blocks.add(10, 10, 5, 5, 0, 40, 0, 0);
+            const disc = forms.fixed(FORMS.disc);
+            scene.forms.add(10, 10, 20, 0, disc.x, disc.y, 2, 1, 30, 1, 0, disc.radius);
+            forms.finish();
             scene.warps.add(10, 10, 5, 5, 0, 1, 0.5, 0);
             scene.lights.chosen.add(10, 10, 40, 50, 1, 1, 1, 0);
             const { sun, ...look } = lookOf('smoke');
@@ -179,7 +198,7 @@ export function createLighting(device, scene = createScene()) {
             fit(w, h, level);
             device.upload(buffers.albedo, canvas);
             const { inverse, offset, visible } = viewOf(matrix, w, h);
-            scene.collect(rs, tables, visible, { only, calm });
+            scene.collect(rs, tables, visible, forms, { only, calm });
             const rows = scene.lights.choose(visible, level.casters, calm);
             const { sun, ...look } = currentLook(rs);
             frame = {
@@ -196,15 +215,21 @@ export function createLighting(device, scene = createScene()) {
             const sweep = [-sun[0] / sun[2] * 1.1, -sun[1] / sun[2] * 1.1];
 
             device.blend('none');
-            device.pass('ground', b.relief, { uNoise: noise, ...back, uRough: look.rough });
-            quads.shapes.load(scene.shapes);
-            device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, uCorner: 1 });
-            quads.shapes.draw();
+            const carve = { uAlbedo: b.albedo, uTexel: [1 / b.relief.width, 1 / b.relief.height], uGlow: look.glow };
+            device.pass('ground', b.relief, { uNoise: noise, ...back, uRough: look.rough, uGloss: look.gloss, ...carve });
+            quads.blocks.load(scene.blocks);
+            quads.forms.load(scene.forms);
+            device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, ...carve });
+            quads.blocks.draw();
+            device.use('emboss', { ...place, uSweep: [0, 0], uSheet: forms.texture });
+            quads.forms.draw();
 
             clear(b.shade);
             device.blend('max');
-            device.use('shade', { ...place, uSweep: sweep, uMargin: 24, uCorner: 1 });
-            quads.shapes.draw();
+            device.use('shade', { ...place, uSweep: sweep, uMargin: 24 });
+            quads.blocks.draw();
+            device.use('formShade', { ...place, uSweep: sweep, uSheet: forms.texture });
+            quads.forms.draw();
 
             if (rows) {
                 const n = loadCasters(visible, rows);
@@ -214,22 +239,24 @@ export function createLighting(device, scene = createScene()) {
             clear(b.light);
             device.blend('add');
             quads.lights.load(scene.lights.chosen);
-            device.use('light', { ...place, uRelief: b.relief, uReach: reach, uTexel: [1 / b.light.width, 1 / b.light.height], uRows: ROWS, uColumns: COLUMNS });
+            device.use('light', { ...place, uRelief: b.relief, uMaterial: b.relief.second, uReach: reach, uRows: ROWS, uColumns: COLUMNS });
             quads.lights.draw();
 
             device.blend('none');
             device.pass('lit', b.hdr, {
-                uAlbedo: b.albedo, uRelief: b.relief, uShade: b.shade, uLight: b.light, uNoise: noise, ...back,
+                uAlbedo: b.albedo, uRelief: b.relief, uMaterial: b.relief.second, uShade: b.shade, uLight: b.light, uNoise: noise, ...back,
                 uAmbient: look.ambient, uKey: look.key, uSun: sun, uGlow: look.glow, uTime: time,
                 uFog: look.fog, uShafts: look.shafts,
             });
+
+            if (this.inspect) device.pass('inspect', b.hdr, { uRelief: b.relief, uMaterial: b.relief.second, uShade: b.shade, uLight: b.light, uSun: sun, uView: this.inspect });
 
             const warps = level.warps ? scene.warps.count : 0;
             if (warps) {
                 clear(b.warp);
                 device.blend('add');
                 quads.warps.load(scene.warps);
-                device.use('warp', { ...place, uNoise: noise, uTime: time, uSweep: [0, 0], uMargin: 0, uCorner: 0 });
+                device.use('warp', { ...place, uNoise: noise, uTime: time, uSweep: [0, 0], uMargin: 0 });
                 quads.warps.draw();
                 device.blend('none');
             }

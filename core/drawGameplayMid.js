@@ -23,6 +23,7 @@ import { drawMemoryShards } from './systems/memoryShardSystem.js';
 import { drawGoldDrops } from './systems/goldDropSystem.js';
 import { drawHolyMasks } from './systems/holyMaskSystem.js';
 import { drawCompanions } from './systems/companionSystem.js';
+import { isStandardEnemy } from './systems/enemyArt.js';
 
 // World → screen: sway (DRUNK_CAM), shake, co-op zoom, camera position.
 function _applyCameraTransform() {
@@ -174,12 +175,15 @@ export function _drawGameplayMid(gpu = null) {
     }
 
     // Enemy draw pass. Survivors of the update + collision loop
-    // above. Hit-flash overlay (ghost-only) renders on top of the enemy sprite.
+    // above. Bosses come first in the list. On the GPU the standard enemies
+    // are one batch, on top of those that DLCs and bosses paint themselves.
     for (let _ei = 0, _en = enemies.length; _ei < _en; _ei++) {
         const enemy = enemies[_ei];
         if (enemy._netHidden) continue; // online ghost not yet spawned at render time
+        if (gpu && isStandardEnemy(enemy)) continue;
         if (enemy._ghost && enemy.drawGhost) enemy.drawGhost(); // online boss
         else enemy.draw();
+        // Hit-flash overlay (ghost-only) on top of the enemy sprite.
         if (enemy._ghost && enemy._hitFlash > 0) {
             ctx.save();
             ctx.globalAlpha = (enemy._hitFlash / 6) * 0.55;
@@ -190,6 +194,7 @@ export function _drawGameplayMid(gpu = null) {
             ctx.restore();
         }
     }
+    if (gpu) gpu.enemies(runState);
 
     // Single-instance entity draws (relocated from inline
     // positions earlier in this function). Renders on top of all list-based

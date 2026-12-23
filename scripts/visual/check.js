@@ -86,6 +86,32 @@ async function runCheck({ win, js, errors, job, sleep, progress }) {
     await setting('lighting', 'high'); await redraw();
     same('lighting high again: same picture', paused, await picture());
 
+    // The baked shapes, read back from the GPU: something in the middle, nothing cut off at the edge.
+    await js(`[0, 3, 4, 5, 6].forEach((sides, i) => { V.enemy('BASIC', 1300 + i * 80, 1300).sides = sides; }); 1`);
+    await redraw();
+    const baked = await js(`(() => {
+        const { gl } = gameRenderer.device, { forms } = gameRenderer.lighting, frame = gl.createFramebuffer(), before = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, forms.texture.handle, 0);
+        const bad = [];
+        for (const [art, { x, y }] of forms.cells) {
+            const p = new Uint8Array(96 * 96 * 4), alpha = (i, j) => p[(j * 96 + i) * 4 + 3];
+            gl.readPixels(x - 48, y - 48, 96, 96, gl.RGBA, gl.UNSIGNED_BYTE, p);
+            let solid = 0, cut = 0;
+            for (let i = 0; i < 96; i++) {
+                for (let j = 0; j < 96; j++) if (alpha(i, j) > 200) solid++;
+                cut = Math.max(cut, alpha(i, 0), alpha(i, 95), alpha(0, i), alpha(95, i));
+            }
+            if (solid < 1000 || cut > 127) bad.push([String(art.paint).slice(0, 60), solid, cut]);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, before); gl.deleteFramebuffer(frame);
+        return { count: forms.cells.size, bad };
+    })()`);
+    check('form sheet: every baked shape is there and complete', baked.count >= 15 && !baked.bad.length, `${baked.count} shapes ${JSON.stringify(baked.bad)}`);
+    await js(`for (let i = 0; i < 5; i++) enemies.splice(enemies.length - 1, 1); 1`);
+    await redraw();
+    same('form sheet: enemies come and go without a trace', paused, await picture());
+
     // A grey box where a hero draws its UI, and one below it in the world.
     await js(`window.__ui = HERO_LOGIC.fire; HERO_LOGIC.fire = { ...__ui, drawUI: c => { c.fillStyle = '#808080'; c.fillRect(600, 200, 40, 40); } }; 1`);
     await redraw();

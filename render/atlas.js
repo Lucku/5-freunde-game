@@ -4,7 +4,7 @@
 const GAP = 1; // transparent pixels around each picture: filtering reads the neighbours
 
 /** Rows of similar height. Returns a function (w, h) → { x, y } or null when full. */
-export function createPacker(size) {
+export function createPacker(size, height = size) {
     const rows = []; // { y, height, x }
     let bottom = 0;
     return (w, h) => {
@@ -13,7 +13,7 @@ export function createPacker(size) {
             if (r.height >= h && r.height <= h * 1.5 && r.x + w <= size && (!best || r.height < best.height)) best = r;
         }
         if (!best) {
-            if (bottom + h > size || w > size) return null;
+            if (bottom + h > height || w > size) return null;
             best = { y: bottom, height: h, x: 0 };
             rows.push(best);
             bottom += h;

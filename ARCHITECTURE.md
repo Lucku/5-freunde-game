@@ -43,7 +43,7 @@ The orchestrator. Holds ~539 module-scope globals (wave, score, enemies, project
 
 The game is moving from Canvas 2D to WebGL 2 step by step (plan: [`tasks/graphics-overhaul.md`](tasks/graphics-overhaul.md)). Until everything is ported, the page's canvas is where a frame comes together:
 
-1. `_drawGameplayMid(gpu)` draws the world in its fixed order. Unported art uses `ctx`. Ported entities call `gpu.gold(runState)` and `gpu.effects(runState)`: the GPU draws them as one batch, which is blended into the canvas right there, so order and blend modes stay exact.
+1. `_drawGameplayMid(gpu)` draws the world in its fixed order. Unported art uses `ctx`. Ported entities call `gpu.gold(runState)`, `gpu.enemies(runState)` and `gpu.effects(runState)`: the GPU draws them as one batch, which is blended into the canvas right there, so order and blend modes stay exact.
 2. `gpu.light(runState)` ends the world. The canvas is uploaded as the unlit picture, lit, and cleared. **Everything drawn after it is HUD**: neither lit nor graded, and put on top in the last pass. Boss intro and death make the same cut and light only the arena and the boss.
 3. `_present()` in `game.js` is the only place that decides which canvas is on top. The renderer adds bloom, tonemap, colour mood and vignette, lays the HUD on top and enlarges the result to the window. With lighting off it runs the older post pass instead.
 4. Without WebGL 2, with the option off, or while the GPU context is lost, `gpu` is `null`: everything is drawn with Canvas 2D and [`core/postProcess.js`](core/postProcess.js) shows it.
@@ -58,9 +58,14 @@ The game is moving from Canvas 2D to WebGL 2 step by step (plan: [`tasks/graphic
 | [`render/scaler.js`](render/scaler.js) | Automatic render scale |
 | [`render/lighting.js`](render/lighting.js) | The lit world: relief, shadows, lights, fog, distortion, bloom, grade; what each level leaves out |
 | [`render/scene.js`](render/scene.js) | Reads `runState` each frame: what stands on the ground, what shines, what bends the air |
+| [`render/forms.js`](render/forms.js), [`render/art.js`](render/art.js) | The form sheet: the shape of everything that stands. Fixed cells are painted once, live cells every frame by the entity's own draw code |
 | [`render/lights.js`](render/lights.js) | Light pool, priorities, short flashes |
 | [`render/looks.js`](render/looks.js) | Light and colour mood of every biome and weather |
 | [`render/level.js`](render/level.js), [`render/benchmark.js`](render/benchmark.js) | Automatic lighting level; `--benchmark` |
+| [`render/viewer.js`](render/viewer.js), [`render/stage.js`](render/stage.js) | Forge viewer (`--forge`); the empty stage it shares with the benchmark |
+| [`core/systems/enemyArt.js`](core/systems/enemyArt.js) | Look of the standard enemies, for both renderers. Node-safe. |
+
+**How a drawing gets its relief.** `scene.js` puts each thing on the ground as a *form*: place, size, angle and a cell of the form sheet. The `emboss` shader turns the cell into slope, height, gloss and glow, either from the silhouette and brightness of the drawing or from a painted height map (red = height, green = gloss, blue = glow). `formshade` draws the shadow from the same cell. So new art is lit without extra work; a painted height map in `art.js` makes it better.
 
 Rules:
 - **`canvas.width` and `canvas.height` are view units.** Never use `window.innerWidth` for drawing, and never `getImageData` on the game canvas (use `window.snapshotFrame()`).
@@ -68,6 +73,7 @@ Rules:
 - **`shadowBlur` does nothing while the lit world is drawn.** It is slow, and light and bloom replace it. It works in the HUD and in the fallback. Art that needs a glow gets a light in `render/scene.js`.
 - **A flash of light:** `globalThis.gameLights?.add({ x, y, color, radius, intensity, ttl })`, a ring in the air: `gameLights?.wave({ x, y, radius })`. The `?.` matters: neither exists on the server. Lights that follow an entity belong in `render/scene.js`.
 - **What the player cannot see must not get a light or a shape** (`_netHidden`, burrowed, nearly transparent enemies), or the light gives it away.
+- **`draw()` of a hero, boss or DLC enemy runs twice per frame**, once for the picture and once for its shape. It must not count or change anything. On the form sheet, `shadowBlur` and light added with `lighter` or `screen` do not count as shape, and drawing after an absolute `setTransform` is ignored.
 - **A new biome** gets an entry in `render/looks.js`, or a `look` on its `BIOME_LOGIC` entry if it comes with a DLC. Check that walls and enemies stay readable: `npm run visual -- --only biome/`.
 - **Porting an entity:** put its picture into a shared draw function in its system file, use that for both renderers, add a feed in `render/sprites.js`, then compare with `npm run visual` and `npm run visual:diff`.
 

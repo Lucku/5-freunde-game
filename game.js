@@ -7464,17 +7464,19 @@ const _dlcReady = window.dlcManager
 // Shaders and sprites, so that nothing is prepared in the middle of a fight.
 const _gpuReady = _renderer.init();
 
-const _benchmark = new URLSearchParams(location.search).has('benchmark'); // launch option --benchmark
+// Launch options --benchmark and --forge: a tool instead of the menu.
+const _tool = ['benchmark', 'forge'].find(name => new URLSearchParams(location.search).has(name));
 
 // Called once the intro (if any) is done AND save, DLCs and renderer are ready.
 function _launchMenu() {
     Promise.all([_saveReady, _dlcReady, _gpuReady]).then(() => {
         _reportProgress(1.0);
-        if (_benchmark) {
+        if (_tool) {
             // Straight into the fight: the menu would open its start dialogs on top.
             document.getElementById('loading-screen')?.remove();
             document.getElementById('intro-backdrop')?.remove();
-            import('./render/benchmark.js').then(m => m.runBenchmark());
+            if (_tool === 'forge') import('./render/viewer.js').then(m => m.runViewer());
+            else import('./render/benchmark.js').then(m => m.runBenchmark());
             return;
         }
         if (typeof window.__loadingScreenCleanup === 'function') {
@@ -7511,7 +7513,7 @@ const _gameLoop = createGameLoop({
 });
 _gameLoop.start();
 
-if (gameConfig.showIntroScreens && !_benchmark) {
+if (gameConfig.showIntroScreens && !_tool) {
     // Hide the loading screen immediately — the intro-backdrop (already visible in HTML)
     // covers the canvas while the intro plays and DLCs load in background.
     const loader = document.getElementById('loading-screen');

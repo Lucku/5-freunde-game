@@ -232,3 +232,31 @@ describe('biomes', () => {
         } finally { rs.rng = realRng; ctx.teardown(); }
     });
 });
+
+describe('standard enemies on the 2D canvas', () => {
+    it('aim the sniper\'s laser at the hero', () => {
+        const ctx = createSmokeSession('fire');
+        try {
+            const p = hostPlayer(ctx), sniper = spawnEnemyOfType(ctx, 'SNIPER');
+            Object.assign(sniper, { x: 500, y: 500, isElite: false });
+            Object.assign(p, { x: 800, y: 900 });
+            const { ctx: base } = recordingCtx();
+            let turned = 0;
+            const lines = [];
+            const c2d = new Proxy(base, { get: (t, k) => k === 'rotate' ? a => { turned += a; } : k === 'lineTo' ? (x, y) => lines.push(turned + Math.atan2(y, x)) : t[k] });
+            withGlobals({ ctx: c2d, player: p }, () => sniper.draw());
+            expect(lines.at(-1)).toBeCloseTo(Math.atan2(400, 300), 5);
+        } finally { ctx.teardown(); }
+    });
+});
+
+describe('drawing into another canvas', () => {
+    it('swaps the global ctx for as long as the drawing takes, also when it throws', () => {
+        const { GameContext } = require('../../GameContext.js');
+        const page = GameContext.ctx, other = { name: 'other' };
+        GameContext.drawInto(other, c => { expect(c).toBe(other); expect(GameContext.ctx).toBe(other); });
+        expect(GameContext.ctx).toBe(page);
+        expect(() => GameContext.drawInto(other, () => { throw new Error('broken art'); })).toThrow('broken art');
+        expect(GameContext.ctx).toBe(page);
+    });
+});

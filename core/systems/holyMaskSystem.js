@@ -238,15 +238,18 @@ export function updateHolyMasks(rs) {
     for (let i = 0; i < rs.holyMaskCount; i++) rs.holyMaskAngle[i] += 0.022;
 }
 
+/** One mask around (0, 0). */
+export function drawHolyMask(ctx, trueGolden, angle) {
+    const pulse = Math.sin(angle * 3.5) * 0.18 + 0.82;
+    if (trueGolden) _drawTrueGolden(ctx, angle, pulse);
+    else            _drawGolden(ctx, angle, pulse);
+}
+
 export function drawHolyMasks(ctx, rs) {
     for (let i = 0; i < rs.holyMaskCount; i++) {
-        const angle = rs.holyMaskAngle[i];
-        const pulse = Math.sin(angle * 3.5) * 0.18 + 0.82;
-
         ctx.save();
         ctx.translate(rs.holyMaskX[i], rs.holyMaskY[i]);
-        if (rs.holyMaskIsTrueGolden[i]) _drawTrueGolden(ctx, angle, pulse);
-        else                            _drawGolden(ctx, angle, pulse);
+        drawHolyMask(ctx, rs.holyMaskIsTrueGolden[i], rs.holyMaskAngle[i]);
         ctx.restore();
     }
 }

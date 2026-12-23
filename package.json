@@ -26,6 +26,7 @@
     "visual:diff": "node scripts/visual/run.js diff",
     "visual:check": "node scripts/visual/run.js check",
     "visual:perf": "node scripts/visual/run.js perf",
+    "forge": "vite build && electron . --forge",
     "admin-hash": "node scripts/admin-hash.js"
   },
   "author": "Lucas Kuhring",

@@ -75,6 +75,8 @@ npm run visual:perf                         # frame times of five heavy scenes
 
 To measure on a player's machine, start the game with `--benchmark`. On the Steam Deck: Steam → right-click the game → Properties → Launch Options → `--benchmark`. It takes about a minute, shows the frame and GPU times of three lighting levels and writes them to `benchmark.txt` next to the save files. Remove the launch option afterwards.
 
+`npm run forge` opens the forge viewer: one hero, enemy, boss or pickup under a light that follows the mouse. ←→ changes the thing, ↑↓ the biome, 1–6 the view (lit, clay, slope, height, silhouette, gloss and glow), Z between large and game size, C the light colour, B the colour vision, Esc leaves. Nothing is saved.
+
 Building distributables
 -----------------------
 

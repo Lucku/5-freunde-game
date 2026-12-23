@@ -122,6 +122,7 @@ export function createRenderer({ base, onChange }) {
     /** What the drawing code calls for ported entities. */
     const gpu = {
         gold: rs => batch(() => sprites.gold(rs)),
+        enemies: rs => batch(() => sprites.enemies(rs, !!level())),
         effects: rs => batch(() => { sprites.particles(rs); sprites.texts(rs); }),
         light,
     };
@@ -207,6 +208,7 @@ export function createRenderer({ base, onChange }) {
 
         get active() { return enabled(); },
         get device() { return device; },
+        get lighting() { return lighting; }, // for the forge viewer
         get stats() {
             return enabled() ? { gpuMs: device.timer.ms, gpuSamples: device.timer.samples, sprites: sprites.count, pictures: atlas.count, lighting: level(), lights: lighting?.scene.lights.chosen.count ?? 0 } : null;
         },
