@@ -4,6 +4,7 @@ import { Enemy } from '../../Enemy.js';
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { cachedRadial, shadeColor } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Champions of Chaos — Special Boss Enemies
 
@@ -81,7 +82,7 @@ class ChaosEnemies {
         ctx.translate(enemy.x, enemy.y);
 
         const r = enemy.radius;
-        const t = Date.now() / 1000;
+        const t = viewNow() / 1000;
         ctx.globalAlpha = enemy.alpha;
 
         // Pulsing outer void rings
@@ -206,7 +207,7 @@ class ChaosEnemies {
         ctx.translate(enemy.x, enemy.y);
 
         const r     = enemy.radius;
-        const t     = Date.now();
+        const t     = viewNow();
         const sides = 3;
 
         // Flicker based on high-frequency oscillation
@@ -367,7 +368,7 @@ class ChaosEnemies {
         ctx.translate(enemy.x, enemy.y);
 
         const r       = enemy.radius;
-        const t       = Date.now() / 1000;
+        const t       = viewNow() / 1000;
         const hpFrac  = (enemy.maxHp > 0) ? enemy.hp / enemy.maxHp : 1;
 
         // Outer pulsing chaos aura

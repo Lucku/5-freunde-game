@@ -22,6 +22,10 @@
     "test:replay:record": "node scripts/replay.js record",
     "test:headless": "node scripts/nightly-headless.js",
     "online:test": "node scripts/online-test/run.js",
+    "visual": "node scripts/visual/run.js capture",
+    "visual:diff": "node scripts/visual/run.js diff",
+    "visual:check": "node scripts/visual/run.js check",
+    "visual:perf": "node scripts/visual/run.js perf",
     "admin-hash": "node scripts/admin-hash.js"
   },
   "author": "Lucas Kuhring",

@@ -946,7 +946,7 @@ class Boss {
                 ctx.lineWidth = 2;
                 for (let i = -3; i <= 3; i++) {
                     const yoff = i * 10;
-                    const len = 28 + runState.rng() * 28;
+                    const len = 28 + Math.random() * 28; // cosmetic: must not consume the run's seed
                     ctx.beginPath();
                     ctx.moveTo(r + 4, yoff);
                     ctx.lineTo(r + 4 + len, yoff);

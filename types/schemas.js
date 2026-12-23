@@ -249,6 +249,10 @@
  * @property {boolean} screenShake
  * @property {boolean} controllerVibration
  * @property {boolean} particles
+ * @property {boolean} postFX
+ * @property {boolean} gpuRenderer        WebGL 2 renderer; off = Canvas 2D only
+ * @property {'auto'|number} renderScale  rendered pixels per CSS pixel
+ * @property {'auto'|'off'|'low'|'medium'|'high'|'ultra'} lighting  light, shadows, fog, distortion
  * @property {boolean} autoAim
  * @property {boolean} showFPS
  * @property {boolean} showIntroScreens

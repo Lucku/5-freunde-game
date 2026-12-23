@@ -17,7 +17,7 @@ import { runState, hazardTargets } from '../RunState.js';
 import {
     updatePowerUps, killPowerUp, getPowerUpType, POWERUP_RADIUS,
 } from './systems/powerUpSystem.js';
-import { killCardDrop, CARDDROP_RADIUS } from './systems/cardDropSystem.js';
+import { updateCardDrops, killCardDrop, CARDDROP_RADIUS } from './systems/cardDropSystem.js';
 import { killParticle, updateParticles } from './systems/particleSystem.js';
 import { killFloatingText, updateFloatingTexts } from './systems/floatingTextSystem.js';
 // Explicit imports replace the retired `window.Projectile` /
@@ -27,8 +27,8 @@ import { killFloatingText, updateFloatingTexts } from './systems/floatingTextSys
 import { Projectile } from '../Entities/Projectile.js';
 import { FloatingText } from '../Entities/FloatingText.js';
 import { killMemoryShard, getMemoryShardColor, MEMORYSHARD_RADIUS } from './systems/memoryShardSystem.js';
-import { spawnGoldDrop, killGoldDrop } from './systems/goldDropSystem.js';
-import { spawnHolyMask, killHolyMask, HOLYMASK_RADIUS } from './systems/holyMaskSystem.js';
+import { updateGoldDrops, spawnGoldDrop, killGoldDrop } from './systems/goldDropSystem.js';
+import { updateHolyMasks, spawnHolyMask, killHolyMask, HOLYMASK_RADIUS } from './systems/holyMaskSystem.js';
 import { updateCompanions } from './systems/companionSystem.js';
 
 // Versus: beat between the opponent's KO and the victory screen (2 s). A
@@ -255,7 +255,6 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                         runState.player.x += Math.cos(_ang2) * _force * 0.3;
                         runState.player.y += Math.sin(_ang2) * _force * 0.3;
                     }
-                    if (_sep > 1400) drawCoopDistanceWarning(ctx, runState.player2, _sep);
                 }
             } else if (runState.player2._snapshotAt) {
                 const _p2buf = runState.player2._snapBuf;
@@ -283,10 +282,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 }
             }
         }
-        // player2.draw moved to the draw cluster at the end
-        // of this function. Revival markers stay inline since they need
-        // per-player state set up in this block.
-        updateDrawRevivalMarkers(ctx);
+        updateRevivalMarkers();
     }
 
     // Online: interpolate ghost entities between buffered snapshots; reconcile own player; flush input
@@ -544,6 +540,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
     // actual magnet pull). Reverse iter for killGoldDrop swap-with-last safety.
     // Who collects: P1 (local co-op shares P1's wallet); on the online server
     // each player has their own, so both pick up (the guest never got any).
+    updateGoldDrops(runState);
     const _goldPickers = runState.perPlayerLoot ? hazardTargets() : [runState.player];
     for (let index = runState.goldDropCount - 1; index >= 0; index--) {
         const gx = runState.goldDropX[index];
@@ -571,6 +568,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
 
     // Card Drops — split / ECS. Reverse iter for
     // killCardDrop's swap-with-last safety.
+    updateCardDrops(runState);
     for (let index = runState.cardDropCount - 1; index >= 0; index--) {
         const dx = runState.cardDropX[index];
         const dy = runState.cardDropY[index];
@@ -638,6 +636,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
     }
 
     // Holy Masks — ECS.
+    updateHolyMasks(runState);
     for (let index = runState.holyMaskCount - 1; index >= 0; index--) {
         const mx = runState.holyMaskX[index];
         const my = runState.holyMaskY[index];

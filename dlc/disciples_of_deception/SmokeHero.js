@@ -1,5 +1,6 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { cachedRadial } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Smoke Hero Logic
 // Color: Slate Gray (#5a5a6e)
@@ -399,7 +400,7 @@ window.HERO_LOGIC['smoke'] = {
     _drawWorld: function (player) {
         if (!window.ctx) return;
         const ctx = window.ctx;
-        const t = (typeof frame !== 'undefined' ? frame : Date.now() * 0.06);
+        const t = (typeof frame !== 'undefined' ? frame : viewNow() * 0.06);
         const _w = window._world;
         const enemies = (_w && _w.enemies) || window.enemies;
 

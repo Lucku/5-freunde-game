@@ -2,6 +2,7 @@
 
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { viewNow } from '../../core/viewClock.js';
 
 /**
  * Echos of Eternity — DLC Boss Implementations
@@ -403,7 +404,7 @@ import { Projectile } from '../../Entities/Projectile.js';
             ctx.strokeStyle = 'rgba(204,68,255,0.5)';
             ctx.lineWidth = 1.5;
             for (let i = 0; i < 5; i++) {
-                const ia = (Date.now() * 0.001 + i * Math.PI * 0.4) % (Math.PI * 2);
+                const ia = (viewNow() * 0.001 + i * Math.PI * 0.4) % (Math.PI * 2);
                 ctx.beginPath();
                 ctx.arc(b.x, b.y, b.radius * (0.3 + i * 0.14), ia, ia + Math.PI);
                 ctx.stroke();
@@ -593,7 +594,7 @@ import { Projectile } from '../../Entities/Projectile.js';
             }
 
             // Pulsing outer aura
-            const pulse = 0.6 + 0.4 * Math.sin(Date.now() * 0.003);
+            const pulse = 0.6 + 0.4 * Math.sin(viewNow() * 0.003);
             const grad = ctx.createRadialGradient(b.x, b.y, b.radius * 0.5, b.x, b.y, b.radius * 2.5);
             grad.addColorStop(0, `rgba(0,0,180,${0.5 * pulse})`);
             grad.addColorStop(1, 'rgba(0,0,20,0)');

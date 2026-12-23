@@ -60,15 +60,19 @@ export function clearCardDrops(rs) {
     rs.cardDropCount = 0;
 }
 
-export function drawCardDrops(ctx, rs) {
+/** Turn and pulse the cards (one step). */
+export function updateCardDrops(rs) {
     for (let i = 0; i < rs.cardDropCount; i++) {
-        // Animation tick — original CardDrop.draw() mutated angle/scale per call.
         rs.cardDropAngle[i] += 0.02;
         rs.cardDropScale[i] += rs.cardDropScaleDir[i];
         if (rs.cardDropScale[i] > 1.1 || rs.cardDropScale[i] < 0.9) {
             rs.cardDropScaleDir[i] *= -1;
         }
+    }
+}
 
+export function drawCardDrops(ctx, rs) {
+    for (let i = 0; i < rs.cardDropCount; i++) {
         ctx.save();
         ctx.translate(rs.cardDropX[i], rs.cardDropY[i]);
         ctx.rotate(rs.cardDropAngle[i]);

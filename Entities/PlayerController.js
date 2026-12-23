@@ -1,4 +1,4 @@
-// Explicit imports for symbols previously read off window shims.
+import { screenToWorld } from '../core/view.js';
 
 // Stick deadzones (radial). A resting stick rarely reads exactly 0 — worn
 // pads drift 0.05–0.2 off-centre — and the old per-axis 0.1 threshold let
@@ -127,11 +127,11 @@ class HumanController extends PlayerController {
         // Only if not using gamepad
         if (!usingGamepad && this.gamepadIndex === 0 && typeof mouse !== 'undefined') {
             const arenaRef = (typeof arena !== 'undefined') ? arena : window.arena; // Try global scope first, then window
-            const camX = arenaRef ? arenaRef.camera.x : 0;
-            const camY = arenaRef ? arenaRef.camera.y : 0;
+            const zoom = typeof coopZoom !== 'undefined' && isCoopMode ? coopZoom : 1;
 
-            // Calculate aim angle based on mouse pos relative to player
-            aimAngle = Math.atan2((mouse.y + camY) - player.y, (mouse.x + camX) - player.x);
+            // Aim at the point of the world that is under the cursor
+            const at = screenToWorld(mouse.x, mouse.y, arenaRef && arenaRef.camera, zoom);
+            aimAngle = Math.atan2(at.y - player.y, at.x - player.x);
 
             if (mouse.leftDown) shoot = true;
             if (mouse.rightDown) melee = true;

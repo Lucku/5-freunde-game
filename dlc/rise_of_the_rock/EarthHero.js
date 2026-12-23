@@ -4,6 +4,7 @@ import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 
 import { cachedRadial, drawHeroSprite, shadeColor } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Earth Hero Logic
 // This file would contain specific logic for the Earth hero, 
@@ -668,7 +669,7 @@ class EarthHero {
         ctx.translate(player.x, player.y);
 
         const r   = player.radius;
-        const t   = Date.now() / 1000;
+        const t   = viewNow() / 1000;
         const rot = (player.x + player.y) * 0.05;
         const maxMom = player.maxMomentum || 100;
         const momPct = Math.max(0, Math.min(1, player.momentum / maxMom));

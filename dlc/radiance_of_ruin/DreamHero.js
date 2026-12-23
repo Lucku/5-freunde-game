@@ -239,14 +239,10 @@ window.HERO_LOGIC['dream'] = {
 
         // Draw-pass hook: Dreamscape aura / drowsy Zz / dream-pool / Long Sleep
         // tint were inlined in update() → wiped by the draw-phase clear. customDraw
-        // REPLACES the default sprite, so we null it for one call to keep rendering
-        // the normal hero body under the dream visuals.
+        // replaces the whole draw, so the normal figure is drawn here too.
         player.customDraw = function (ctx) {
             _self.draw(player, ctx);
-            const saved = player.customDraw;
-            player.customDraw = null;
-            player.draw();
-            player.customDraw = saved;
+            player.drawBody();
         };
 
         // Special UI — Lucidity gauge for Dreamscape
@@ -415,6 +411,36 @@ window.HERO_LOGIC['dream'] = {
             ctx.restore();
         }
 
+        // Execute window after Long Sleep — dashed ring around enemies one hit from death
+        if (enemies && !player.longSleepActive && player.longSleepExecuteTimer > 0) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(180, 160, 240, 0.7)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 4]);
+            enemies.forEach(e => {
+                if (e.hp <= 0 || !e.maxHp || e.hp / e.maxHp >= 0.25) return;
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, (e.radius || 18) + 5, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+            ctx.restore();
+        }
+
+        // Shimmer aura when Lucidity is high
+        if (player.lucidity > 60) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const r = (player.radius || 18) + 6 + Math.sin(f * 0.18) * 2;
+            const grad = ctx.createRadialGradient(player.x, player.y, 2, player.x, player.y, r);
+            grad.addColorStop(0, 'rgba(160, 130, 240, 0.35)');
+            grad.addColorStop(1, 'rgba(60, 30, 130, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
         // Long Sleep — full-screen indigo overlay. Reset to screen space (the
         // draw pass runs with the camera transform active).
         if (player.longSleepActive && window.canvas) {
@@ -545,18 +571,6 @@ window.HERO_LOGIC['dream'] = {
                     if (e.hp <= 0) return;
                     if (e.maxHp && e.hp / e.maxHp < 0.25) {
                         e._dreamAsleep = 12;
-                        if (window.ctx) {
-                            const ctx = window.ctx;
-                            ctx.save();
-                            ctx.strokeStyle = 'rgba(180, 160, 240, 0.7)';
-                            ctx.lineWidth = 2;
-                            ctx.setLineDash([4, 4]);
-                            ctx.beginPath();
-                            ctx.arc(e.x, e.y, (e.radius || 18) + 5, 0, Math.PI * 2);
-                            ctx.stroke();
-                            ctx.setLineDash([]);
-                            ctx.restore();
-                        }
                     }
                 });
             }
@@ -582,22 +596,6 @@ window.HERO_LOGIC['dream'] = {
                 if (e._dreamMiss && e._dreamMiss > 0) e._dreamMiss--;
                 if (e._dreamAsleep && e._dreamAsleep > 0) e._dreamAsleep--;
             });
-        }
-
-        // Player shimmer aura when high Lucidity
-        if (window.ctx && player.lucidity > 60) {
-            const ctx = window.ctx;
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            const r = (player.radius || 18) + 6 + Math.sin(f * 0.18) * 2;
-            const grad = ctx.createRadialGradient(player.x, player.y, 2, player.x, player.y, r);
-            grad.addColorStop(0, 'rgba(160, 130, 240, 0.35)');
-            grad.addColorStop(1, 'rgba(60, 30, 130, 0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
         }
 
         if (typeof player.setupSpecial === 'function' && f % 10 === 0) player.setupSpecial();

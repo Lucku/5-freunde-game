@@ -4,6 +4,7 @@ import { BiomeZone, Obstacle } from '../../Arena.js';
 // Explicit renderer imports (was: window-shim lookup).
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { runState, hazardTargets } from '../../RunState.js';
+import { viewNow } from '../../core/viewClock.js';
 
 class RockBiome {
     static generate(arena) {
@@ -364,7 +365,7 @@ class RockBiome {
                 ctx.translate(h.x, h.y);
 
                 // Pulsing Warning
-                const alpha = 0.2 + (Math.sin(Date.now() * 0.01) + 1) * 0.1;
+                const alpha = 0.2 + (Math.sin(viewNow() * 0.01) + 1) * 0.1;
                 ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
                 ctx.beginPath();
                 ctx.arc(0, 0, h.radius, 0, Math.PI * 2);

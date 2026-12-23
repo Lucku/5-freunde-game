@@ -52,7 +52,7 @@ import {
 import infoDialogueManager from './UI/InfoDialogueManager.js';
 import onlineLobby from './UI/OnlineLobby.js';
 import {
-    shake, triggerImpact, applyScreenShake, tickPhotoMode, isPhotoMode,
+    shake, triggerImpact, applyScreenShake, tickScreenShake, tickPhotoMode, isPhotoMode,
 } from './Camera.js';
 import { createExplosion, spawnLevelUpAura } from './Spawner.js';
 import {
@@ -66,7 +66,13 @@ import { _drawGameplayMid } from './core/drawGameplayMid.js';
 import { _updateGameplayPre, showWeatherStart, endWeather, hideWeatherHud } from './core/updateGameplayPre.js';
 import { _updateGameplayMid, grantKillRewards, applyTrueGoldenMask } from './core/updateGameplayMid.js';
 import { startObjective } from './core/objectives.js';
-import { renderPostFX, hidePostFX } from './core/postProcess.js';
+import { renderPostFX, hidePostFX, postParams } from './core/postProcess.js';
+import { view, setViewSize } from './core/view.js';
+import { createLayer } from './render/layers.js';
+import { createRenderer } from './render/index.js';
+import { updateWeatherVisuals } from './core/weatherVisuals.js';
+import { captureStep, withInterpolation } from './core/interpolation.js';
+import { advanceViewClock, setViewAlpha, setViewClock } from './core/viewClock.js';
 import { clearPowerUps, syncPowerUps } from './core/systems/powerUpSystem.js';
 import { spawnCardDrop, clearCardDrops } from './core/systems/cardDropSystem.js';
 import { spawnParticle, clearParticles } from './core/systems/particleSystem.js';
@@ -117,8 +123,8 @@ if (isElectron) {
     }
 }
 
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+const _base = createLayer(document.getElementById('gameCanvas'));
+const { canvas, ctx } = _base;
 // GameContext now owns canvas + ctx; the setter mirrors to
 // `window.canvas` / `window.ctx` so DLC bare-reads keep working.
 window.gameContext.canvas = canvas;
@@ -156,12 +162,45 @@ if (typeof DLCManager !== 'undefined') {
     window.dlcManager = new DLCManager();
 }
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+// What the canvas shows, decided by the latest step:
+//   'world'     — the running game; drawn by renderFrame at display rate
+//   'cinematic' — boss intro / death / choice screen; painted inside its step
+//   'scene'     — museum, lobby or Big Gamble; painted inside its step
+//   'none'      — nothing yet
+let _view = 'none';
+let _fresh = false; // there is something new to show
+let _finished = false; // the canvas holds a picture that already went through all effects
+
+const _renderer = createRenderer({
+    base: _base,
+    onChange: () => { _fresh = true; },
+});
+window.gameRenderer = _renderer; // tools
+
+/** What the window shows, as a canvas of its own (old renderer: before post-processing). */
+function snapshotFrame() {
+    const shown = _renderer.snapshot();
+    if (shown) return shown;
+    const copy = document.createElement('canvas');
+    copy.width = view.pixelWidth;
+    copy.height = view.pixelHeight;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    return copy;
 }
-window.addEventListener('resize', resize);
-resize();
+window.snapshotFrame = snapshotFrame;
+
+// Follow the window and the render scale, and keep the picture: a paused world
+// is drawn again, everything else is only painted by its next step.
+function resize(scale) {
+    const still = _view === 'cinematic' || _view === 'scene' ? snapshotFrame() : null;
+    if (still && _renderer.active) _finished = true;
+    setViewSize(window.innerWidth, window.innerHeight, scale, GAMEPLAY.VIEW_HEIGHT);
+    _base.resize();
+    if (still) ctx.drawImage(still, 0, 0, canvas.width, canvas.height);
+    _fresh = true;
+}
+window.addEventListener('resize', () => resize(view.scale));
+resize(1);
 
 /** @type {import('./types/schemas.js').SaveData} */
 const defaultSaveData = {
@@ -961,6 +1000,8 @@ function handleGamepadMenu() {
         const CYCLE_BTN_FWD = {
             'opt-colorblind-btn':  { cycle: 'cycleColorblindMode', steps: 4 },
             'opt-fontscale-btn':   { cycle: 'cycleFontScale',      steps: 4 },
+            'opt-renderscale-btn': { cycle: 'cycleRenderScale',    steps: 5 },
+            'opt-lighting-btn':    { cycle: 'cycleLighting',       steps: 6 },
             'opt-aimassist-btn':   { cycle: 'cycleAimAssist',      steps: 5 },
             'opt-onehand-btn':     { cycle: 'cycleOneHandedScheme',steps: 3 },
             'opt-musicvol-btn':    { cycle: () => cycleVolume('musicVolume'),  steps: 5 },
@@ -1204,74 +1245,74 @@ function getCoopTarget(ex, ey) {
     return d1 <= d2 ? runState.player : runState.player2;
 }
 
-function drawCoopDistanceWarning(ctx, farPlayer, dist) {
-    const alpha = Math.min(1.0, (dist - 650) / 100) * (0.5 + 0.5 * Math.sin(runState.frame * 0.15));
-    ctx.save();
-    ctx.strokeStyle = `rgba(255, 80, 80, ${alpha})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(farPlayer.x, farPlayer.y, farPlayer.radius + 18, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+// Co-op markers in the world: "too far apart" ring around P2, revive circles.
+function drawCoopMarkers(ctx) {
+    const p1 = runState.player, p2 = runState.player2;
+    if (p2 && !runState.isOnlineMode && !p1.isDead && !p2.isDead) {
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (dist > 1400) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(255, 80, 80, ${0.5 + 0.5 * Math.sin(runState.frame * 0.15)})`;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(p2.x, p2.y, p2.radius + 18, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+    }
+    if (runState.p1RevivalMarker) drawRevivalMarker(ctx, runState.p1RevivalMarker);
+    if (runState.p2RevivalMarker) drawRevivalMarker(ctx, runState.p2RevivalMarker);
 }
 
-function processRevivalMarker(ctx, marker, reviver, onComplete) {
-    const pulse = 0.6 + 0.4 * Math.sin(runState.frame * 0.1);
+function drawRevivalMarker(ctx, marker) {
     ctx.save();
-    ctx.globalAlpha = pulse;
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(runState.frame * 0.1);
     ctx.strokeStyle = '#f1c40f';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(marker.x, marker.y, 30, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.globalAlpha = 1;
     if (marker.progress > 0) {
-        ctx.globalAlpha = 1;
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(marker.x, marker.y, 30, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * marker.progress / marker.maxProgress));
         ctx.stroke();
     }
-    ctx.globalAlpha = 1;
     ctx.fillStyle = '#f1c40f';
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
     ctx.fillText('REVIVE', marker.x, marker.y - 38);
     ctx.restore();
-
-    if (reviver) {
-        const d = Math.hypot(reviver.x - marker.x, reviver.y - marker.y);
-        if (d < 40) {
-            marker.progress++;
-            if (marker.progress >= marker.maxProgress) onComplete(marker);
-        } else {
-            marker.progress = Math.max(0, marker.progress - 2);
-        }
-    }
 }
 
-function updateDrawRevivalMarkers(ctx) {
-    if (runState.p1RevivalMarker) {
-        const alive = runState.player2 && !runState.player2.isDead ? runState.player2 : null;
-        processRevivalMarker(ctx, runState.p1RevivalMarker, alive, marker => {
-            runState.player.isDead = false;
-            runState.player.hp = Math.floor(runState.player.maxHp * 0.35);
-            runState.player.isInvincible = false;
-            runState.player.x = marker.x; runState.player.y = marker.y;
-            runState.p1RevivalMarker = null;
-            showNotification('P1 revived!');
-        });
+// Stand in the circle to fill it. Returns true when the revive is complete.
+function tickRevivalMarker(marker, reviver) {
+    if (!reviver) return false;
+    const near = Math.hypot(reviver.x - marker.x, reviver.y - marker.y) < 40;
+    marker.progress = near ? marker.progress + 1 : Math.max(0, marker.progress - 2);
+    return marker.progress >= marker.maxProgress;
+}
+
+function revivePlayer(p, marker, label) {
+    p.isDead = false;
+    p.hp = Math.floor(p.maxHp * 0.35);
+    p.isInvincible = false;
+    p.x = marker.x; p.y = marker.y;
+    showNotification(`${label} revived!`);
+}
+
+function updateRevivalMarkers() {
+    const p1 = runState.player, p2 = runState.player2;
+    const m1 = runState.p1RevivalMarker, m2 = runState.p2RevivalMarker;
+    if (m1 && tickRevivalMarker(m1, p2 && !p2.isDead ? p2 : null)) {
+        runState.p1RevivalMarker = null;
+        revivePlayer(p1, m1, 'P1');
     }
-    if (runState.p2RevivalMarker) {
-        const alive = !runState.player.isDead ? runState.player : null;
-        processRevivalMarker(ctx, runState.p2RevivalMarker, alive, marker => {
-            runState.player2.isDead = false;
-            runState.player2.hp = Math.floor(runState.player2.maxHp * 0.35);
-            runState.player2.isInvincible = false;
-            runState.player2.x = marker.x; runState.player2.y = marker.y;
-            runState.p2RevivalMarker = null;
-            showNotification('P2 revived!');
-        });
+    if (m2 && tickRevivalMarker(m2, !p1.isDead ? p1 : null)) {
+        runState.p2RevivalMarker = null;
+        revivePlayer(p2, m2, 'P2');
     }
 }
 
@@ -2631,6 +2672,7 @@ Object.defineProperties(window, {
 // Class + helper references exposed for leaf modules.
 window.Boss             = Boss;
 window.applyScreenShake = applyScreenShake;
+window.setViewClock     = setViewClock; // capture tool (scripts/visual/preload.js)
 window.TutorialMode     = TutorialMode;
 window.MeleeSwipe       = MeleeSwipe;
 // PowerUp removed in (ECS migration).
@@ -2639,8 +2681,8 @@ window.updateChaosObjective = updateChaosObjective;
 window.checkChaosEvent  = checkChaosEvent;
 window.isWaveCleared    = isWaveCleared;
 // Local helpers called from extracted leaf modules.
-window.drawCoopDistanceWarning  = drawCoopDistanceWarning;
-window.updateDrawRevivalMarkers = updateDrawRevivalMarkers;
+window.drawCoopMarkers          = drawCoopMarkers;
+window.updateRevivalMarkers     = updateRevivalMarkers;
 window.createDeathBurst         = createDeathBurst;
 window.Enemy                    = Enemy;
 window._replaceArrInPlace       = _replaceArrInPlace;
@@ -5809,8 +5851,8 @@ function _onlineUpdateClockOffset(serverT) {
 
 function _onlineRenderTime() {
     const delay = _currentInterpDelay();
-    if (_onlineClockOffset === null) return Date.now() - delay;
-    return Date.now() - _onlineClockOffset - delay;
+    const now = Date.now() - _stepLagMs;
+    return _onlineClockOffset === null ? now - delay : now - _onlineClockOffset - delay;
 }
 
 // Cubic Hermite interpolation across a ring-buffer of {x,y,t} snapshots.
@@ -6452,7 +6494,7 @@ function _renderMinimap() {
     if (el.style.display === 'none') el.style.display = '';
 
     // Throttle DOM-canvas writes to ~15 Hz.
-    _minimapTimer++;
+    if (_fresh) _minimapTimer++;
     if (_minimapTimer < 4) return;
     _minimapTimer = 0;
 
@@ -6640,7 +6682,7 @@ const _phaseTimes = {
     update:    new Array(120).fill(0), // _updateGameplayPre + _updateGameplayMid
     draw:      new Array(120).fill(0), // _drawGameplayMid + _drawGameplayPost (incl. hud)
     hud:       new Array(120).fill(0), // updateUI DOM writes (subset of draw)
-    postfx:    new Array(120).fill(0), // renderPostFX WebGL pass
+    postfx:    new Array(120).fill(0), // composing and showing the frame
 };
 
 // Long-animation-frame observer. `frameWork` only times JS inside masterFrame;
@@ -6674,7 +6716,7 @@ function _loafSummary() {
 function _recordPhase(name, ms) {
     const arr = _phaseTimes[name];
     if (!arr) return;
-    arr[_frameIdx] = ms;
+    arr[_frameIdx] += ms; // several steps can fall into one drawn frame
 }
 function _phaseP50(name) {
     const arr = _phaseTimes[name];
@@ -6700,6 +6742,7 @@ window.addEventListener('keydown', e => {
 function _updateDebugOverlay(frameMs) {
     _frameTimes[_frameIdx] = frameMs;
     _frameIdx = (_frameIdx + 1) % _frameTimes.length;
+    for (const name in _phaseTimes) _phaseTimes[name][_frameIdx] = 0;
     if (!_debugOverlayOn) return;
     const now = performance.now();
     if (now - _lastDebugUpdateMs < 200) return; // throttle DOM writes
@@ -6721,6 +6764,7 @@ function _updateDebugOverlay(frameMs) {
     const _ehStats = _eh && _eh.stats ? _eh.stats() : { buckets: 0, maxBucket: 0 };
     const _phStats = _ph && _ph.stats ? _ph.stats() : { buckets: 0, maxBucket: 0 };
     const hitStop  = runState._hitStopFrames;
+    const gpu      = _renderer.stats;
     const wv       = (typeof runState.wave !== 'undefined') ? runState.wave : 0;
     // Phase breakdown. `frameWork` is total main-thread time
     // in masterFrame body; `enemies` is the per-frame enemy update + draw +
@@ -6748,7 +6792,9 @@ function _updateDebugOverlay(frameMs) {
         `Update:  ${_phaseStr('update')}\n` +
         `Draw:    ${_phaseStr('draw')}\n` +
         `  HUD:   ${_phaseStr('hud')}\n` +
-        `PostFX:  ${_phaseStr('postfx')}\n` +
+        `Present: ${_phaseStr('postfx')}\n` +
+        `GPU:     ${gpu ? `${gpu.gpuMs.toFixed(1)}ms, ${gpu.sprites} sprites` : 'off (Canvas 2D)'}\n` +
+        `Render:  ${view.pixelWidth}x${view.pixelHeight} (${Math.round(view.scale * 100)} %)\n` +
         `Hitches >50ms (10s): ${_loafSummary()}\n` +
         `F1 to hide`;
 }
@@ -6882,6 +6928,7 @@ function _renderBossDeathCinematic() {
     ctx.save();
     ctx.translate(-arena.camera.x, -arena.camera.y);
     if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType));
+    _renderer.light(runState, null);
     ctx.restore();
 
     // 2. White impact flash — bright burst at start, fades in ~0.25s
@@ -7008,6 +7055,7 @@ function _renderBossIntroCinematic() {
     if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType));
     const _iB = enemies.find(e => e instanceof Boss);
     if (_iB && typeof _iB.draw === 'function') _iB.draw(ctx);
+    _renderer.light(runState, _iB || null);
     ctx.restore();
 
     // Vignette
@@ -7265,80 +7313,132 @@ return true; // Prevent normal game render
 // substitute a no-op helper to skip draws entirely.
 
 
-function _runGameplayFrame(deltaTime, holdSim = false) {
-    // Photo-mode true-freeze gate. When isPhotoMode() is true,
-    // every entity.update() in the mixed middle becomes a no-op so the
-    // frozen scene can be re-rendered from a panning camera. Draws run
-    // unconditionally so the camera pan stays visible.
-    // `holdSim` (online, before the server's first snapshot) freezes the same
-    // way but keeps the camera on the local player.
-    const _frozen = isPhotoMode() || holdSim;
-    if (holdSim && runState.player) arena.updateCamera(runState.player, canvas.width, canvas.height);
-    const _isHitStopped = runState._hitStopFrames > 0;
-    if (!_frozen && runState._hitStopFrames > 0) runState._hitStopFrames--;
+// How long ago (ms) the step being simulated should have happened. Online
+// ghosts are placed by server time, so a catch-up step must ask for its own
+// moment, not for "now".
+let _stepLagMs = 0;
 
-    // Photo mode: skip the update prefix entirely (arena.update, weather,
-    // spawn, cinematic dispatch are all state mutation). Draws still run.
-    // When a cinematic (intro / death / boss-choice screen) owns the frame,
-    // _updateGameplayPre paints the whole canvas itself and returns true. We
-    // still have to fall through to renderPostFX so the postFxCanvas overlay
-    // re-uploads the new texture — otherwise the WebGL overlay (z-index:2)
-    // keeps showing the previous frame and looks like the game has frozen.
-    const _tUpdate0 = performance.now();
-    const _cinematicOwnsFrame = !_frozen && _updateGameplayPre(deltaTime);
-    if (!_cinematicOwnsFrame) {
-        if (!_frozen) _updateGameplayMid(deltaTime, _isHitStopped);
-        const _tDraw0 = performance.now();
-        _recordPhase('update', _tDraw0 - _tUpdate0);
-
-        // True update/draw split. _drawGameplayMid owns every
-        // ctx.* write in the gameplay frame: camera transform setup, arena +
-        // objective + entity draws, camera restore, then post-camera HUD draws.
-        // Runs unconditionally so photo mode can re-render the frozen scene from
-        // a panning camera.
-        _drawGameplayMid();
-        _drawGameplayPost();
-        _recordPhase('draw', performance.now() - _tDraw0);
-    }
-    // Single WebGL fragment-shader pass (bloom / chromatic / vignette /
-    // biome color grade). No-op when disabled in Options or under reducedMotion.
-    // Always called so cinematic frames (boss intro / death / choice screen)
-    // also feed the overlay; skipping this is what made the boss-defeat
-    // screen look frozen — see comment on _cinematicOwnsFrame above.
-    const _tPostFx0 = performance.now();
-    renderPostFX();
-    _recordPhase('postfx', performance.now() - _tPostFx0);
+// Everything outside the entity tables that moves in world or screen space.
+function _movingObjects() {
+    const list = [runState.player, runState.player2, arena?.camera, ...(window.additionalPlayers || [])];
+    list.push(...runState.bossInstances, ...meleeAttacks, ...runState.weatherParticles);
+    const eye = runState.currentObjective?.data?.stormEye;
+    if (eye) list.push(eye);
+    return list;
 }
 
-function masterFrame(deltaTime, timestamp) {
-    // Measure actual frame work time, not the rAF delta. Wrap the
-    // body in try/finally so timing covers every return path (museum skip,
-    // game-over early return). Negligible overhead when overlay is off.
-    const _frameT0 = performance.now();
-    try {
-        _updateDebugOverlay(deltaTime);
+// Voice line, once per drop below 20 % health.
+function _injuredVoice(p) {
+    const injured = p.hp / p.maxHp < 0.2;
+    if (injured && !p._injuredVoicePlayed && typeof audioManager !== 'undefined') audioManager.playHeroExclamation(p.type, 'injured');
+    p._injuredVoicePlayed = injured;
+}
 
+// One simulation step of the running game. Draws nothing, except that the boss
+// cinematics paint themselves (they own the canvas while they run).
+function _stepGameplay(deltaTime, holdSim = false) {
+    // Photo mode freezes the world while the camera pans. `holdSim` (online,
+    // before the server's first snapshot) freezes the same way but keeps the
+    // camera on the local player.
+    const _frozen = isPhotoMode() || holdSim;
+    const _isHitStopped = runState._hitStopFrames > 0;
+    captureStep(runState, _movingObjects());
+    if (isPhotoMode()) tickPhotoMode();
+    else if (holdSim && runState.player) arena.updateCamera(runState.player, canvas.width, canvas.height);
+    if (arena) arena.biomeType = runState.currentBiomeType;
+    advanceViewClock(_frozen || _isHitStopped ? 0 : deltaTime);
+    _view = 'world';
+    _fresh = true;
+    _finished = false;
+    if (_frozen) return;
+
+    if (_isHitStopped) runState._hitStopFrames--;
+    const _t0 = performance.now();
+    if (_updateGameplayPre(deltaTime)) { _view = 'cinematic'; return; }
+    updateWeatherVisuals(runState, canvas.width, canvas.height);
+    _updateGameplayMid(deltaTime, _isHitStopped);
+    _injuredVoice(runState.player);
+    if ((runState.isCoopMode || runState.isAICompanionMode) && runState.player2 && !runState.player2.isDead) _injuredVoice(runState.player2);
+    tickScreenShake();
+    _recordPhase('update', performance.now() - _t0);
+}
+
+// Draw the running game between the last two steps (`alpha` 1 = latest).
+function _drawWorld(alpha, gpu) {
+    const _t0 = performance.now();
+    setViewAlpha(alpha);
+    withInterpolation(runState, alpha, () => {
+        _drawGameplayMid(gpu);
+        _drawGameplayPost();
+    });
+    _recordPhase('draw', performance.now() - _t0);
+}
+
+function _gameplayActive() {
+    return runState.gameRunning && !runState.gamePaused && !runState.isLevelingUp && !runState.isShopping
+        && !runState.isStoryOpen && !_onlinePartnerLeveling;
+}
+
+// 60 times per second, on every display (see GameLoop.js).
+function stepFrame(deltaTime, lagMs) {
+    const _t0 = performance.now();
+    _stepLagMs = lagMs;
+    try {
         // Always handle UI input
         handleGamepadMenu();
         handleCoopP2Gamepad();
 
-        // ── Standalone-scene early returns ───────────────────
-        // Museum + lobby draw a full replacement scene to the source canvas and
-        // never reach renderPostFX(), so hide the WebGL overlay (z-index:2) or it
-        // keeps showing the last gameplay frame's arena texture on top of them.
-        if (_renderMuseumScene())      { hidePostFX(); return; }
-        if (_renderGlobalLobbyScene()) { hidePostFX(); return; }
-        if (_renderBigGambleScene())   return;
-
-        // Photo mode runs even while paused so the camera can pan.
-        if (isPhotoMode()) tickPhotoMode();
-
-        if (runState.gameRunning && !runState.gamePaused && !runState.isLevelingUp && !runState.isShopping && !runState.isStoryOpen && !_onlinePartnerLeveling) {
-            _runGameplayFrame(deltaTime, _onlineAwaitingServer);
+        // ── Standalone scenes ────────────────────────────────
+        // Museum, lobby and Big Gamble update and paint themselves in one go.
+        setViewAlpha(1);
+        if (_renderMuseumScene() || _renderGlobalLobbyScene() || _renderBigGambleScene()) {
+            _view = 'scene';
+            _fresh = true;
+            _finished = false;
+            advanceViewClock(deltaTime);
+            return;
         }
+
+        if (_gameplayActive()) _stepGameplay(deltaTime, _onlineAwaitingServer);
+        else if (isPhotoMode()) tickPhotoMode();
     } finally {
-        // Record actual main-thread work time per frame.
-        _recordPhase('frameWork', performance.now() - _frameT0);
+        _recordPhase('frameWork', performance.now() - _t0);
+    }
+}
+
+// Show the finished drawing. Exactly one canvas lies on top: the GPU
+// renderer's, the old post-processing overlay, or none.
+function _present(post) {
+    if (_renderer.active) {
+        _renderer.present(post && gameConfig.postFX !== false ? postParams() : null);
+        hidePostFX();
+    } else {
+        _renderer.hide();
+        if (post) renderPostFX(); else hidePostFX();
+    }
+}
+
+// Once per display refresh, after the steps that were due.
+function renderFrame(alpha, frameMs) {
+    const _t0 = performance.now();
+    try {
+        const playing = _gameplayActive();
+        const scale = _renderer.scale(frameMs, playing);
+        if (scale !== view.scale) resize(scale);
+
+        // `_fresh`: the step that opened a menu still shows its last picture.
+        const gpu = _renderer.begin();
+        const world = _view === 'world' && runState.player && (_fresh || playing);
+        if (world) _drawWorld(alpha, gpu);
+        if (world || (_fresh && (_view === 'cinematic' || _view === 'scene'))) {
+            const _tFx = performance.now();
+            _present(_view !== 'scene' && !_finished);
+            _recordPhase('postfx', performance.now() - _tFx);
+        }
+        _fresh = false;
+    } finally {
+        _recordPhase('frameWork', performance.now() - _t0);
+        _updateDebugOverlay(frameMs);
     }
 }
 
@@ -7361,10 +7461,22 @@ const _dlcReady = window.dlcManager
     })
     : (_reportProgress(0.95), Promise.resolve());
 
-// Called once both the intro (if any) is done AND both save + DLCs are loaded.
+// Shaders and sprites, so that nothing is prepared in the middle of a fight.
+const _gpuReady = _renderer.init();
+
+const _benchmark = new URLSearchParams(location.search).has('benchmark'); // launch option --benchmark
+
+// Called once the intro (if any) is done AND save, DLCs and renderer are ready.
 function _launchMenu() {
-    Promise.all([_saveReady, _dlcReady]).then(() => {
+    Promise.all([_saveReady, _dlcReady, _gpuReady]).then(() => {
         _reportProgress(1.0);
+        if (_benchmark) {
+            // Straight into the fight: the menu would open its start dialogs on top.
+            document.getElementById('loading-screen')?.remove();
+            document.getElementById('intro-backdrop')?.remove();
+            import('./render/benchmark.js').then(m => m.runBenchmark());
+            return;
+        }
         if (typeof window.__loadingScreenCleanup === 'function') {
             window.__loadingScreenCleanup();
         }
@@ -7387,19 +7499,19 @@ function _launchMenu() {
     });
 }
 
-// GameLoop harness (Phase E of split). audioManager.update() runs every
-// rAF tick; masterFrame runs once per fixed 60 Hz frame.
+// Fixed 60 steps per second, one draw per display refresh (GameLoop.js).
 const _gameLoop = createGameLoop({
-    targetFps: FPS,
+    stepsPerSecond: FPS,
     onRafTick: () => {
         if (typeof audioManager !== 'undefined') audioManager.update();
         _updateSpeedrunHud();
     },
-    onFrame:   (dt, ts) => masterFrame(dt, ts),
+    onStep:   stepFrame,
+    onRender: renderFrame,
 });
 _gameLoop.start();
 
-if (gameConfig.showIntroScreens) {
+if (gameConfig.showIntroScreens && !_benchmark) {
     // Hide the loading screen immediately — the intro-backdrop (already visible in HTML)
     // covers the canvas while the intro plays and DLCs load in background.
     const loader = document.getElementById('loading-screen');
@@ -7421,7 +7533,8 @@ setInterval(() => {
 // Expose updateUI on window so the extracted leaf module
 // `core/drawGameplayPost.js` can call it via `globalThis.updateUI`. Renderer-
 // only path; server bridge's no-op stub never reaches the leaf.
-if (typeof window !== 'undefined') window.updateUI = updateUI;
+// Once per step is enough for text and bars: extra draws on fast displays skip it.
+if (typeof window !== 'undefined') window.updateUI = () => { if (_fresh) updateUI(); };
 
 // Named exports for the four pure update/draw helpers
 // so a server-side adapter (server/simulation/RendererBridge.js) can call them
@@ -7433,7 +7546,7 @@ export {
     _updateGameplayMid,
     _drawGameplayMid,
     _drawGameplayPost,
-    _runGameplayFrame,
+    _stepGameplay,
 };
 
 // Expose module-scoped functions as globals so HTML onclick handlers can reach them.

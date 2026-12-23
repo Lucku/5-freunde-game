@@ -4,6 +4,7 @@ import { FloatingText } from '../../Entities/FloatingText.js';
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { drawHeroSprite } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Echos of Eternity — Love Hero Logic (Phase 5)
 //
@@ -87,6 +88,14 @@ class LoveHero {
     static update(player, dx, dy, world) {
         const _w = world ?? window._world;
         const { enemies, createExplosion, particles, floatingTexts } = _w ?? {};
+        // Melee AoE ring: eases to full radius while it fades (drawn in draw())
+        const ring = player._loveMeleeRing;
+        if (ring) {
+            ring.r += (ring.maxR - ring.r) * 0.22;
+            ring.alpha -= 0.06;
+            if (ring.alpha <= 0) player._loveMeleeRing = null;
+        }
+
         // 1. Companion tick
         player._loveCompSpawn--;
         if (player._loveCompSpawn <= 0) {
@@ -635,15 +644,15 @@ class LoveHero {
             for (const link of player._resonanceLinks) {
                 if (!link.a || !link.b) continue;
                 const alpha = (link.life / link.maxLife) * 0.55;
-                const pulse = 0.5 + 0.5 * Math.sin((link.pulseTimer || 0) * 0.2 + Date.now() * 0.004);
+                const pulse = 0.5 + 0.5 * Math.sin((link.pulseTimer || 0) * 0.2 + viewNow() * 0.004);
                 ctx.globalAlpha = alpha * pulse;
                 ctx.strokeStyle = '#ff6b9d';
                 ctx.lineWidth = 2.5;
                 ctx.setLineDash([6, 5]);
                 ctx.beginPath();
                 ctx.moveTo(link.a.x, link.a.y);
-                const mx = (link.a.x + link.b.x) / 2 + Math.sin(Date.now() * 0.002 + link.life) * 20;
-                const my = (link.a.y + link.b.y) / 2 + Math.cos(Date.now() * 0.002 + link.life) * 20;
+                const mx = (link.a.x + link.b.x) / 2 + Math.sin(viewNow() * 0.002 + link.life) * 20;
+                const my = (link.a.y + link.b.y) / 2 + Math.cos(viewNow() * 0.002 + link.life) * 20;
                 ctx.quadraticCurveTo(mx, my, link.b.x, link.b.y);
                 ctx.stroke();
                 ctx.setLineDash([]);
@@ -678,11 +687,7 @@ class LoveHero {
         // Melee AoE ring — expands from player.x/y and fades out (world-space)
         if (player._loveMeleeRing) {
             const ring = player._loveMeleeRing;
-            ring.r += (ring.maxR - ring.r) * 0.22;  // ease toward max radius
-            ring.alpha -= 0.06;
-            if (ring.alpha <= 0) {
-                player._loveMeleeRing = null;
-            } else {
+            if (ring.alpha > 0) {
                 ctx.save();
                 ctx.globalAlpha = ring.alpha * 0.8;
                 ctx.strokeStyle = '#ff1a6b';
@@ -710,7 +715,7 @@ class LoveHero {
 
         // Affection glow aura when full
         if (player.affection >= 80) {
-            const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.008);
+            const pulse = 0.5 + 0.5 * Math.sin(viewNow() * 0.008);
             ctx.save();
             ctx.globalAlpha = 0.25 * pulse;
             ctx.shadowColor = '#ff1a6b';
@@ -743,7 +748,7 @@ class LoveHero {
             ctx.fillStyle = barColor;
             ctx.fillRect(bx, by, barW * pct, 5);
             if (pct >= 0.8) {
-                ctx.globalAlpha = 0.5 * (0.5 + 0.5 * Math.sin(Date.now() * 0.008));
+                ctx.globalAlpha = 0.5 * (0.5 + 0.5 * Math.sin(viewNow() * 0.008));
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(bx, by, barW * pct, 5);
                 ctx.globalAlpha = 1;

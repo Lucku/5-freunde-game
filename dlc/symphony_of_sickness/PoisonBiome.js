@@ -1,4 +1,5 @@
 import { runState } from '../../RunState.js';
+import { viewNow } from '../../core/viewClock.js';
 
 class PoisonBiome {
     constructor() {
@@ -143,7 +144,7 @@ class PoisonBiome {
 
     drawBackground(ctx, arena) {
         const cam = arena.camera;
-        const time = Date.now() / 1000;
+        const time = viewNow() / 1000;
         const cellSize = 320;
 
         const sx = Math.floor(cam.x / cellSize) * cellSize;
@@ -334,7 +335,7 @@ class PoisonBiome {
     // Called from game.js draw hook (world-space, renders on top of entities)
     draw(ctx, arena) {
         const cam = arena.camera;
-        const time = Date.now() / 1000;
+        const time = viewNow() / 1000;
 
         ctx.save();
 
@@ -451,7 +452,7 @@ class PoisonFlask {
     }
 
     draw(ctx) {
-        const bob = Math.sin((Date.now() / 200) + this.bobOffset) * 5;
+        const bob = Math.sin((viewNow() / 200) + this.bobOffset) * 5;
         const drawY = this.y + bob;
 
         ctx.save();

@@ -3,7 +3,8 @@
 import { CompletionMenu } from './CompletionMenu.js';
 import { drawHeroSprite, shadeColor } from './Utils.js';
 import { MenuBackground } from './UI/MenuBackground.js';
-import { CloudSaveManager } from './Managers/CloudSaveManager.js'; // Was bare window global
+import { CloudSaveManager } from './Managers/CloudSaveManager.js';
+import { viewNow } from './core/viewClock.js'; // Was bare window global
 
 // Room-aware dialogue: MUSEUM_DIALOGUES[heroType][roomName] or [heroType].generic
 const MUSEUM_DIALOGUES = {
@@ -908,7 +909,7 @@ class Museum {
                 ctx.fillStyle = a.color;
                 ctx.globalAlpha = 0.3;
                 ctx.beginPath();
-                ctx.arc(0, 0, 15 + Math.sin(Date.now() * 0.005) * 5, 0, Math.PI * 2);
+                ctx.arc(0, 0, 15 + Math.sin(viewNow() * 0.005) * 5, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.globalAlpha = 1.0;
 
@@ -933,7 +934,7 @@ class Museum {
 
                 // "NEW" badge
                 if (a.isNew) {
-                    const pulse = 0.7 + 0.3 * Math.sin(Date.now() * 0.008);
+                    const pulse = 0.7 + 0.3 * Math.sin(viewNow() * 0.008);
                     ctx.globalAlpha = pulse;
                     ctx.fillStyle = '#ff4444';
                     ctx.beginPath(); ctx.arc(14, -14, 8, 0, Math.PI * 2); ctx.fill();
@@ -954,7 +955,7 @@ class Museum {
                 const shardColor = (a.color === '#000' || a.color === '#2c3e50')
                     ? (a.color === '#000' ? '#888' : '#5a7a90') : a.color;
 
-                const bobY = Math.sin(Date.now() * 0.0018 + a.x * 0.01) * 4;
+                const bobY = Math.sin(viewNow() * 0.0018 + a.x * 0.01) * 4;
 
                 // --- Pedestal ---
                 ctx.fillStyle = '#2e2b26';
@@ -1013,7 +1014,7 @@ class Museum {
 
                 // "NEW" badge — pulsing dot above shard
                 if (a.isNew) {
-                    const pulse = 0.7 + 0.3 * Math.sin(Date.now() * 0.008);
+                    const pulse = 0.7 + 0.3 * Math.sin(viewNow() * 0.008);
                     ctx.globalAlpha = pulse;
                     ctx.fillStyle = '#ff4444';
                     ctx.beginPath(); ctx.arc(12, -30, 8, 0, Math.PI * 2); ctx.fill();
@@ -1112,7 +1113,7 @@ class Museum {
                 ctx.beginPath(); ctx.arc(d.x, d.y, 45, 0, Math.PI * 2); ctx.fill();
                 // Water effect
                 ctx.fillStyle = 'rgba(255,255,255,0.4)';
-                ctx.beginPath(); ctx.arc(d.x, d.y, 30 + Math.sin(Date.now() * 0.005) * 5, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(d.x, d.y, 30 + Math.sin(viewNow() * 0.005) * 5, 0, Math.PI * 2); ctx.fill();
             } else if (d.type === 'FLAME') {
                 ctx.fillStyle = '#c0392b';
                 ctx.beginPath(); ctx.arc(d.x, d.y, 20, 0, Math.PI * 2); ctx.fill(); // Base
@@ -1142,7 +1143,7 @@ class Museum {
 
             } else if (d.type === 'ICE_CRYSTAL') {
                 // A cluster of 4–5 hexagonal prism shards of varying heights
-                const t = Date.now() * 0.0008;
+                const t = viewNow() * 0.0008;
                 const shards = [
                     { ox: -18, h: 44, w: 11, delay: 0    },
                     { ox:  -5, h: 62, w: 14, delay: 0.6  },
@@ -1205,7 +1206,7 @@ class Museum {
 
             } else if (d.type === 'GEAR') {
                 const r = d.r, teeth = d.teeth;
-                const rot = (Date.now() * 0.00025) % (Math.PI * 2);
+                const rot = (viewNow() * 0.00025) % (Math.PI * 2);
                 // Drop shadow
                 ctx.fillStyle = 'rgba(0,0,0,0.22)';
                 ctx.beginPath(); ctx.arc(d.x + 4, d.y + 4, r + 6, 0, Math.PI * 2); ctx.fill();
@@ -2401,11 +2402,11 @@ class MuseumEntity {
                 ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(50, 0); ctx.stroke(); // Short laser
             }
             if (this.type === 'BOMBER') {
-                const pulse = Math.sin(Date.now() * 0.005) * 3;
+                const pulse = Math.sin(viewNow() * 0.005) * 3;
                 ctx.strokeStyle = 'orange'; ctx.beginPath(); ctx.arc(0, 0, this.radius + pulse, 0, Math.PI * 2); ctx.stroke();
             }
             if (this.type === 'SHIELDER') {
-                ctx.rotate(Date.now() * 0.002);
+                ctx.rotate(viewNow() * 0.002);
                 ctx.fillStyle = '#95a5a6'; ctx.fillRect(this.radius + 5, -10, 10, 20);
             }
         }

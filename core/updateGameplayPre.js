@@ -254,132 +254,32 @@ function _updateGameplayPre(deltaTime) {
             const wProg = runState.weatherDuration / runState.currentWeather.duration; // 1→0 as weather fades
             const wFadeIn = Math.min(1, (runState.currentWeather.duration - runState.weatherDuration) / 120);
 
+            // Rules only. Snow, rain, sand, mist, streaks and the look of a bolt:
+            // core/weatherVisuals.js (client, not part of the simulation).
             if (runState.currentWeather.id === 'BLIZZARD') {
-                // ── Snow particles (screen-space, spawned per frame) ──────────
-                const spawnCount = Math.floor(4 * wFadeIn) + 1;
-                for (let _s = 0; _s < spawnCount; _s++) {
-                    runState.weatherParticles.push({
-                        x: runState.rng() * canvas.width,
-                        y: -8,
-                        vx: (runState.rng() - 0.5) * 1.2 - 0.5,
-                        vy: 1.2 + runState.rng() * 2.0,
-                        r: 1.0 + runState.rng() * 2.2,
-                        alpha: 0.55 + runState.rng() * 0.4,
-                        wobble: runState.rng() * Math.PI * 2,
-                    });
-                }
                 // Projectile drag — wind resistance slows shots mid-air
                 for (let _pi = 0; _pi < projectiles.length; _pi++) {
                     projectiles[_pi].velocity.x *= 0.975;
                     projectiles[_pi].velocity.y *= 0.975;
                 }
 
-            } else if (runState.currentWeather.id === 'HEATWAVE') {
-                // ── Rising ember / shimmer particles ─────────────────────────
-                if (runState.rng() < 0.35 * wFadeIn) {
-                    runState.weatherParticles.push({
-                        x: runState.rng() * canvas.width,
-                        y: canvas.height + 5,
-                        vx: (runState.rng() - 0.5) * 0.8,
-                        vy: -(0.6 + runState.rng() * 1.4),
-                        r: 1.2 + runState.rng() * 2.5,
-                        alpha: 0.3 + runState.rng() * 0.35,
-                        wobble: runState.rng() * Math.PI * 2,
-                        ember: true,
-                    });
-                }
-
             } else if (runState.currentWeather.id === 'THUNDERSTORM') {
-                // ── Rain streak particles ─────────────────────────────────────
-                const rainCount = Math.floor(6 * wFadeIn) + 1;
-                for (let _r = 0; _r < rainCount; _r++) {
-                    runState.weatherParticles.push({
-                        x: runState.rng() * (canvas.width + 100) - 50,
-                        y: -10,
-                        vx: -1.5,
-                        vy: 14 + runState.rng() * 6,
-                        len: 12 + runState.rng() * 10,
-                        alpha: 0.25 + runState.rng() * 0.25,
-                        wobble: 0,
-                        rain: true,
-                    });
-                }
-
-                // ── Lightning bolts + enemy damage ───────────────────────────
-                runState._weatherFlash = Math.max(0, runState._weatherFlash - 0.04);
-
-                // Chance to strike a bolt each frame
-                const strikeChance = 0.018 + (1 - wProg) * 0.012; // ramps up over time
+                // Lightning: chance to strike each frame, ramps up over time
+                const strikeChance = 0.018 + (1 - wProg) * 0.012;
                 if (runState.rng() < strikeChance * wFadeIn) {
-                    runState._weatherFlash = 0.55;
                     if (typeof audioManager !== 'undefined') audioManager.play('weather_thunder_crack');
-
-                    // Pick a random target point — bias toward enemies
-                    let tx, ty;
+                    const bolt = {}; // no target: the bolt strikes empty ground
                     if (enemies.length > 0 && runState.rng() < 0.65) {
                         const target = enemies[Math.floor(runState.rng() * enemies.length)];
-                        tx = target.x - arena.camera.x;
-                        ty = target.y - arena.camera.y;
-                        // Damage the struck enemy
+                        bolt.x = target.x - arena.camera.x;
+                        bolt.y = target.y - arena.camera.y;
                         if (!target._ghost) target.hp -= (runState.player.rangeDmg || 20) * 1.8; // ghosts: server applies it
                         createExplosion(target.x, target.y, '#ffffaa', 6);
-                    } else {
-                        tx = runState.rng() * canvas.width;
-                        ty = runState.rng() * canvas.height;
                     }
-
-                    // Build jagged bolt segments from top of screen down to target
-                    const segs = [];
-                    let bx = tx + (runState.rng() - 0.5) * 200;
-                    const steps = 8 + Math.floor(runState.rng() * 5);
-                    for (let _i = 0; _i <= steps; _i++) {
-                        const progress = _i / steps;
-                        segs.push({
-                            x: bx + (runState.rng() - 0.5) * 60,
-                            y: progress * ty
-                        });
-                        bx += (tx - bx) * 0.25;
-                    }
-                    segs[segs.length - 1] = { x: tx, y: ty };
-                    runState._weatherBolts.push({ segs, life: 10, maxLife: 10 });
-                }
-
-                // Age bolts
-                for (let _bi = runState._weatherBolts.length - 1; _bi >= 0; _bi--) {
-                    if (--runState._weatherBolts[_bi].life <= 0) runState._weatherBolts.splice(_bi, 1);
-                }
-
-            } else if (runState.currentWeather.id === 'SANDSTORM') {
-                // ── Horizontal sand streak particles ─────────────────────────
-                const sandCount = Math.floor(8 * wFadeIn) + 2;
-                for (let _s = 0; _s < sandCount; _s++) {
-                    runState.weatherParticles.push({
-                        x: -20,
-                        y: runState.rng() * canvas.height,
-                        vx: 8 + runState.rng() * 6,
-                        vy: (runState.rng() - 0.5) * 1.5,
-                        len: 18 + runState.rng() * 20,
-                        alpha: 0.2 + runState.rng() * 0.3,
-                        wobble: 0,
-                        sand: true,
-                        color: `hsl(${30 + runState.rng() * 20}, 70%, ${50 + runState.rng() * 20}%)`,
-                    });
+                    runState._weatherBolts.push(bolt);
                 }
 
             } else if (runState.currentWeather.id === 'ACIDIC_FOG') {
-                // ── Drifting acid mist particles ─────────────────────────────
-                if (runState.rng() < 0.25 * wFadeIn) {
-                    runState.weatherParticles.push({
-                        x: runState.rng() * canvas.width,
-                        y: runState.rng() * canvas.height,
-                        vx: (runState.rng() - 0.5) * 0.4,
-                        vy: (runState.rng() - 0.5) * 0.4,
-                        r: 30 + runState.rng() * 40,
-                        alpha: 0.04 + runState.rng() * 0.06,
-                        wobble: runState.rng() * Math.PI * 2,
-                        fog: true,
-                    });
-                }
                 // DoT: 1% max HP every 4s
                 if (runState.frame % 240 === 0 && wFadeIn >= 1) {
                     for (const _ap of hazardTargets()) {
@@ -389,40 +289,18 @@ function _updateGameplayPre(deltaTime) {
                 }
 
             } else if (runState.currentWeather.id === 'GALE') {
-                // ── Wind streak particles ─────────────────────────────────────
-                if (runState.rng() < 0.4 * wFadeIn) {
-                    runState.weatherParticles.push({
-                        x: -10,
-                        y: runState.rng() * canvas.height,
-                        vx: 12 + runState.rng() * 8,
-                        vy: (runState.rng() - 0.5) * 1.0,
-                        len: 30 + runState.rng() * 30,
-                        alpha: 0.1 + runState.rng() * 0.15,
-                        wobble: 0,
-                        gale: true,
-                    });
-                }
                 // Projectile wind deflection — drift all projectiles rightward
                 for (let _pi = 0; _pi < projectiles.length; _pi++) {
                     const _pp = projectiles[_pi];
                     if (_pp.velocity) _pp.velocity.x += 0.18 * wFadeIn;
                     else if (_pp.vx !== undefined) _pp.vx += 0.18 * wFadeIn;
                 }
-            } else if (window._weatherLogicHooks[runState.currentWeather.id]) {
+            } else if (window._weatherLogicHooks?.[runState.currentWeather.id]) { // DLC weathers; no table on the server
                 // DLC custom weather logic hook — only run if registering DLC is active
                 const _lhLock = window._weatherBiomeLocks && window._weatherBiomeLocks[runState.currentWeather.id];
                 const _lhDlc = _lhLock && _lhLock.dlcId;
                 const _lhOk = !_lhDlc || (window.dlcManager && window.dlcManager.isDLCActive(_lhDlc));
                 if (_lhOk) window._weatherLogicHooks[runState.currentWeather.id](wFadeIn, runState.frame);
-            }
-
-            // Tick all weather particles
-            for (let _pi = runState.weatherParticles.length - 1; _pi >= 0; _pi--) {
-                const p = runState.weatherParticles[_pi];
-                p.wobble += 0.05;
-                p.x += p.vx + Math.sin(p.wobble) * 0.5;
-                p.y += p.vy;
-                if (p.y > canvas.height + 10 || p.y < -10 || p.x > canvas.width + 60) runState.weatherParticles.splice(_pi, 1);
             }
         }
     } else if (!runState.isOnlineMode) { // online: the server rolls, snapshots carry it
@@ -492,9 +370,8 @@ function _updateGameplayPre(deltaTime) {
                 showNotification(`⚠ ${runState.currentWeather2.name} STACKS WITH ${runState.currentWeather.name}!`);
             }
         }
-        // Run secondary weather's particle/effect logic by temporarily swapping
+        // Rules of the second weather
         if (runState.currentWeather2) {
-            const _wProg2 = runState.weatherDuration2 / runState.currentWeather2.duration;
             const _wFI2 = Math.min(1, (runState.currentWeather2.duration - runState.weatherDuration2) / 120);
             if (runState.currentWeather2.id === 'GALE') {
                 for (let _pi2 = 0; _pi2 < projectiles.length; _pi2++) {
@@ -502,9 +379,6 @@ function _updateGameplayPre(deltaTime) {
                     if (_pp2.velocity) _pp2.velocity.x += 0.18 * _wFI2;
                     else if (_pp2.vx !== undefined) _pp2.vx += 0.18 * _wFI2;
                 }
-                if (runState.rng() < 0.4 * _wFI2) runState.weatherParticles.push({ x: -10, y: runState.rng() * canvas.height, vx: 12 + runState.rng() * 8, vy: (runState.rng() - 0.5), len: 30 + runState.rng() * 30, alpha: 0.1 + runState.rng() * 0.15, wobble: 0, gale: true });
-            } else if (runState.currentWeather2.id === 'BLIZZARD') {
-                if (runState.rng() < 0.5 * _wFI2) runState.weatherParticles.push({ x: runState.rng() * canvas.width, y: -8, vx: (runState.rng() - 0.5) * 1.2 - 0.5, vy: 1.2 + runState.rng() * 2.0, r: 1.0 + runState.rng() * 2.2, alpha: 0.55 + runState.rng() * 0.4, wobble: runState.rng() * Math.PI * 2 });
             } else if (runState.currentWeather2.id === 'ACIDIC_FOG') {
                 if (runState.frame % 240 === 0 && _wFI2 >= 1) {
                     for (const _ap of hazardTargets()) {
@@ -513,7 +387,6 @@ function _updateGameplayPre(deltaTime) {
                     }
                 }
             }
-            void _wProg2; // suppress unused warning
         }
     }
     // ── End Weather Logic ─────────────────────────────────────────────

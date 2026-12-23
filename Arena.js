@@ -4,6 +4,7 @@ import { Projectile } from './Entities/Projectile.js';
 // MemoryShard class removed in — ECS via core/systems/memoryShardSystem.js.
 import { runState } from './RunState.js';
 import { spawnMemoryShard } from './core/systems/memoryShardSystem.js';
+import { viewNow } from './core/viewClock.js';
 
 /**
  * @typedef {import('./types/schemas.js').ArenaCamera}   ArenaCamera
@@ -692,7 +693,7 @@ class BiomeZone {
         if (this.type === 'LAVA') {
             ctx.fillStyle = 'rgba(231, 76, 60, 0.3)';
             ctx.strokeStyle = '#c0392b';
-            ctx.globalAlpha = 0.5 + Math.sin(Date.now() / 500) * 0.2;
+            ctx.globalAlpha = 0.5 + Math.sin(viewNow() / 500) * 0.2;
         } else if (this.type === 'ICE') {
             ctx.fillStyle = 'rgba(52, 152, 219, 0.2)';
             ctx.strokeStyle = '#2980b9';
@@ -702,25 +703,25 @@ class BiomeZone {
         } else if (this.type === 'WATER') {
             ctx.fillStyle = 'rgba(41, 128, 185, 0.3)';
             ctx.strokeStyle = '#2980b9';
-            ctx.globalAlpha = 0.5 + Math.sin(Date.now() / 1000) * 0.1;
+            ctx.globalAlpha = 0.5 + Math.sin(viewNow() / 1000) * 0.1;
         } else if (this.type === 'MAGNET') {
             ctx.fillStyle = 'rgba(142, 68, 173, 0.2)';
             ctx.strokeStyle = '#8e44ad';
         } else if (this.type === 'DARK_ENERGY') {
             ctx.fillStyle = 'rgba(155, 89, 182, 0.3)'; // Purple
             ctx.strokeStyle = '#8e44ad';
-            ctx.globalAlpha = 0.6 + Math.sin(Date.now() / 300) * 0.2; // Pulsing
+            ctx.globalAlpha = 0.6 + Math.sin(viewNow() / 300) * 0.2; // Pulsing
         } else if (this.type === 'RUBBLE') {
             ctx.fillStyle = 'rgba(121, 85, 72, 0.3)'; // Brown
             ctx.strokeStyle = '#795548';
         } else if (this.type === 'QUICKSAND') {
             ctx.fillStyle = 'rgba(230, 126, 34, 0.3)'; // Sandy Orange
             ctx.strokeStyle = '#d35400';
-            ctx.globalAlpha = 0.5 + Math.sin(Date.now() / 800) * 0.1;
+            ctx.globalAlpha = 0.5 + Math.sin(viewNow() / 800) * 0.1;
         } else if (this.type === 'STORM') {
             ctx.fillStyle = 'rgba(50, 50, 80, 0.4)'; // Dark Thundercloud
             ctx.strokeStyle = '#ffff00'; // Electric Yellow Outline
-            ctx.globalAlpha = 0.5 + Math.sin(Date.now() / 150) * 0.2; // Rapid flickering
+            ctx.globalAlpha = 0.5 + Math.sin(viewNow() / 150) * 0.2; // Rapid flickering
         } else if (this.type === 'VOID') {
             ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'; // Deep Void
             ctx.strokeStyle = '#8e44ad'; // Purple Outline
@@ -969,7 +970,7 @@ class Trap {
         ctx.save();
         ctx.translate(this.x, this.y);
         const cx = this.w / 2, cy = this.h / 2;
-        const t = Date.now();
+        const t = viewNow();
 
         if (this.type === 'SPIKE') {
             // Dark plate base with gradient depth

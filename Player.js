@@ -9,6 +9,7 @@ import { MeleeSwipe } from './Entities/MeleeSwipe.js';
 import { HumanController } from './Entities/PlayerController.js'; // Was window.HumanController
 import { runState } from './RunState.js'; // Seeded RNG for deterministic crit/spread
 import { TutorialMode } from './TutorialMode.js';
+import { viewNow } from './core/viewClock.js';
 
 // Uniform Fisher–Yates over the seeded RNG. Replaces the biased
 // `sort(() => 0.5 - Math.random())` shuffle used for level-up options, which
@@ -1183,12 +1184,14 @@ class Player {
     }
 
     draw() {
-        // --- DLC HOOK: Custom Draw ---
-        if (this.customDraw) {
-            this.customDraw(ctx);
-            return;
-        }
+        // DLC hook: customDraw replaces the whole draw. Heroes that only add
+        // effects around the normal figure call player.drawBody() themselves.
+        if (this.customDraw) this.customDraw(ctx);
+        else this.drawBody();
+    }
 
+    /** The standard hero figure: auras, buff rings, sprite, dash bar. */
+    drawBody() {
         ctx.save();
         ctx.translate(this.x, this.y);
         // Use stored aimAngle instead of calculating from mouse every frame
@@ -1222,7 +1225,7 @@ class Player {
 
         // Transformation Aura (all heroes — uses hero accent colour automatically)
         if (this.transformActive) {
-            const t  = Date.now() / 1000;
+            const t  = viewNow() / 1000;
             const hc = this.stats.color;
 
             ctx.save();
@@ -1274,7 +1277,7 @@ class Player {
             ctx.fill();
 
             // Rotating Ring
-            const time = Date.now() / 500;
+            const time = viewNow() / 500;
             ctx.beginPath();
             ctx.arc(0, 0, this.radius + 20, time, time + Math.PI * 1.5);
             ctx.strokeStyle = '#f1c40f'; // Gold

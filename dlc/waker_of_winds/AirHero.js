@@ -2,6 +2,7 @@
 import { Boss } from '../../Boss.js';
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Air Hero Logic
 // Name: AIR (Turquoise)
@@ -21,6 +22,7 @@ class AirHero {
 
         // Hooks
         player.customUpdate = (dx, dy) => AirHero.update(player, dx, dy);
+        player.customDraw = (ctx) => { player.drawBody(); AirHero.draw(player, ctx); };
         player.shoot = (dx, dy, world) => AirHero.shoot(player, dx, dy, world);
         player.customSpecial = (world) => AirHero.useSpecial(player, world);
 
@@ -266,73 +268,11 @@ class AirHero {
             }
         }
 
-        if (player.hurricaneActive && window.ctx) {
-            const ctx = window.ctx;
-            ctx.save();
-            ctx.translate(player.x, player.y);
-            ctx.rotate(frame * 0.05);
-
-            // Massive Outer Ring
-            ctx.beginPath();
-            ctx.arc(0, 0, 200, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(64, 224, 208, 0.2)`;
-            ctx.lineWidth = 20;
-            ctx.stroke();
-
-            // Orbiting Debris
-            for (let i = 0; i < 5; i++) {
-                const ang = (frame * 0.02) + (i * (Math.PI * 2 / 5));
-                const dx = Math.cos(ang) * 200;
-                const dy = Math.sin(ang) * 200;
-                ctx.beginPath();
-                ctx.fillStyle = '#fff';
-                ctx.arc(dx, dy, 5, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            ctx.restore();
-        }
-
-        // Visuals: Zephyr Wings (Dash Effect)
+        // Zephyr Wings (dash effect, drawn in draw())
         if (player.wingsVisual) {
             player.wingsVisual.timer--;
             if (player.wingsVisual.timer <= 0) {
                 player.wingsVisual = null;
-            } else if (window.ctx) {
-                const ctx = window.ctx;
-                const v = player.wingsVisual;
-                const alpha = v.timer / 30;
-
-                ctx.save();
-                ctx.translate(player.x, player.y); // Draw attached to player (or v.x if we want static)
-                // Let's attach to player so they "wear" the wings upon arrival
-                ctx.rotate(v.angle + Math.PI / 2); // Rotate to face movement direction (assuming 0 is right, but wings usually spread perpendicular?)
-                // Actually wings spread out from the back. If aiming right (0), back is left (PI).
-                // Let's rotate to aimAngle.
-
-                ctx.globalAlpha = alpha;
-                ctx.shadowBlur = 20;
-                ctx.shadowColor = '#40e0d0';
-
-                // Left Wing
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.quadraticCurveTo(-40, -40, -80, -20); // Top curve
-                ctx.quadraticCurveTo(-60, 0, -50, 20);    // Bottom feathers
-                ctx.quadraticCurveTo(-20, 10, 0, 0);      // Return to body
-                ctx.fillStyle = 'rgba(64, 224, 208, 0.8)';
-                ctx.fill();
-
-                // Right Wing
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.quadraticCurveTo(40, -40, 80, -20);
-                ctx.quadraticCurveTo(60, 0, 50, 20);
-                ctx.quadraticCurveTo(20, 10, 0, 0);
-                ctx.fillStyle = 'rgba(64, 224, 208, 0.8)';
-                ctx.fill();
-
-                ctx.restore();
             }
         }
 
@@ -398,67 +338,6 @@ class AirHero {
                 createExplosion(t.x + (Math.random() - 0.5) * 60, t.y + (Math.random() - 0.5) * 60, '#40e0d0', 8);
             }
 
-            // Draw Tornado Spirit
-            if (window.ctx) {
-                const ctx = window.ctx;
-                ctx.save();
-                ctx.translate(t.x, t.y);
-
-                // --- RESTORED: Floating Ring (Suction Range) ---
-                ctx.save();
-                ctx.rotate(frame * 0.05); // Slow rotation
-
-                // Broad translucent ring
-                ctx.beginPath();
-                ctx.arc(0, 0, 200, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(64, 224, 208, 0.2)`;
-                ctx.lineWidth = 20;
-                ctx.stroke();
-
-                // Dashed detail ring
-                ctx.beginPath();
-                ctx.arc(0, 0, 200, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(255, 255, 255, 0.5)`;
-                ctx.lineWidth = 2;
-                ctx.setLineDash([40, 40]);
-                ctx.stroke();
-
-                ctx.restore();
-                // -----------------------------------------------
-
-                // Draw multiple layers rotating at different speeds
-                // Base
-                ctx.rotate(frame * 0.2);
-                ctx.beginPath();
-                ctx.fillStyle = 'rgba(64, 224, 208, 0.3)';
-                ctx.arc(0, 0, 40 + Math.sin(frame * 0.1) * 10, 0, Math.PI * 2);
-                ctx.fill();
-
-                // Spiral Lines - Inner
-                ctx.strokeStyle = `rgba(255, 255, 255, 0.8)`;
-                ctx.lineWidth = 3;
-                for (let i = 0; i < 3; i++) {
-                    ctx.rotate((Math.PI * 2) / 3);
-                    ctx.beginPath();
-                    ctx.moveTo(0, 0);
-                    ctx.quadraticCurveTo(20, 20, 40, 0);
-                    ctx.stroke();
-                }
-
-                // Spiral Lines - Outer (Counter rotation)
-                ctx.rotate(frame * -0.4);
-                ctx.strokeStyle = `rgba(64, 224, 208, 0.6)`;
-                ctx.lineWidth = 5;
-                for (let i = 0; i < 5; i++) {
-                    ctx.rotate((Math.PI * 2) / 5);
-                    ctx.beginPath();
-                    ctx.arc(30, 0, 10, 0, Math.PI, false);
-                    ctx.stroke();
-                }
-
-                ctx.restore();
-            }
-
             if (t.timer <= 0) {
                 player.activeTornado = null;
             }
@@ -474,96 +353,53 @@ class AirHero {
             const eff = player.activeEffect;
             eff.timer--;
 
-            if (window.ctx) {
-                const ctx = window.ctx;
-                ctx.save();
-                ctx.translate(eff.x, eff.y);
-
-                if (eff.type === 'HEALING') {
-                    // Draw Healing Circle
-                    ctx.beginPath();
-                    ctx.strokeStyle = '#a2f1c1';
-                    ctx.lineWidth = 4;
-                    ctx.arc(0, 0, 100, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.fillStyle = 'rgba(162, 241, 193, 0.15)';
-                    ctx.fill();
-
-                    // Plus signs
-                    if (frame % 20 === 0) {
-                        const angle = Math.random() * Math.PI * 2;
-                        const r = Math.random() * 80;
-                        // (Particles would be better, but purely drawing here)
-                    }
-
-                    // Logic: Gentle Push + Regen Tick
-                    if (enemies) {
-                        enemies.forEach(e => {
-                            const d = Math.hypot(e.x - eff.x, e.y - eff.y);
-                            if (d < 100) {
-                                const a = Math.atan2(e.y - eff.y, e.x - eff.x);
-                                e.x += Math.cos(a) * 2; // Gentle push
-                                e.y += Math.sin(a) * 2;
-                            }
-                        });
-                    }
-                    // Regen tick every second
-                    eff.interval++;
-                    if (eff.interval % 60 === 0 && player.hp < player.maxHp) {
-                        player.hp += 1;
-                        if (typeof FloatingText !== 'undefined') FloatingText.acquire(player.x, player.y - 40, "+1", '#a2f1c1', 60);
-                    }
-
-                } else if (eff.type === 'BARRIER') {
-                    // Draw Barrier
-                    ctx.beginPath();
-                    ctx.strokeStyle = '#00ff00';
-                    ctx.lineWidth = 5;
-                    ctx.arc(0, 0, 100, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.fillStyle = 'rgba(0, 255, 0, 0.1)';
-                    ctx.fill();
-
-                    // Logic: Push Enemies OUT
-                    if (enemies) {
-                        enemies.forEach(e => {
-                            const d = Math.hypot(e.x - eff.x, e.y - eff.y);
-                            if (d < 100) {
-                                const a = Math.atan2(e.y - eff.y, e.x - eff.x);
-                                e.x += Math.cos(a) * 5; // Strong push
-                                e.y += Math.sin(a) * 5;
-                            }
-                        });
-                    }
-                } else if (eff.type === 'VORTEX') {
-                    // Draw Vortex
-                    ctx.rotate(frame * 0.1);
-
-                    // Manual Spiral 
-                    ctx.beginPath();
-                    ctx.fillStyle = '#9b59b6';
-                    ctx.globalAlpha = 0.3;
-                    ctx.arc(0, 0, 60, 0, Math.PI * 2);
-                    ctx.fill();
-
-                    // Logic: Suck Enemies IN
-                    if (enemies) {
-                        // Ambient tempest aura DOT via applyDamage.
-                        const ad = (typeof window !== 'undefined' && window.applyDamage) ? window.applyDamage : null;
-                        enemies.forEach(e => {
-                            const d = Math.hypot(e.x - eff.x, e.y - eff.y);
-                            if (d < 150) {
-                                const a = Math.atan2(eff.y - e.y, eff.x - e.x);
-                                e.x += Math.cos(a) * 3;
-                                e.y += Math.sin(a) * 3;
-                                const dmg = 0.5 * player.damageMultiplier;
-                                if (ad) ad(e, dmg, { label: 'Tempest Aura', color: '#a0e0ff', noFloatText: true, sfx: null });
-                                else e.hp -= dmg;
-                            }
-                        });
-                    }
+            if (eff.type === 'HEALING') {
+                // Gentle push + regen tick
+                if (enemies) {
+                    enemies.forEach(e => {
+                        const d = Math.hypot(e.x - eff.x, e.y - eff.y);
+                        if (d < 100) {
+                            const a = Math.atan2(e.y - eff.y, e.x - eff.x);
+                            e.x += Math.cos(a) * 2;
+                            e.y += Math.sin(a) * 2;
+                        }
+                    });
                 }
-                ctx.restore();
+                // Regen tick every second
+                eff.interval++;
+                if (eff.interval % 60 === 0 && player.hp < player.maxHp) {
+                    player.hp += 1;
+                    if (typeof FloatingText !== 'undefined') FloatingText.acquire(player.x, player.y - 40, "+1", '#a2f1c1', 60);
+                }
+            } else if (eff.type === 'BARRIER') {
+                // Push enemies OUT
+                if (enemies) {
+                    enemies.forEach(e => {
+                        const d = Math.hypot(e.x - eff.x, e.y - eff.y);
+                        if (d < 100) {
+                            const a = Math.atan2(e.y - eff.y, e.x - eff.x);
+                            e.x += Math.cos(a) * 5; // Strong push
+                            e.y += Math.sin(a) * 5;
+                        }
+                    });
+                }
+            } else if (eff.type === 'VORTEX') {
+                // Suck enemies IN
+                if (enemies) {
+                    // Ambient tempest aura DOT via applyDamage.
+                    const ad = (typeof window !== 'undefined' && window.applyDamage) ? window.applyDamage : null;
+                    enemies.forEach(e => {
+                        const d = Math.hypot(e.x - eff.x, e.y - eff.y);
+                        if (d < 150) {
+                            const a = Math.atan2(eff.y - e.y, eff.x - e.x);
+                            e.x += Math.cos(a) * 3;
+                            e.y += Math.sin(a) * 3;
+                            const dmg = 0.5 * player.damageMultiplier;
+                            if (ad) ad(e, dmg, { label: 'Tempest Aura', color: '#a0e0ff', noFloatText: true, sfx: null });
+                            else e.hp -= dmg;
+                        }
+                    });
+                }
             }
 
             if (eff.timer <= 0) {
@@ -571,31 +407,192 @@ class AirHero {
             }
         }
 
-        // 5. UI: Draw Flow Meter & Weather Vane
-        if (window.ctx) {
-            const ctx = window.ctx;
-            const x = player.x - 20;
-            const y = player.y + 30;
-            const w = 40;
-            const h = 4;
+        AirHero.updateArtifacts(player);
+    }
 
-            ctx.fillStyle = "#222";
-            ctx.fillRect(x, y, w, h);
+    // Draw pass (camera transform active): storm ring, wings, tornado, placed
+    // effects, artifacts and the flow meter under the hero.
+    static draw(player, ctx) {
+        const frame = window.frame || 0;
 
-            // Turquoise bar
-            ctx.fillStyle = "#40e0d0";
-            ctx.fillRect(x, y, w * (player.flow / player.maxFlow), h);
+        // The Hurricane
+        if (player.hurricaneActive) {
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            ctx.rotate(frame * 0.05);
 
-            // Draw Vane Icon
-            ctx.fillStyle = "white";
-            ctx.font = "10px Arial";
-            ctx.textAlign = "center";
-            const dirChar = player.weatherVane.direction.charAt(0);
-            ctx.fillText(dirChar, player.x, player.y + 45);
+            // Massive Outer Ring
+            ctx.beginPath();
+            ctx.arc(0, 0, 200, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(64, 224, 208, 0.2)`;
+            ctx.lineWidth = 20;
+            ctx.stroke();
+
+            // Orbiting Debris
+            for (let i = 0; i < 5; i++) {
+                const ang = (frame * 0.02) + (i * (Math.PI * 2 / 5));
+                const dx = Math.cos(ang) * 200;
+                const dy = Math.sin(ang) * 200;
+                ctx.beginPath();
+                ctx.fillStyle = '#fff';
+                ctx.arc(dx, dy, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
         }
 
-        // Draw Objective HUD
-        AirHero.drawObjectiveHUD(player);
+        // Zephyr Wings (dash effect)
+        if (player.wingsVisual) {
+            const v = player.wingsVisual;
+            const alpha = v.timer / 30;
+
+            ctx.save();
+            ctx.translate(player.x, player.y); // Draw attached to player (or v.x if we want static)
+            // Let's attach to player so they "wear" the wings upon arrival
+            ctx.rotate(v.angle + Math.PI / 2); // Rotate to face movement direction (assuming 0 is right, but wings usually spread perpendicular?)
+            // Actually wings spread out from the back. If aiming right (0), back is left (PI).
+            // Let's rotate to aimAngle.
+
+            ctx.globalAlpha = alpha;
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#40e0d0';
+
+            // Left Wing
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(-40, -40, -80, -20); // Top curve
+            ctx.quadraticCurveTo(-60, 0, -50, 20);    // Bottom feathers
+            ctx.quadraticCurveTo(-20, 10, 0, 0);      // Return to body
+            ctx.fillStyle = 'rgba(64, 224, 208, 0.8)';
+            ctx.fill();
+
+            // Right Wing
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(40, -40, 80, -20);
+            ctx.quadraticCurveTo(60, 0, 50, 20);
+            ctx.quadraticCurveTo(20, 10, 0, 0);
+            ctx.fillStyle = 'rgba(64, 224, 208, 0.8)';
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // Tornado Spirit
+        if (player.activeTornado) {
+            const t = player.activeTornado;
+            ctx.save();
+            ctx.translate(t.x, t.y);
+
+            // --- RESTORED: Floating Ring (Suction Range) ---
+            ctx.save();
+            ctx.rotate(frame * 0.05); // Slow rotation
+
+            // Broad translucent ring
+            ctx.beginPath();
+            ctx.arc(0, 0, 200, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(64, 224, 208, 0.2)`;
+            ctx.lineWidth = 20;
+            ctx.stroke();
+
+            // Dashed detail ring
+            ctx.beginPath();
+            ctx.arc(0, 0, 200, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(255, 255, 255, 0.5)`;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([40, 40]);
+            ctx.stroke();
+
+            ctx.restore();
+            // -----------------------------------------------
+
+            // Draw multiple layers rotating at different speeds
+            // Base
+            ctx.rotate(frame * 0.2);
+            ctx.beginPath();
+            ctx.fillStyle = 'rgba(64, 224, 208, 0.3)';
+            ctx.arc(0, 0, 40 + Math.sin(frame * 0.1) * 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Spiral Lines - Inner
+            ctx.strokeStyle = `rgba(255, 255, 255, 0.8)`;
+            ctx.lineWidth = 3;
+            for (let i = 0; i < 3; i++) {
+                ctx.rotate((Math.PI * 2) / 3);
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.quadraticCurveTo(20, 20, 40, 0);
+                ctx.stroke();
+            }
+
+            // Spiral Lines - Outer (Counter rotation)
+            ctx.rotate(frame * -0.4);
+            ctx.strokeStyle = `rgba(64, 224, 208, 0.6)`;
+            ctx.lineWidth = 5;
+            for (let i = 0; i < 5; i++) {
+                ctx.rotate((Math.PI * 2) / 5);
+                ctx.beginPath();
+                ctx.arc(30, 0, 10, 0, Math.PI, false);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        // Placed effect (healing circle, barrier, vortex)
+        if (player.activeEffect) {
+            const eff = player.activeEffect;
+            ctx.save();
+            ctx.translate(eff.x, eff.y);
+            ctx.beginPath();
+            if (eff.type === 'HEALING' || eff.type === 'BARRIER') {
+                const heal = eff.type === 'HEALING';
+                ctx.strokeStyle = heal ? '#a2f1c1' : '#00ff00';
+                ctx.lineWidth = heal ? 4 : 5;
+                ctx.arc(0, 0, 100, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fillStyle = heal ? 'rgba(162, 241, 193, 0.15)' : 'rgba(0, 255, 0, 0.1)';
+                ctx.fill();
+            } else if (eff.type === 'VORTEX') {
+                ctx.fillStyle = '#9b59b6';
+                ctx.globalAlpha = 0.3;
+                ctx.arc(0, 0, 60, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        // Artifacts of the COLLECT objective
+        if (player.windArtifacts) {
+            for (const a of player.windArtifacts) {
+                ctx.save();
+                ctx.translate(a.x, a.y + Math.sin(a.timer * 0.1) * 5);
+                ctx.rotate(a.timer * 0.02);
+                ctx.fillStyle = '#40e0d0';
+                ctx.beginPath();
+                ctx.moveTo(0, -10);
+                ctx.lineTo(8, 5);
+                ctx.lineTo(-8, 5);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // Flow meter + weather vane letter
+        if (!player.isCPU) {
+            ctx.save();
+            const x = player.x - 20, y = player.y + 30, w = 40, h = 4;
+            ctx.fillStyle = '#222';
+            ctx.fillRect(x, y, w, h);
+            ctx.fillStyle = '#40e0d0';
+            ctx.fillRect(x, y, w * (player.flow / player.maxFlow), h);
+            ctx.fillStyle = 'white';
+            ctx.font = '10px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(player.weatherVane.direction.charAt(0), player.x, player.y + 45);
+            ctx.restore();
+        }
     }
 
     static drawSpiral(x, y, color, rot) {
@@ -743,80 +740,21 @@ class AirHero {
         }
     }
 
-    static drawObjectiveHUD(player) {
-        const ctx = window.ctx;
-        if (!ctx) return;
-
-        // Draw HUD in SCREEN SPACE (Reset Transform)
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0); // Identity matrix
-
-        // Draw Artifacts (These are in World Space, so we need to restore logic locally or separate them)
-        // Wait! The artifacts drawing code below used World Coords (a.x, a.y).
-        // Since we reset transform, we can't draw world items here easily unless we convert coords.
-        // BETTER STRATEGY: Isolate HUD text from World Items.
-
-        ctx.restore(); // Undo Reset for now to handle World Items
-
-        // 1. Draw In-World Items (Artifacts)
-        if (player.windArtifacts) {
-            player.windArtifacts.forEach((a, i) => {
-                a.timer++;
-                // Bobbing animation
-                const yOff = Math.sin(a.timer * 0.1) * 5;
-
-                // Draw
-                ctx.save();
-                ctx.translate(a.x, a.y + yOff);
-                ctx.rotate(a.timer * 0.02);
-                ctx.fillStyle = '#40e0d0';
-                ctx.beginPath();
-                ctx.moveTo(0, -10);
-                ctx.lineTo(8, 5);
-                ctx.lineTo(-8, 5);
-                ctx.fill();
-                ctx.restore();
-
-                // Collection Check
-                const dist = Math.hypot(player.x - a.x, player.y - (a.y + yOff));
-                if (dist < 30) {
-                    player.windArtifacts.splice(i, 1);
-                    if (player.currentObjective.type === 'COLLECT') {
-                        player.currentObjective.current++;
-                        if (typeof audioManager !== 'undefined') audioManager.play('pickup_mask'); // Or card
-                    }
-                }
-            });
+    // Bob, collect: artifacts of the COLLECT objective (drawn in draw()).
+    static updateArtifacts(player) {
+        const items = player.windArtifacts;
+        if (!items) return;
+        for (let i = items.length - 1; i >= 0; i--) {
+            const a = items[i];
+            a.timer++;
+            const yOff = Math.sin(a.timer * 0.1) * 5;
+            if (Math.hypot(player.x - a.x, player.y - (a.y + yOff)) >= 30) continue;
+            items.splice(i, 1);
+            if (player.currentObjective.type === 'COLLECT') {
+                player.currentObjective.current++;
+                if (typeof audioManager !== 'undefined') audioManager.play('pickup_mask'); // Or card
+            }
         }
-
-        // 2. Draw HUD Text (Screen Space)
-        const obj = player.currentObjective;
-        if (!obj || obj.type === 'NONE') return;
-
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0); // Switch to Screen Space
-
-        const screenW = ctx.canvas.width; // Use canvas dim
-        const screenH = ctx.canvas.height;
-        const x = screenW / 2;
-        const y = 80;
-
-        ctx.textAlign = "center";
-        ctx.font = "bold 16px Arial";
-        ctx.fillStyle = obj.completed ? "#00ff00" : (obj.failed ? "#ff0000" : "#ffffff");
-        ctx.shadowColor = "black";
-        ctx.shadowBlur = 4;
-
-        let progressText = `${Math.floor(obj.current)} / ${obj.target}`;
-        if (obj.completed) progressText = "COMPLETE";
-        if (obj.failed) progressText = "FAILED";
-
-        ctx.fillText(`${obj.text}`, x, y);
-        ctx.font = "14px Arial";
-        ctx.fillStyle = "#40e0d0";
-        ctx.fillText(progressText, x, y + 20);
-
-        ctx.restore();
     }
 
     static useSpecial(player, world) {
@@ -961,7 +899,7 @@ class AirHero {
                     ctx.strokeStyle = this.color; ctx.lineWidth = 3; ctx.lineCap = 'round';
                     ctx.beginPath(); ctx.arc(-this.radius, 0, this.radius * 1.5, -Math.PI / 3, Math.PI / 3); ctx.stroke();
                 } else if (this._windStyle === 'ORB') {
-                    const spin = (Date.now() / 100) % (Math.PI * 2); ctx.rotate(-rot + spin);
+                    const spin = (viewNow() / 100) % (Math.PI * 2); ctx.rotate(-rot + spin);
                     ctx.fillStyle = 'rgba(64,224,208,0.4)'; ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fill();
                     ctx.strokeStyle = this.color; ctx.lineWidth = 2;
                     for (let i = 0; i < 3; i++) { ctx.rotate(Math.PI * 2 / 3); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(this.radius, this.radius, this.radius * 1.2, 0); ctx.stroke(); }
@@ -1155,7 +1093,7 @@ class AirHero {
                     ctx.arc(-this.radius, 0, this.radius * 1.5, -Math.PI / 4, Math.PI / 4);
                     ctx.stroke();
                 } else if (this._windStyle === 'ORB') {
-                    const spin = (Date.now() / 100) % (Math.PI * 2);
+                    const spin = (viewNow() / 100) % (Math.PI * 2);
                     ctx.rotate(-rot);
                     ctx.rotate(spin);
                     ctx.fillStyle = 'rgba(64, 224, 208, 0.4)';

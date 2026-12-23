@@ -1,3 +1,5 @@
+import { viewNow } from './core/viewClock.js';
+
 // Base Biome Visual Effects
 // Pure visual enhancements for the 5 core biomes: Fire | Water | Ice | Plant | Metal
 // No gameplay impact — only drawBackground, update (particles), draw (overlay).
@@ -64,7 +66,7 @@ class FireBiome {
         const cs  = 140; // cell size — tighter = denser crack network
         const sx  = Math.floor(cam.x / cs) * cs;
         const sy  = Math.floor(cam.y / cs) * cs;
-        const t   = Date.now() * 0.001;
+        const t   = viewNow() * 0.001;
 
         ctx.save();
         ctx.lineCap  = 'round';
@@ -188,7 +190,7 @@ class FireBiome {
         const bev = 6;
         const seed = obs.x * 0.0071 + obs.y * 0.0137;
         const r = (i) => { const s = Math.sin(seed + i * 0.391) * 43758.5453; return s - Math.floor(s); };
-        const t = Date.now() * 0.001;
+        const t = viewNow() * 0.001;
 
         // Base: near-black obsidian gradient
         const grd = ctx.createLinearGradient(x, y, x + w, y + h);
@@ -1284,7 +1286,7 @@ class BlackBiome {
         const bev = 6;
         const seed = obs.x * 0.0071 + obs.y * 0.0137;
         const r = (i) => { const s = Math.sin(seed + i * 0.391) * 43758.5453; return s - Math.floor(s); };
-        const t = Date.now() * 0.001;
+        const t = viewNow() * 0.001;
 
         // Base: near-void gradient
         const grd = ctx.createLinearGradient(x, y, x + w, y + h);

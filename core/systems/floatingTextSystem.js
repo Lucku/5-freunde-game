@@ -59,6 +59,8 @@ function _initialVelocity(isCrit) {
 export function initFloatingTexts(rs) {
     rs.floatingTextX       = new Float32Array(MAX_FLOATING_TEXTS);
     rs.floatingTextY       = new Float32Array(MAX_FLOATING_TEXTS);
+    rs.floatingTextPrevX = new Float32Array(MAX_FLOATING_TEXTS); // position before the latest step,
+    rs.floatingTextPrevY = new Float32Array(MAX_FLOATING_TEXTS); // see core/interpolation.js
     rs.floatingTextVX      = new Float32Array(MAX_FLOATING_TEXTS);
     rs.floatingTextVY      = new Float32Array(MAX_FLOATING_TEXTS);
     rs.floatingTextLife    = new Float32Array(MAX_FLOATING_TEXTS);
@@ -77,6 +79,7 @@ export function spawnFloatingText(rs, x, y, text, color, size) {
     const v = _initialVelocity(crit);
     rs.floatingTextX[i]       = x;
     rs.floatingTextY[i]       = y;
+    rs.floatingTextPrevX[i] = rs.floatingTextPrevY[i] = NaN;
     rs.floatingTextVX[i]      = v.x;
     rs.floatingTextVY[i]      = v.y;
     rs.floatingTextLife[i]    = 60;
@@ -94,6 +97,8 @@ export function killFloatingText(rs, i) {
     if (i !== last) {
         rs.floatingTextX[i]       = rs.floatingTextX[last];
         rs.floatingTextY[i]       = rs.floatingTextY[last];
+        rs.floatingTextPrevX[i] = rs.floatingTextPrevX[last];
+        rs.floatingTextPrevY[i] = rs.floatingTextPrevY[last];
         rs.floatingTextVX[i]      = rs.floatingTextVX[last];
         rs.floatingTextVY[i]      = rs.floatingTextVY[last];
         rs.floatingTextLife[i]    = rs.floatingTextLife[last];
@@ -128,40 +133,51 @@ export function updateFloatingTexts(rs) {
     }
 }
 
+export const CRIT_PULSE = 1.6; // crits start this much larger and settle over half their life
+
 /**
- * Draw all live floating texts. Skips entirely if damageNumbers is off in
- * gameConfig. Per-glyph save/restore matches the class semantics.
+ * How text `i` looks right now: { size, pulse, crit, color, alpha }; the font
+ * is `size * pulse` high. Shared by both renderers. Null when the player
+ * switched damage numbers off.
  */
+export function floatingTextLook(rs, i) {
+    const cfg = typeof gameConfig !== 'undefined' ? gameConfig : null;
+    if (cfg && !cfg.damageNumbers) return null;
+    const life = rs.floatingTextLife[i];
+    const left = life / rs.floatingTextMaxLife[i];
+    const crit = !!rs.floatingTextIsCrit[i];
+    // Crits alternate between their colour and a white flash.
+    const flash = crit && ((life | 0) % 4 === 0);
+    return {
+        size: rs.floatingTextSize[i] * (Number(cfg?.fontScale) || 1),
+        pulse: crit ? 1 + (CRIT_PULSE - 1) * (1 - Math.min(1, (1 - left) * 2)) : 1,
+        crit,
+        color: flash ? '#ffffff' : _palette[rs.floatingTextColor[i]],
+        alpha: Math.max(0, left),
+    };
+}
+
+export const floatingTextFont = size => `bold ${size}px Arial`;
+
+/** Outlined text with its baseline starting at (x, y). */
+export function drawOutlinedText(ctx, text, x, y, size, color, outline) {
+    ctx.font = floatingTextFont(size);
+    ctx.strokeStyle = 'black';
+    ctx.lineWidth = outline;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+}
+
+/** Draw all live floating texts. */
 export function drawFloatingTexts(ctx, rs) {
-    if (typeof gameConfig !== 'undefined' && !gameConfig.damageNumbers) return;
-    const scaleCfg = (typeof gameConfig !== 'undefined' && Number(gameConfig.fontScale)) || 1;
     for (let i = 0; i < rs.floatingTextCount; i++) {
-        const life = rs.floatingTextLife[i];
-        const maxLife = rs.floatingTextMaxLife[i];
-        const isCrit = rs.floatingTextIsCrit[i];
-        const size = rs.floatingTextSize[i];
-        const x = rs.floatingTextX[i];
-        const y = rs.floatingTextY[i];
-        const color = _palette[rs.floatingTextColor[i]];
-        const text = rs.floatingTextText[i];
-
+        const look = floatingTextLook(rs, i);
+        if (!look) return;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, life / maxLife);
-
-        // Crit scale-pulse: starts ~1.6× and eases to 1× over life.
-        const t = 1 - (life / maxLife);
-        const scaleCrit = isCrit ? (1 + 0.6 * (1 - Math.min(1, t * 2))) : 1;
-        const finalSize = size * scaleCfg * scaleCrit;
-
-        // Color shift: crits alternate between stored color and white flash.
-        const flash = isCrit && ((life | 0) % 4 === 0);
-        ctx.fillStyle = flash ? '#ffffff' : color;
-
-        ctx.font = `bold ${finalSize}px Arial`;
-        ctx.strokeStyle = 'black';
-        ctx.lineWidth = isCrit ? 4 : 3;
-        ctx.strokeText(text, x, y);
-        ctx.fillText(text, x, y);
+        ctx.globalAlpha = look.alpha;
+        drawOutlinedText(ctx, rs.floatingTextText[i], rs.floatingTextX[i], rs.floatingTextY[i],
+            look.size * look.pulse, look.color, look.crit ? 4 : 3);
         ctx.restore();
     }
 }

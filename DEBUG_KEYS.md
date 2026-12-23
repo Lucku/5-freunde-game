@@ -8,7 +8,7 @@ Most of these keys are only active in the **browser** (non-Electron) build and a
 
 | Key | Availability | Effect |
 |-----|--------------|--------|
-| `F1` | browser **+ Electron** | Toggles the **debug overlay** (top-right). Shows: FPS (p50 / p99 rolling over 120 frames), current wave, player position, live entity counts (enemies / projectiles / particles / floating text), SpatialHash populated-cell count, current hit-stop frames. DOM writes throttled to 5 Hz. |
+| `F1` | browser **+ Electron** | Toggles the **debug overlay** (top-right). Shows: FPS (p50 / p99 rolling over 120 frames), current wave, player position, live entity counts (enemies / projectiles / particles / floating text), SpatialHash populated-cell count, current hit-stop frames, time per phase, GPU time, sprite count and render resolution. DOM writes throttled to 5 Hz. |
 | `F9` | **browser / dev build only** (disabled in packaged Electron builds) | Toggles the **cheat console** (bottom of screen). Type a command and press `Enter` to run it; `Esc` closes. |
 
 ### Cheat console commands

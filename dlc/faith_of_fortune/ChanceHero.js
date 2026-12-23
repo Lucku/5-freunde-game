@@ -4,6 +4,7 @@ import { Projectile } from '../../Entities/Projectile.js';
 // GoldDrop class removed in — replaced by spawnGoldDrop ECS helper.
 import { runState } from '../../RunState.js';
 import { spawnGoldDrop } from '../../core/systems/goldDropSystem.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Chance (Magenta) Hero Logic
 // Playstyle: High Risk, RNG, Luck Manipulation
@@ -26,6 +27,7 @@ class ChanceHero {
 
         player.customUpdate = (dx, dy, world) => ChanceHero.update(player, dx, dy, world);
         player.customSpecial = (world) => ChanceHero.useSpecial(player, world);
+        player.customDraw = (ctx) => { player.drawBody(); ChanceHero.draw(player, ctx); };
         player.shoot = (dx, dy, world) => ChanceHero.shootDice(player, dx, dy, world);
 
         // Form Name
@@ -188,24 +190,6 @@ class ChanceHero {
                 player.slotMachine.outcome = 'JACKPOT';
             }
 
-            // Orbiting lucky symbols
-            if (window.ctx) {
-                const ctx = window.ctx;
-                const symbols = ['7', '💎', '🔔', '🍒'];
-                ctx.save();
-                ctx.font = 'bold 14px Arial';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.shadowBlur = 10;
-                ctx.shadowColor = '#ff00ff';
-                for (let i = 0; i < 4; i++) {
-                    const a = ((frame ?? window.frame) * 0.04) + (i * Math.PI / 2);
-                    ctx.fillStyle = '#fff';
-                    ctx.fillText(symbols[i], player.x + Math.cos(a) * 60, player.y + Math.sin(a) * 60);
-                }
-                ctx.restore();
-            }
-
             if ((frame ?? window.frame) % 30 === 0 && typeof createExplosion !== 'undefined') {
                 createExplosion(player.x, player.y, "#ff00ff", 5);
             }
@@ -228,7 +212,7 @@ class ChanceHero {
 
             // Freeze Context
             if (window.ctx && window.canvas) {
-                ChanceHero.snapshot = window.ctx.getImageData(0, 0, window.canvas.width, window.canvas.height);
+                ChanceHero.snapshot = window.snapshotFrame ? window.snapshotFrame() : null; // none on the server
                 window.isBigGambleActive = true;
             }
 
@@ -291,7 +275,7 @@ class ChanceHero {
     static drawBigGamble(ctx) {
         // Draw Snapshot (Frozen Background)
         if (ChanceHero.snapshot) {
-            ctx.putImageData(ChanceHero.snapshot, 0, 0);
+            ctx.drawImage(ChanceHero.snapshot, 0, 0, canvas.width, canvas.height);
         }
 
         // Draw UI Overlay
@@ -647,6 +631,24 @@ class ChanceHero {
         player.specialCooldown = player.specialMaxCooldown;
     }
 
+    // Draw pass (camera transform active): lucky symbols orbiting in JACKPOT form.
+    static draw(player, ctx) {
+        if (!player.transformActive || player.currentForm !== 'JACKPOT') return;
+        const symbols = ['7', '💎', '🔔', '🍒'];
+        ctx.save();
+        ctx.font = 'bold 14px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = '#ff00ff';
+        ctx.fillStyle = '#fff';
+        for (let i = 0; i < 4; i++) {
+            const a = ((window.frame || 0) * 0.04) + (i * Math.PI / 2);
+            ctx.fillText(symbols[i], player.x + Math.cos(a) * 60, player.y + Math.sin(a) * 60);
+        }
+        ctx.restore();
+    }
+
     static drawUI(ctx) {
         if (!window.player || window.player.type !== 'chance') return;
         const player = window.player;
@@ -671,7 +673,7 @@ class ChanceHero {
             ctx.fillRect(cx - 200, cy - 100, 400, 200);
 
             ctx.lineWidth = 10;
-            ctx.strokeStyle = `hsl(${Math.floor(Date.now() / 10) % 360}, 100%, 50%)`; // Rainbow border
+            ctx.strokeStyle = `hsl(${Math.floor(viewNow() / 10) % 360}, 100%, 50%)`; // Rainbow border
             ctx.strokeRect(cx - 200, cy - 100, 400, 200);
 
             ctx.shadowBlur = 0;

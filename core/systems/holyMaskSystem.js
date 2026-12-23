@@ -233,9 +233,13 @@ function _drawTrueGolden(ctx, angle, pulse) {
     ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.stroke();
 }
 
+/** Turn the masks (one step). */
+export function updateHolyMasks(rs) {
+    for (let i = 0; i < rs.holyMaskCount; i++) rs.holyMaskAngle[i] += 0.022;
+}
+
 export function drawHolyMasks(ctx, rs) {
     for (let i = 0; i < rs.holyMaskCount; i++) {
-        rs.holyMaskAngle[i] += 0.022;
         const angle = rs.holyMaskAngle[i];
         const pulse = Math.sin(angle * 3.5) * 0.18 + 0.82;
 

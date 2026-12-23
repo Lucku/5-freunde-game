@@ -23,6 +23,9 @@ import { GAMEPLAY } from './Constants.js';
 const MAX_PARTICLES = GAMEPLAY.MAX_PARTICLES;
 
 export function createExplosion(x, y, color, count = 10) {
+    // The light of the blast, and for big ones a ring in the air (render/lights.js).
+    window.gameLights?.add({ x, y, color, radius: 110 + Math.min(count, 40) * 5, intensity: 2.5, ttl: 280 });
+    if (count >= 20) window.gameLights?.wave({ x, y, radius: 120 + Math.min(count, 60) * 3 });
     const particles = window.particles;
     if (!particles || particles.length >= MAX_PARTICLES) return;
     for (let i = 0; i < count; i++) { particles.push(Particle.acquire(x, y, color)); }

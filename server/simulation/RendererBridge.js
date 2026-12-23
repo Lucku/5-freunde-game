@@ -207,6 +207,7 @@ function syncGlobalsToWorld(session) {
         // Weather particles are screen-space visuals (clients make their own);
         // on the server's 3000 px "screen" they would pile up into the thousands.
         if (rs.weatherParticles && rs.weatherParticles.length) rs.weatherParticles.length = 0;
+        if (rs._weatherBolts && rs._weatherBolts.length) rs._weatherBolts.length = 0;
     }
     // Restore the loader.js smoke-grade `applyDamage` stub so the global
     // doesn't stay session-bound after the tick completes. Any non-bridge

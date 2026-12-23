@@ -13,6 +13,9 @@
 // guarded by `_hasDOM` and `_glReady` so loader.js's stub canvas can never
 // trigger a WebGL call.
 
+import { view } from './view.js';
+import { viewNow } from './viewClock.js';
+
 const _hasDOM = typeof document !== 'undefined'
     && typeof document.createElement === 'function'
     && typeof document.body !== 'undefined';
@@ -100,7 +103,6 @@ let _aPos = -1;
 let _lastW = 0;
 let _lastH = 0;
 let _hidden = true;
-let _t0 = 0;
 
 function _isReducedMotion() {
     const fn = globalThis.isReducedMotion;
@@ -137,6 +139,7 @@ function _initGL() {
         _overlay.style.cssText =
             'position:absolute;left:0;top:0;width:100%;height:100%;' +
             'pointer-events:none;z-index:2;display:none;';
+        _overlay.style.filter = srcCanvas.style?.filter || ''; // colour-blind correction (Config.js)
         document.body.appendChild(_overlay);
 
         const opts = { alpha: false, premultipliedAlpha: false, antialias: false, depth: false, stencil: false };
@@ -192,7 +195,6 @@ function _initGL() {
             _initGL();
         }, false);
 
-        _t0 = performance.now ? performance.now() : Date.now();
         _glReady = true;
         return true;
     } catch (err) {
@@ -219,6 +221,30 @@ function _showOverlay() {
     }
 }
 
+/** The picture's mood right now, as shader uniforms. Used by both renderers. */
+export function postParams() {
+    // Reduced motion keeps grade, bloom and the health vignette, but nothing
+    // pulses and the picture never splits.
+    const calm = _isReducedMotion();
+    const time = viewNow() / 1000;
+    const player = globalThis.player;
+    let vig = 0;
+    if (player && typeof player.hp === 'number' && typeof player.maxHp === 'number' && player.maxHp > 0) {
+        const ratio = Math.max(0, Math.min(1, player.hp / player.maxHp));
+        vig = (1 - ratio) * 0.7;
+        if (ratio < 0.3 && !calm) vig *= 1.0 + 0.18 * Math.sin(time * 6.0);
+    }
+    const hitStop = +globalThis._hitStopFrames || 0;
+    return {
+        uChromatic: calm ? 0 : Math.max(0, Math.min(1, hitStop / 12)) * 0.012,
+        uVignette: Math.max(0, Math.min(1, vig)),
+        uBloomThreshold: 0.75,
+        uBloomStrength: 0.6,
+        uColorGrade: BIOME_GRADE[globalThis.currentBiomeType] || DEFAULT_GRADE,
+        uTime: time % 1000, // small enough for a mediump float
+    };
+}
+
 // Hide the overlay from outside the gameplay frame. Standalone scenes (museum,
 // global lobby) draw a full replacement scene to the source canvas and never
 // call renderPostFX(), so the overlay would otherwise stay stuck showing the
@@ -232,7 +258,7 @@ export function renderPostFX() {
 
     const cfg = globalThis.gameConfig;
     const enabled = cfg ? cfg.postFX !== false : true;
-    if (!enabled || _isReducedMotion()) {
+    if (!enabled) {
         _hideOverlay();
         return;
     }
@@ -243,8 +269,7 @@ export function renderPostFX() {
     const srcCanvas = globalThis.canvas;
     if (!srcCanvas) { _hideOverlay(); return; }
 
-    const sw = srcCanvas.width  | 0;
-    const sh = srcCanvas.height | 0;
+    const sw = view.pixelWidth, sh = view.pixelHeight;
     if (sw <= 0 || sh <= 0) { _hideOverlay(); return; }
 
     if (sw !== _lastW || sh !== _lastH) {
@@ -266,27 +291,7 @@ export function renderPostFX() {
         return;
     }
 
-    // ── Uniform feed ───────────────────────────────────────────────────
-    const player = globalThis.player;
-    let vig = 0;
-    if (player && typeof player.hp === 'number' && typeof player.maxHp === 'number' && player.maxHp > 0) {
-        const ratio = Math.max(0, Math.min(1, player.hp / player.maxHp));
-        vig = (1 - ratio) * 0.7;
-        if (ratio < 0.3) {
-            const t = (performance.now ? performance.now() : Date.now()) / 1000;
-            vig *= 1.0 + 0.18 * Math.sin(t * 6.0);
-        }
-    }
-
-    const hitStop = +globalThis._hitStopFrames || 0;
-    const chrom = Math.max(0, Math.min(1, hitStop / 12)) * 0.012;
-
-    const biome = globalThis.currentBiomeType;
-    const grade = (biome && BIOME_GRADE[biome]) || DEFAULT_GRADE;
-
-    const now = performance.now ? performance.now() : Date.now();
-    const time = (now - _t0) / 1000;
-
+    const look = postParams();
     gl.useProgram(_program);
     gl.bindBuffer(gl.ARRAY_BUFFER, _vbo);
     gl.enableVertexAttribArray(_aPos);
@@ -295,13 +300,13 @@ export function renderPostFX() {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, _texture);
     gl.uniform1i(_uLoc.uTex, 0);
-    gl.uniform2f(_uLoc.uTexel, 1 / sw, 1 / sh);
-    gl.uniform1f(_uLoc.uChromatic, chrom);
-    gl.uniform1f(_uLoc.uVignette, Math.max(0, Math.min(1, vig)));
-    gl.uniform1f(_uLoc.uBloomThreshold, 0.75);
-    gl.uniform1f(_uLoc.uBloomStrength, 0.6);
-    gl.uniform3f(_uLoc.uColorGrade, grade[0], grade[1], grade[2]);
-    gl.uniform1f(_uLoc.uTime, time);
+    gl.uniform2f(_uLoc.uTexel, 1 / view.width, 1 / view.height);
+    gl.uniform1f(_uLoc.uChromatic, look.uChromatic);
+    gl.uniform1f(_uLoc.uVignette, look.uVignette);
+    gl.uniform1f(_uLoc.uBloomThreshold, look.uBloomThreshold);
+    gl.uniform1f(_uLoc.uBloomStrength, look.uBloomStrength);
+    gl.uniform3f(_uLoc.uColorGrade, ...look.uColorGrade);
+    gl.uniform1f(_uLoc.uTime, look.uTime);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 

@@ -3,6 +3,7 @@ import { Player } from './Player.js';
 import { runState } from './RunState.js';
 import { clearParticles } from './core/systems/particleSystem.js';
 import { clearFloatingTexts } from './core/systems/floatingTextSystem.js';
+import { viewNow } from './core/viewClock.js';
 
 // TutorialMode.js — Playable Tutorial Mode Orchestrator
 // 5 waves total, one per base hero. Each wave = 1 objective → boss fight → next hero.
@@ -291,7 +292,7 @@ const TutorialMode = {
         const by = 16;
         const radius = 10;
         // Pulsing red glow
-        const pulse = 0.55 + Math.sin(Date.now() * 0.005) * 0.15;
+        const pulse = 0.55 + Math.sin(viewNow() * 0.005) * 0.15;
 
         ctx.save();
 

@@ -26,6 +26,9 @@ const defaultConfig = {
     screenShake: true,
     controllerVibration: true,
     particles: true,
+    gpuRenderer: true,   // WebGL 2 renderer (render/); off = Canvas 2D only
+    renderScale: 'auto', // 'auto' | 0.75 | 1 | 1.5 | 2 — rendered pixels per CSS pixel
+    lighting: 'auto',    // 'auto' | 'off' | 'low' | 'medium' | 'high' | 'ultra' — render/lighting.js, needs gpuRenderer
     postFX: true, // WebGL post-processing pass (bloom / chromatic / vignette / biome grade)
 
     // Gameplay
@@ -194,9 +197,11 @@ function applyConfig() {
     // Colorblind correction — SVG color-matrix filter on the canvas element.
     // Mode values: 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia'.
     const cb = (gameConfig.colorblindMode || 'off');
-    const canvasEl = document.getElementById('gameCanvas');
-    if (canvasEl) {
-        canvasEl.style.filter = (cb === 'off') ? '' : `url(#cb-${cb})`;
+    // The old post-processing canvas covers the game canvas, so it needs it as
+    // well. The GPU renderer corrects colours in its last pass (render/index.js).
+    for (const id of ['gameCanvas', 'postFxCanvas']) {
+        const el = document.getElementById(id);
+        if (el) el.style.filter = (cb === 'off') ? '' : `url(#cb-${cb})`;
     }
 
     // High-contrast mode — toggles body class consumed by main.css overrides.

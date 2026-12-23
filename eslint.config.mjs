@@ -104,6 +104,9 @@ export default [
             'no-debugger': 'warn',
             // Custom rule — catches the forEach+splice index-skip bug class.
             '5freunde/no-foreach-splice': 'warn',
+            // Update code draws nothing, draw code changes nothing (GameLoop.js).
+            '5freunde/no-render-in-sim': 'warn',
+            '5freunde/no-sim-in-draw': 'warn',
         },
     },
     {

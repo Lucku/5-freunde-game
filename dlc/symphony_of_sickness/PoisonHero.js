@@ -1,6 +1,7 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Poison Hero (Toxic Green) Logic
 // Playstyle: Alchemy & DoT. Collects Flasks to mix spells.
@@ -34,7 +35,12 @@ class PoisonHero {
         // Draw-pass hook: the Alchemy (flask) HUD used to be drawn from update()
         // via drawFlaskUI, so the draw-phase canvas clear wiped it. drawFlaskUI
         // self-manages its (screen-space) transform, so it's safe in the draw pass.
-        player.customDraw = (ctx) => { if (ctx) PoisonHero.drawFlaskUI(player); };
+        player.customDraw = (ctx) => {
+            if (!ctx) return;
+            player.drawBody();
+            PoisonHero.drawFlaskUI(player);
+            PoisonHero.drawToxicity(player, ctx);
+        };
 
         // Altar checks
         const active = (typeof saveData !== 'undefined' && saveData?.altar?.active) ? saveData.altar.active : [];
@@ -357,42 +363,14 @@ class PoisonHero {
 
             player.poisonMeter = infectedCount;
 
-            // Only draw if we have > 0
-            if (typeof window.ctx !== 'undefined') {
-                const ctx = window.ctx;
-                ctx.save();
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
+            player.poisonMeterTarget = targetInfections; // drawn by drawToxicity()
 
-                const mx = window.innerWidth / 2 - 100;
-                const my = 80; // Below standard HUD
-                const mw = 200;
-                const mh = 15;
-
-                // Bg
-                ctx.fillStyle = 'rgba(0,0,0,0.5)';
-                ctx.fillRect(mx, my, mw, mh);
-                ctx.strokeStyle = '#fff';
-                ctx.strokeRect(mx, my, mw, mh);
-
-                // Fill
-                const pct = Math.min(1, player.poisonMeter / targetInfections);
-                ctx.fillStyle = '#76ff03';
-                ctx.fillRect(mx, my, mw * pct, mh);
-
-                // Text
-                ctx.fillStyle = '#fff';
-                ctx.font = '10px Arial';
-                ctx.textAlign = 'center';
-                ctx.fillText(`TOXICITY: ${player.poisonMeter}/${targetInfections}`, mx + mw / 2, my + 11);
-
-                ctx.restore();
-
-                // Trigger Conversion logic needs to check pct
-                if (player.poisonMeter >= targetInfections && window.SYMPHONY_STATE.triggerBiomeAssimilation) {
-                    window.SYMPHONY_STATE.triggerBiomeAssimilation('poison');
-                    player.poisonMeter = 0;
-                }
+            if (player.poisonMeter >= targetInfections && window.SYMPHONY_STATE.triggerBiomeAssimilation) {
+                window.SYMPHONY_STATE.triggerBiomeAssimilation('poison');
+                player.poisonMeter = 0;
             }
+        } else {
+            player.poisonMeterTarget = 0;
         }
     }
 
@@ -477,7 +455,7 @@ class PoisonHero {
             grad.addColorStop(0.5, `rgba(30,90,20,${alpha * 0.4})`);
             grad.addColorStop(1, 'rgba(10,40,10,0)');
             ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            const t = Date.now() / 1000;
+            const t = viewNow() / 1000;
             for (let ring = 0; ring < 3; ring++) {
                 ctx.strokeStyle = `rgba(${80 + ring * 40},${200 - ring * 30},20,${alpha * (0.6 - ring * 0.1)})`;
                 ctx.lineWidth = 2.5 - ring * 0.5; ctx.setLineDash([15, 10]);
@@ -635,7 +613,7 @@ class PoisonHero {
             zone.draw = function () {
                 if (!window.ctx) return;
                 const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-                const alpha = Math.min(1, this.life / 60) * 0.5, t = Date.now() / 2000;
+                const alpha = Math.min(1, this.life / 60) * 0.5, t = viewNow() / 2000;
                 const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
                 grad.addColorStop(0, `rgba(150,220,255,${alpha * 0.6})`); grad.addColorStop(0.7, `rgba(50,150,220,${alpha * 0.3})`); grad.addColorStop(1, 'rgba(0,80,180,0)');
                 ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
@@ -739,7 +717,7 @@ class PoisonHero {
         p.draw = function () {
             if (!window.ctx) return;
             const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            const alpha = Math.min(1, this.life / 30) * 0.7, t = Date.now() / 500;
+            const alpha = Math.min(1, this.life / 30) * 0.7, t = viewNow() / 500;
             const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
             grad.addColorStop(0, `rgba(120,255,40,${alpha})`); grad.addColorStop(0.6, `rgba(60,180,20,${alpha * 0.6})`); grad.addColorStop(1, 'rgba(30,100,10,0)');
             ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
@@ -930,7 +908,7 @@ class PoisonHero {
             ctx.fillStyle = crest; ctx.fillRect(50, -w / 2, 20, w);
             ctx.fillStyle = `rgba(200,255,160,${alpha * 0.9})`;
             for (let i = 0; i < 10; i++) {
-                const fy = -w / 2 + (i / 10) * w, fx = 50 + Math.sin(i * 1.5 + Date.now() / 200) * 8;
+                const fy = -w / 2 + (i / 10) * w, fx = 50 + Math.sin(i * 1.5 + viewNow() / 200) * 8;
                 ctx.beginPath(); ctx.arc(fx, fy, 5, 0, Math.PI * 2); ctx.fill();
             }
             ctx.fillStyle = `rgba(0,255,100,${alpha})`; ctx.font = 'bold 18px monospace';
@@ -982,7 +960,7 @@ class PoisonHero {
         p.draw = function () {
             if (!window.ctx) return;
             const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            const alpha = Math.min(1, this.life / 60) * 0.8, t = Date.now() / 1000;
+            const alpha = Math.min(1, this.life / 60) * 0.8, t = viewNow() / 1000;
             const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
             grad.addColorStop(0, `rgba(150,30,200,${alpha * 0.45})`); grad.addColorStop(0.5, `rgba(220,30,120,${alpha * 0.3})`); grad.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
@@ -1128,7 +1106,7 @@ class PoisonHero {
             const ctx = window.ctx; ctx.save();
             (_w.enemies ?? []).forEach(e => {
                 if (!e.isViralCarrier || e.hp <= 0) return;
-                const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 300 + e.x * 0.01), t = Date.now() / 600, pct = e.viralTimer / 600;
+                const pulse = 0.5 + 0.5 * Math.sin(viewNow() / 300 + e.x * 0.01), t = viewNow() / 600, pct = e.viralTimer / 600;
                 const grad = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, 35);
                 grad.addColorStop(0, `rgba(0,230,100,${pulse * 0.6})`); grad.addColorStop(0.5, `rgba(0,180,60,${pulse * 0.3})`); grad.addColorStop(1, 'rgba(0,120,30,0)');
                 ctx.beginPath(); ctx.arc(e.x, e.y, 35, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
@@ -1195,6 +1173,28 @@ class PoisonHero {
 
 
     // --- UI ---
+    // Infected enemies on screen vs the number that turns the biome (screen space).
+    static drawToxicity(player, ctx) {
+        const target = player.poisonMeterTarget;
+        if (player.isCPU || !target) return;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const mw = 200, mh = 15;
+        const mx = ctx.canvas.width / 2 - mw / 2, my = 80; // below the wave header
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(mx, my, mw, mh);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#fff';
+        ctx.strokeRect(mx, my, mw, mh);
+        ctx.fillStyle = '#76ff03';
+        ctx.fillRect(mx, my, mw * Math.min(1, player.poisonMeter / target), mh);
+        ctx.fillStyle = '#fff';
+        ctx.font = '10px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(`TOXICITY: ${player.poisonMeter}/${target}`, mx + mw / 2, my + 11);
+        ctx.restore();
+    }
+
     static drawFlaskUI(player) {
         if (typeof window.ctx === 'undefined') return;
         const ctx = window.ctx;
@@ -1208,10 +1208,8 @@ class PoisonHero {
         const max = 2;
 
         // Position: Bottom Left, moved up significantly to avoid intersection
-        // Original: y = window.innerHeight - 140
-        // New: y = window.innerHeight - 300
         const x = 120;
-        const y = window.innerHeight - 300;
+        const y = canvas.height - 300;
 
         // Label
         ctx.fillStyle = '#fff';

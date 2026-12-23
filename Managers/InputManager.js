@@ -1,4 +1,4 @@
-// Explicit imports for symbols previously read off window shims.
+import { clientToView } from '../core/view.js';
 
 class InputManager {
     constructor() {
@@ -210,8 +210,7 @@ class InputManager {
 
         window.addEventListener('mousemove', e => {
             this.lastInputType = 'MOUSE';
-            this.mouse.x = e.clientX;
-            this.mouse.y = e.clientY;
+            Object.assign(this.mouse, clientToView(e.clientX, e.clientY));
 
             // If mouse moves, switch back to mouse aiming
             if (window.player) window.player.usingGamepad = false;

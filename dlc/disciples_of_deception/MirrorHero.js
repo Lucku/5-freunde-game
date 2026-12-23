@@ -1,5 +1,6 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { Projectile } from '../../Entities/Projectile.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Mirror Hero Logic
 // Color: Marine Blue (#1a5276)
@@ -168,7 +169,7 @@ window.HERO_LOGIC['mirror'] = {
         // drawn from update() via window.ctx, so the draw-phase canvas clear wiped
         // them — activating the special showed no shield visual. customDraw runs in
         // the draw pass (camera transform active; both are world-space at player).
-        player.customDraw = (ctx) => _self.draw(player, ctx);
+        player.customDraw = (ctx) => { player.drawBody(); _self.draw(player, ctx); };
 
         // Special UI
         player.setupSpecial = function () {
@@ -257,7 +258,7 @@ window.HERO_LOGIC['mirror'] = {
     // orbiting panels. Were inlined in update() → wiped by the draw-phase clear.
     draw: function (player, ctx) {
         if (!ctx) return;
-        const t = (typeof window.frame !== 'undefined' ? window.frame : Date.now() * 0.06);
+        const t = (typeof window.frame !== 'undefined' ? window.frame : viewNow() * 0.06);
 
         // REFRACTION Ultimate — orbiting mirror panels
         if (player.transformActive && player.currentForm === 'REFRACTION') {

@@ -43,7 +43,8 @@ function createWindow() {
     if (viteDev) {
         win.loadURL('http://localhost:5173/game.html');
     } else if (fs.existsSync(distHtml)) {
-        win.loadFile(distHtml);
+        // `--benchmark`: measure the lighting levels, see render/benchmark.js.
+        win.loadFile(distHtml, process.argv.includes('--benchmark') ? { query: { benchmark: '1' } } : undefined);
     } else {
         throw new Error(
             'dist/game.html missing — run `npm run build` before launching the packaged app.'

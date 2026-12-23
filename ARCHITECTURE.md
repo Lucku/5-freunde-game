@@ -31,7 +31,47 @@ Vite 8 bundles ESM-converted modules. Classic-script files (`<script src>` witho
 
 ### `game.js` (≈ 7000 lines)
 
-The orchestrator. Holds ~539 module-scope globals (wave, score, enemies, projectiles, particles, …). Runs `masterLoop()` at 60 FPS — updates entities, draws the world, renders HUD overlays, handles input, manages UI state transitions.
+The orchestrator. Holds ~539 module-scope globals (wave, score, enemies, projectiles, particles, …). Updates entities, draws the world, renders HUD overlays, handles input, manages UI state transitions.
+
+[`GameLoop.js`](GameLoop.js) calls `stepFrame()` 60 times per second and `renderFrame(alpha)` once per display refresh. Rules that follow from that split (checked by the lint rules `no-render-in-sim` and `no-sim-in-draw`):
+- **Update code draws nothing**: the next draw pass clears it before anyone sees it. Heroes draw their effects in `player.customDraw`, calling `player.drawBody()` for the normal figure.
+- **Draw code changes nothing**: no counters, no `runState.rng`. For animation it reads `viewNow()` ([`core/viewClock.js`](core/viewClock.js)), which stops in pause, hit-stop and photo mode; `Date.now()` does not.
+- **Between two steps** [`core/interpolation.js`](core/interpolation.js) moves everything to its in-between position for the length of one draw. On 60 Hz displays it does nothing.
+- **Weather rules** (drag, strikes, damage) are in `core/updateGameplayPre.js`, its look in [`core/weatherVisuals.js`](core/weatherVisuals.js), which the server never runs.
+
+### `render/`: the GPU renderer
+
+The game is moving from Canvas 2D to WebGL 2 step by step (plan: [`tasks/graphics-overhaul.md`](tasks/graphics-overhaul.md)). Until everything is ported, the page's canvas is where a frame comes together:
+
+1. `_drawGameplayMid(gpu)` draws the world in its fixed order. Unported art uses `ctx`. Ported entities call `gpu.gold(runState)` and `gpu.effects(runState)`: the GPU draws them as one batch, which is blended into the canvas right there, so order and blend modes stay exact.
+2. `gpu.light(runState)` ends the world. The canvas is uploaded as the unlit picture, lit, and cleared. **Everything drawn after it is HUD**: neither lit nor graded, and put on top in the last pass. Boss intro and death make the same cut and light only the arena and the boss.
+3. `_present()` in `game.js` is the only place that decides which canvas is on top. The renderer adds bloom, tonemap, colour mood and vignette, lays the HUD on top and enlarges the result to the window. With lighting off it runs the older post pass instead.
+4. Without WebGL 2, with the option off, or while the GPU context is lost, `gpu` is `null`: everything is drawn with Canvas 2D and [`core/postProcess.js`](core/postProcess.js) shows it.
+
+| File | Job |
+|---|---|
+| [`core/view.js`](core/view.js) | View units (what gameplay sees), pixels and CSS pixels; `screenToWorld` for the mouse. Node-safe. |
+| [`render/index.js`](render/index.js) | Frame, warm-up while loading, fallback |
+| [`render/gl.js`](render/gl.js) | Context, state cache, programs, textures, targets, GPU timer |
+| [`render/sprites.js`](render/sprites.js), [`render/atlas.js`](render/atlas.js) | Instanced sprites straight from the `runState` arrays; pictures baked once with Canvas 2D |
+| [`render/layers.js`](render/layers.js) | Lets Canvas 2D code draw in view units at any resolution |
+| [`render/scaler.js`](render/scaler.js) | Automatic render scale |
+| [`render/lighting.js`](render/lighting.js) | The lit world: relief, shadows, lights, fog, distortion, bloom, grade; what each level leaves out |
+| [`render/scene.js`](render/scene.js) | Reads `runState` each frame: what stands on the ground, what shines, what bends the air |
+| [`render/lights.js`](render/lights.js) | Light pool, priorities, short flashes |
+| [`render/looks.js`](render/looks.js) | Light and colour mood of every biome and weather |
+| [`render/level.js`](render/level.js), [`render/benchmark.js`](render/benchmark.js) | Automatic lighting level; `--benchmark` |
+
+Rules:
+- **`canvas.width` and `canvas.height` are view units.** Never use `window.innerWidth` for drawing, and never `getImageData` on the game canvas (use `window.snapshotFrame()`).
+- **Code that runs on the server must not import `render/`.** `core/drawGameplayMid.js` gets the renderer as a parameter for that reason.
+- **`shadowBlur` does nothing while the lit world is drawn.** It is slow, and light and bloom replace it. It works in the HUD and in the fallback. Art that needs a glow gets a light in `render/scene.js`.
+- **A flash of light:** `globalThis.gameLights?.add({ x, y, color, radius, intensity, ttl })`, a ring in the air: `gameLights?.wave({ x, y, radius })`. The `?.` matters: neither exists on the server. Lights that follow an entity belong in `render/scene.js`.
+- **What the player cannot see must not get a light or a shape** (`_netHidden`, burrowed, nearly transparent enemies), or the light gives it away.
+- **A new biome** gets an entry in `render/looks.js`, or a `look` on its `BIOME_LOGIC` entry if it comes with a DLC. Check that walls and enemies stay readable: `npm run visual -- --only biome/`.
+- **Porting an entity:** put its picture into a shared draw function in its system file, use that for both renderers, add a feed in `render/sprites.js`, then compare with `npm run visual` and `npm run visual:diff`.
+
+### State access
 
 Cross-module access to game.js state goes through:
 1. **`GameContext`** (preferred for new code) — single read-only view onto the ~15 cross-cutting globals. See "`GameContext` (#4)" below.

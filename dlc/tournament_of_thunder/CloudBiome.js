@@ -7,7 +7,6 @@ class CloudBiome {
     static windTimer = 0;
     static windDirection = { x: 1, y: 0 };
     static name = "Cloud Kingdom";
-    static flashOpacity = 0; // State for flash rendering
 
     static generate(arena) {
         // Add Cloud Platforms / Zones
@@ -34,33 +33,17 @@ class CloudBiome {
         // Initialize Bolt Array if missing
         if (!this.backgroundBolts) this.backgroundBolts = [];
 
-        // Thunder Flash Effect
-        if (typeof ctx !== 'undefined') {
-            // Random chance for thunder (Increased frequency)
-            if (Math.random() < 0.02) { // 2% chance (approx every 0.8s)
-                this.flashOpacity = 0.6; // Slightly less blinding
-            }
-
-            // Generate Background Bolts
-            if (Math.random() < 0.05) {
-                this.backgroundBolts.push({
-                    x: arena.camera.x + Math.random() * canvas.width,
-                    y: arena.camera.y + Math.random() * canvas.height,
-                    life: 10,
-                    segments: this.generateBoltSegments()
-                });
-            }
-
-            // Draw Flash (Screen tint)
-            if (this.flashOpacity > 0) {
-                ctx.save();
-                ctx.resetTransform(); // Draw strictly over everything
-                ctx.fillStyle = `rgba(255, 255, 255, ${this.flashOpacity * 0.3})`;
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                ctx.restore();
-
-                this.flashOpacity -= 0.05; // Fade out
-            }
+        // Background bolts (drawn in draw()): spawn, age, drop
+        if (Math.random() < 0.05) {
+            this.backgroundBolts.push({
+                x: arena.camera.x + Math.random() * canvas.width,
+                y: arena.camera.y + Math.random() * canvas.height,
+                life: 10,
+                segments: this.generateBoltSegments()
+            });
+        }
+        for (let i = this.backgroundBolts.length - 1; i >= 0; i--) {
+            if (--this.backgroundBolts[i].life <= 0) this.backgroundBolts.splice(i, 1);
         }
 
         if (this.windTimer > 600) {
@@ -369,8 +352,6 @@ class CloudBiome {
 
             for (let i = this.backgroundBolts.length - 1; i >= 0; i--) {
                 const b = this.backgroundBolts[i];
-                b.life--;
-
                 ctx.strokeStyle = `rgba(200, 200, 255, ${b.life / 10})`;
                 ctx.beginPath();
                 ctx.moveTo(b.x + b.segments[0].x, b.y + b.segments[0].y);
@@ -378,8 +359,6 @@ class CloudBiome {
                     ctx.lineTo(b.x + b.segments[j].x, b.y + b.segments[j].y);
                 }
                 ctx.stroke();
-
-                if (b.life <= 0) this.backgroundBolts.splice(i, 1);
             }
             ctx.restore();
         }

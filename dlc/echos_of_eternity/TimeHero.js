@@ -4,6 +4,7 @@ import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 
 import { cachedRadial, drawHeroSprite } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Echos of Eternity — Time Hero Logic  (Phase 2)
 //
@@ -729,7 +730,7 @@ class TimeHero {
 
     // ─── Draw ─────────────────────────────────────────────────────────────────
     static draw(player, ctx) {
-        const t = Date.now() / 1000;
+        const t = viewNow() / 1000;
         const r = player.radius;
         const ce = player.chronoEnergy || 0;
         const burden = player.timelineBurden || 0;

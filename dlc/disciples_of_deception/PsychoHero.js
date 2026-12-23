@@ -1,5 +1,6 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { Projectile } from '../../Entities/Projectile.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Psycho Hero Logic
 // Color: Teal (#1abc9c)
@@ -202,14 +203,11 @@ window.HERO_LOGIC['psycho'] = {
         player.customSpecial = () => _self.useSpecial(player);
         player.customUpdate = (dx, dy) => { _self.update(player, dx, dy); return false; };
 
-        // Draw-pass hook. customDraw REPLACES the default sprite, so null it for
-        // one call to keep rendering the normal hero body under the FX.
+        // Draw-pass hook. customDraw replaces the whole draw, so the normal
+        // figure is drawn here too.
         player.customDraw = function (ctx) {
             _self.draw(player, ctx);
-            const saved = player.customDraw;
-            player.customDraw = null;
-            player.draw();
-            player.customDraw = saved;
+            player.drawBody();
         };
 
         // Special UI
@@ -321,7 +319,7 @@ window.HERO_LOGIC['psycho'] = {
     // Both were inlined in the update/special phase → wiped by the draw clear.
     draw: function (player, ctx) {
         if (!ctx) return;
-        const t = (typeof window.frame !== 'undefined' ? window.frame : Date.now() * 0.06);
+        const t = (typeof window.frame !== 'undefined' ? window.frame : viewNow() * 0.06);
 
         // MIND FRACTURE zap chain (persisted for a few frames)
         const zap = player._psychoZap;
@@ -339,6 +337,43 @@ window.HERO_LOGIC['psycho'] = {
                 ctx.lineTo(cp.x + (Math.random() - 0.5) * 12, cp.y + (Math.random() - 0.5) * 12);
             }
             ctx.stroke();
+            ctx.restore();
+        }
+
+        // Swirling teal icon above every confused enemy
+        const enemies = (window._world && window._world.enemies) || window.enemies;
+        if (enemies) {
+            enemies.forEach(e => {
+                if (!(e._psychoConfused > 0) || e.hp <= 0) return;
+                ctx.save();
+                ctx.translate(e.x, e.y - (e.radius || 20) - 18);
+                ctx.rotate(t * 0.2);
+                ctx.strokeStyle = '#1abc9c';
+                ctx.lineWidth = 2;
+                ctx.shadowColor = '#1abc9c';
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.arc(0, 0, 8, 0, Math.PI * 1.4);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(0, 0, 5, Math.PI, Math.PI * 2.4);
+                ctx.stroke();
+                ctx.restore();
+            });
+        }
+
+        // Hysteria aura
+        if (player.hysteriaActive) {
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 4; i++) {
+                const r = 25 + i * 8 + Math.sin(t * 0.3 + i) * 4;
+                ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 - i * 0.07})`;
+                ctx.beginPath();
+                ctx.arc(0, 0, r, 0, Math.PI * 2);
+                ctx.stroke();
+            }
             ctx.restore();
         }
 
@@ -429,44 +464,8 @@ window.HERO_LOGIC['psycho'] = {
                     }
                     // Trio: tag for +25% damage taken (read by enemy.takeDamage hooks elsewhere; safe no-op when none read it)
                     if (_hasTrio) e._dodVulnerable = 30;
-                    // Draw swirling teal icon above enemy
-                    if (window.ctx) {
-                        const ctx = window.ctx;
-                        const t = (typeof frame !== 'undefined' ? frame : Date.now() * 0.06);
-                        ctx.save();
-                        ctx.translate(e.x, e.y - (e.radius || 20) - 18);
-                        ctx.rotate(t * 0.2);
-                        ctx.strokeStyle = '#1abc9c';
-                        ctx.lineWidth = 2;
-                        ctx.shadowColor = '#1abc9c';
-                        ctx.shadowBlur = 6;
-                        ctx.beginPath();
-                        ctx.arc(0, 0, 8, 0, Math.PI * 1.4);
-                        ctx.stroke();
-                        ctx.beginPath();
-                        ctx.arc(0, 0, 5, Math.PI, Math.PI * 2.4);
-                        ctx.stroke();
-                        ctx.restore();
-                    }
                 }
             });
-        }
-
-        // Hysteria visual aura when active
-        if (player.hysteriaActive && window.ctx) {
-            const ctx = window.ctx;
-            const t = (typeof frame !== 'undefined' ? frame : Date.now() * 0.06);
-            ctx.save();
-            ctx.translate(player.x, player.y);
-            for (let i = 0; i < 4; i++) {
-                const r = 25 + i * 8 + Math.sin(t * 0.3 + i) * 4;
-                ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 - i * 0.07})`;
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.arc(0, 0, r, 0, Math.PI * 2);
-                ctx.stroke();
-            }
-            ctx.restore();
         }
     }
 };

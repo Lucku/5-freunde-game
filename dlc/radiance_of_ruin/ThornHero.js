@@ -246,7 +246,7 @@ window.HERO_LOGIC['thorn'] = {
         // low-HP pulse were drawn from update() via window.ctx, so the draw-phase
         // canvas clear wiped them — the ultimate "did nothing" on screen even
         // though its damage ticked. customDraw runs in the draw pass (camera active).
-        player.customDraw    = (ctx) => _self.draw(player, ctx);
+        player.customDraw    = (ctx) => { player.drawBody(); _self.draw(player, ctx); };
 
         // Special UI — Crimson Garden
         player.setupSpecial = function () {
@@ -393,6 +393,24 @@ window.HERO_LOGIC['thorn'] = {
             }
         }
 
+        // Bleeding enemies — one orbiting blood drop per stack
+        const enemies = (window._world && window._world.enemies) || window.enemies;
+        if (enemies) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(192, 57, 43, 0.9)';
+            enemies.forEach(e => {
+                if (!(e._thornBleedStacks > 0)) return;
+                const r = (e.radius || 18) + 6;
+                for (let i = 0; i < e._thornBleedStacks; i++) {
+                    const ang = (i / Math.max(1, player.maxBleedStacks)) * Math.PI * 2 + f * 0.03;
+                    ctx.beginPath();
+                    ctx.arc(e.x + Math.cos(ang) * r, e.y + Math.sin(ang) * r, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+            ctx.restore();
+        }
+
         // Low-HP pulse ring
         if (player.hp <= 1 && f % 30 < 10) {
             ctx.save();
@@ -428,22 +446,6 @@ window.HERO_LOGIC['thorn'] = {
                         }
                     } else {
                         e._thornBleedStacks = 0;
-                    }
-                    // Visual: red blood droplet ring
-                    if (window.ctx && e._thornBleedStacks > 0) {
-                        const ctx = window.ctx;
-                        ctx.save();
-                        for (let i = 0; i < e._thornBleedStacks; i++) {
-                            const ang = (i / Math.max(1, player.maxBleedStacks)) * Math.PI * 2 + f * 0.03;
-                            const r = (e.radius || 18) + 6;
-                            const x = e.x + Math.cos(ang) * r;
-                            const y = e.y + Math.sin(ang) * r;
-                            ctx.fillStyle = 'rgba(192, 57, 43, 0.9)';
-                            ctx.beginPath();
-                            ctx.arc(x, y, 2.5, 0, Math.PI * 2);
-                            ctx.fill();
-                        }
-                        ctx.restore();
                     }
                 }
             });

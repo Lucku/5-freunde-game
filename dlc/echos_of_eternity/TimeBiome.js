@@ -3,6 +3,7 @@ import { BiomeZone } from '../../Arena.js';
 
 // Explicit renderer imports (was: window-shim lookup).
 import { drawHeroSprite } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Echos of Eternity — Time Biome: The Shattered Continuum
 // The multiverse tears open. Infinite timelines bleed into each other.
@@ -456,7 +457,7 @@ class TimeBiome {
     static draw(ctx, arena) {
         const cam  = arena.camera;
         const tick = arena._timeTick || 0;
-        const t    = Date.now();
+        const t    = viewNow();
 
         // Rising sand/dust motes
         if (arena._timeParticles) {

@@ -157,6 +157,7 @@ window.HERO_LOGIC['void'] = {
         // Passive Projectile Override
         player.shoot = () => this.shootBolt(player);
 
+        player.customDraw = (ctx) => { this.draw(player, ctx); player.drawBody(); };
         player.customUpdate = (dx, dy) => {
             this.update(player, dx, dy);
             return false; // allow normal movement processing
@@ -378,6 +379,19 @@ window.HERO_LOGIC['void'] = {
         return true;
     },
 
+    // Draw pass (camera transform active): ENTROPY corruption rings.
+    draw: function (player, ctx) {
+        if (!player.transformActive || !player._corruptionRings) return;
+        ctx.save();
+        ctx.lineWidth = 3; ctx.shadowBlur = 10; ctx.shadowColor = '#00bcd4';
+        player._corruptionRings.forEach(r => {
+            if (r.alpha <= 0) return;
+            ctx.strokeStyle = `rgba(0,188,212,${r.alpha})`;
+            ctx.beginPath(); ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2); ctx.stroke();
+        });
+        ctx.restore();
+    },
+
     update: function (player, dx, dy, world) {
         const _w = world ?? window._world;
         const { enemies, frame, createExplosion, showNotification } = _w ?? {};
@@ -407,18 +421,10 @@ window.HERO_LOGIC['void'] = {
                 }
             }
 
-            // Draw and update corruption rings
-            if (player._corruptionRings && window.ctx) {
-                const ctx = window.ctx;
+            // Corruption rings: drawn in draw(), aged here.
+            if (player._corruptionRings) {
                 player._corruptionRings = player._corruptionRings.filter(r => r.alpha > 0);
-                player._corruptionRings.forEach(r => {
-                    r.radius += 8; r.alpha -= 0.02;
-                    ctx.save();
-                    ctx.strokeStyle = `rgba(0,188,212,${r.alpha})`;
-                    ctx.lineWidth = 3; ctx.shadowBlur = 10; ctx.shadowColor = '#00bcd4';
-                    ctx.beginPath(); ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2); ctx.stroke();
-                    ctx.restore();
-                });
+                player._corruptionRings.forEach(r => { r.radius += 8; r.alpha -= 0.02; });
             }
 
             // System Corruption AoE (boosted: every 8 frames, 20% instant-delete < 50% HP)

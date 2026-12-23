@@ -61,6 +61,8 @@ function _getColorByType(type) {
 export function initCompanions(rs) {
     rs.companionX          = new Float32Array(MAX_COMPANIONS);
     rs.companionY          = new Float32Array(MAX_COMPANIONS);
+    rs.companionPrevX = new Float32Array(MAX_COMPANIONS); // position before the latest step,
+    rs.companionPrevY = new Float32Array(MAX_COMPANIONS); // see core/interpolation.js
     rs.companionAngle      = new Float32Array(MAX_COMPANIONS);
     rs.companionSpeed      = new Float32Array(MAX_COMPANIONS);
     rs.companionCooldown   = new Int32Array(MAX_COMPANIONS);
@@ -78,6 +80,7 @@ export function spawnCompanion(rs, type, player) {
     if (i >= MAX_COMPANIONS) return -1;
     rs.companionX[i]          = player ? player.x : 0;
     rs.companionY[i]          = player ? player.y : 0;
+    rs.companionPrevX[i] = rs.companionPrevY[i] = NaN;
     rs.companionAngle[i]      = 0;
     rs.companionSpeed[i]      = player ? player.speed * 0.9 : 0;
     rs.companionCooldown[i]   = 0;
@@ -96,6 +99,8 @@ export function killCompanion(rs, i) {
     if (i !== last) {
         rs.companionX[i]          = rs.companionX[last];
         rs.companionY[i]          = rs.companionY[last];
+        rs.companionPrevX[i] = rs.companionPrevX[last];
+        rs.companionPrevY[i] = rs.companionPrevY[last];
         rs.companionAngle[i]      = rs.companionAngle[last];
         rs.companionSpeed[i]      = rs.companionSpeed[last];
         rs.companionCooldown[i]   = rs.companionCooldown[last];

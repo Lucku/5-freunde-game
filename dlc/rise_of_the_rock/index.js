@@ -6,6 +6,7 @@ import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
 // MemoryShard class removed in — color overrides via window._MEMORY_SHARD_COLORS.
 import { MEMORY_STORIES } from '../../MemoryStories.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // The Rise of the Rock - DLC Manifest
 
@@ -795,7 +796,7 @@ window.DLC_REGISTRY['rise_of_the_rock'] = RISE_OF_THE_ROCK;
         },
 
         draw(ctx, boss) {
-            const t = Date.now() / 1000;
+            const t = viewNow() / 1000;
             const pulse = 0.5 + 0.5 * Math.sin(frame * 0.06);
             const r = boss.radius;
 

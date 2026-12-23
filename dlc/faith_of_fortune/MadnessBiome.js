@@ -1,5 +1,6 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { runState } from '../../RunState.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Madness Biome Logic
 // Associated with Chance Hero
@@ -9,7 +10,6 @@ class MadnessBiome {
     constructor() {
         this.name = "Madness";
         this.color = "#ff00ff"; // Base Magenta
-        this.gridOffset = 0;
         this.glitchTimer = 0;
         // Falling Floor Mechanic
         this.tiles = [];
@@ -241,12 +241,10 @@ class MadnessBiome {
         ctx.globalAlpha = 1.0;
 
         // 1. Moving Grid Effect (Restored) - Draw BEHIND tiles
-        this.gridOffset = (this.gridOffset + 0.5) % 50;
-
         ctx.save();
         ctx.strokeStyle = "rgba(255, 0, 255, 0.2)";
         ctx.lineWidth = 1;
-        const gridShift = this.gridOffset;
+        const gridShift = (viewNow() * 0.03) % 50; // 30 px per second
 
         // Vertical Moving Lines
         for (let x = cam.x - (cam.x % 50) + gridShift - 50; x < cam.x + cam.width; x += 50) {

@@ -328,8 +328,7 @@ global.isReducedMotion             = _false;
 global.isChaosActive               = _false;
 // Notifications + UI side-effects.
 global.showNotification            = _noop;
-global.updateDrawRevivalMarkers    = _noop;
-global.drawCoopDistanceWarning     = _noop;
+global.updateRevivalMarkers        = _noop;
 global.createDeathBurst            = _noop;
 // Story / wave-flow helpers — server has its own wave manager so the leaf
 // module's calls into these are advisory; no-ops are safe for smoke.

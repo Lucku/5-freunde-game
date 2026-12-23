@@ -48,6 +48,7 @@ class SoundHero {
         player.customDraw = (ctx) => {
             if (!ctx) return;
             SoundHero.drawTotems(ctx, player);
+            player.drawBody();
             SoundHero.drawUI(player, ctx);
             SoundHero.drawBeatIndicator(player, ctx);
         };
@@ -480,8 +481,8 @@ class SoundHero {
         const syncActive = !!player.syncStateActive;
 
         // Screen-space anchor — bottom-center, above the special bar area
-        const sw = window.innerWidth  || 800;
-        const sh = window.innerHeight || 600;
+        const sw = canvas.width;
+        const sh = canvas.height;
         const cx = sw / 2;
         const cy = sh - 72;    // 72px from bottom
         const R  = 28;         // outer radius

@@ -1,5 +1,6 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { Enemy } from '../../Enemy.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Light Hero Logic — Radiance of Ruin
 // Color: Radiant Gold (#f1c40f)
@@ -283,7 +284,7 @@ window.HERO_LOGIC['light'] = {
         // icon), aurum trail and revelation ring used to be drawn from update()
         // via window.ctx, so the draw-phase canvas clear wiped them — the mask
         // state stopped showing. customDraw runs in the draw pass (camera active).
-        player.customDraw    = (ctx) => _self.draw(player, ctx);
+        player.customDraw    = (ctx) => { player.drawBody(); _self.draw(player, ctx); };
 
         // Special UI (Revelation gauge = Integrity)
         player.setupSpecial = function () {
@@ -437,7 +438,7 @@ window.HERO_LOGIC['light'] = {
     // icon, Aurum trail and Revelation ring. Was inlined in update() → wiped.
     draw: function (player, ctx) {
         if (!ctx) return;
-        const t = (typeof window.frame !== 'undefined' ? window.frame : Date.now() * 0.06);
+        const t = (typeof window.frame !== 'undefined' ? window.frame : viewNow() * 0.06);
 
         // Aurum trail
         if (player.aurumTrail) {
@@ -453,6 +454,31 @@ window.HERO_LOGIC['light'] = {
                 ctx.arc(p.x, p.y, 30, 0, Math.PI * 2);
                 ctx.fill();
             });
+            ctx.restore();
+        }
+
+        // Gold outline on revealed enemies
+        const enemies = (window._world && window._world.enemies) || window.enemies;
+        if (enemies) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(241, 196, 15, 0.85)';
+            ctx.lineWidth = 2;
+            enemies.forEach(e => {
+                if (!(e._lightRevealed > 0)) return;
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, (e.radius || 20) + 4, 0, Math.PI * 2);
+                ctx.stroke();
+            });
+            ctx.restore();
+        }
+
+        // The Unveiling — white-gold tint, screen space
+        if (player.unveilingActive && window.canvas) {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 0.15 + Math.sin(t * 0.15) * 0.05;
+            ctx.fillStyle = '#fff8c8';
+            ctx.fillRect(0, 0, window.canvas.width, window.canvas.height);
             ctx.restore();
         }
 
@@ -570,23 +596,13 @@ window.HERO_LOGIC['light'] = {
             }
         }
 
-        // Tag enemies + draw gold outline on revealed targets, +30% dmg vulnerability
+        // Tag revealed enemies: +30% dmg vulnerability (gold outline: see draw())
         if (enemies) {
             enemies.forEach(e => {
                 if (e._lightRevealed && e._lightRevealed > 0) {
                     e._lightRevealed--;
                     // Re-apply vuln tag so other systems can read it briefly
                     e._lightVulnerable = Math.max(e._lightVulnerable || 0, 6);
-                    if (window.ctx) {
-                        const ctx = window.ctx;
-                        ctx.save();
-                        ctx.strokeStyle = 'rgba(241, 196, 15, 0.85)';
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        ctx.arc(e.x, e.y, (e.radius || 20) + 4, 0, Math.PI * 2);
-                        ctx.stroke();
-                        ctx.restore();
-                    }
                 }
                 if (e._lightVulnerable && e._lightVulnerable > 0) e._lightVulnerable--;
                 if (e._lightStun && e._lightStun > 0) {
@@ -612,15 +628,6 @@ window.HERO_LOGIC['light'] = {
         // Unveiling: stun all + buff allies; force civilian after
         if (player.unveilingActive) {
             player.unveilingTimer--;
-            // White-gold tint overlay
-            if (window.ctx && window.canvas) {
-                const ctx = window.ctx;
-                ctx.save();
-                ctx.globalAlpha = 0.15 + Math.sin((typeof frame !== 'undefined' ? frame : 0) * 0.15) * 0.05;
-                ctx.fillStyle = '#fff8c8';
-                ctx.fillRect(0, 0, window.canvas.width, window.canvas.height);
-                ctx.restore();
-            }
             // Refresh stun + reveal each frame so all enemies that spawn mid-ult are hit too
             if (enemies) {
                 enemies.forEach(e => {

@@ -24,24 +24,8 @@ import { drawGoldDrops } from './systems/goldDropSystem.js';
 import { drawHolyMasks } from './systems/holyMaskSystem.js';
 import { drawCompanions } from './systems/companionSystem.js';
 
-export function _drawGameplayMid() {
-    // Camera-bounds for the particle + floating-text on-screen check
-    // (re-derived since _runGameplayMid's locals aren't shared).
-    const _cullMargin = 64;
-    const _camL = arena.camera.x - _cullMargin;
-    const _camT = arena.camera.y - _cullMargin;
-    const _camR = arena.camera.x + arena.camera.width  + _cullMargin;
-    const _camB = arena.camera.y + arena.camera.height + _cullMargin;
-
-    // ═══ phase 8 — lifted from _updateGameplayPre. Camera transform setup,
-    // arena render, objective DOM + sapling/eye draws.
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(1, 0, 0, 1, 0, 0); // reset any accumulated transform corruption
-
-    // Apply Camera Transform
-    ctx.save();
-
-    // Queasy Cam Chaos Effect
+// World → screen: sway (DRUNK_CAM), shake, co-op zoom, camera position.
+function _applyCameraTransform() {
     if (saveData.chaos && saveData.chaos.active && saveData.chaos.active.includes('DRUNK_CAM')) {
         const cx = (canvas.width / 2);
         const cy = (canvas.height / 2);
@@ -59,12 +43,31 @@ export function _drawGameplayMid() {
 
     if (isCoopMode && coopZoom !== 1.0) ctx.scale(coopZoom, coopZoom);
     ctx.translate(-arena.camera.x, -arena.camera.y);
+}
+
+// `gpu` (render/index.js) takes over the entities that are ported to the GPU;
+// without it everything is drawn with Canvas 2D.
+export function _drawGameplayMid(gpu = null) {
+    // Camera-bounds for the particle + floating-text on-screen check
+    // (re-derived since _runGameplayMid's locals aren't shared).
+    const _cullMargin = 64;
+    const _camL = arena.camera.x - _cullMargin;
+    const _camT = arena.camera.y - _cullMargin;
+    const _camR = arena.camera.x + arena.camera.width  + _cullMargin;
+    const _camB = arena.camera.y + arena.camera.height + _cullMargin;
+
+    // ═══ phase 8 — lifted from _updateGameplayPre. Camera transform setup,
+    // arena render, objective DOM + sapling/eye draws.
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // reset any accumulated transform corruption
+
+    // Apply Camera Transform
+    ctx.save();
+    _applyCameraTransform();
 
     // Draw World
     // Background follows Biome Type
     const themeType = currentBiomeType;
-    if (arena) arena.biomeType = themeType;
-
     arena.draw(ctx, getHeroTheme(themeType));
 
 
@@ -90,7 +93,7 @@ export function _drawGameplayMid() {
 
             // Draw Sapling in World
             ctx.save();
-            ctx.translate(s.x - arena.camera.x, s.y - arena.camera.y);
+            ctx.translate(s.x, s.y); // world space: the camera transform is active
             ctx.fillStyle = '#2ecc71';
             ctx.beginPath(); ctx.arc(0, 0, s.radius, 0, Math.PI * 2); ctx.fill();
             ctx.shadowBlur = 20; ctx.shadowColor = '#2ecc71'; ctx.stroke();
@@ -103,7 +106,7 @@ export function _drawGameplayMid() {
 
             // Draw Eye
             ctx.save();
-            ctx.translate(eye.x - arena.camera.x, eye.y - arena.camera.y);
+            ctx.translate(eye.x, eye.y); // world space: the camera transform is active
 
             // Safe Zone
             ctx.beginPath();
@@ -143,7 +146,7 @@ export function _drawGameplayMid() {
     // Memory Shards draw pass — survivors of the collection sweep above.
     drawMemoryShards(ctx, runState);
     // Gold Drops draw pass — survivors of the pickup sweep above.
-    drawGoldDrops(ctx, runState);
+    if (gpu) gpu.gold(runState); else drawGoldDrops(ctx, runState);
     // Card Drops draw pass — survivors of the pickup sweep above.
     drawCardDrops(ctx, runState);
     // Holy Masks draw pass — survivors of the pickup sweep above.
@@ -162,14 +165,13 @@ export function _drawGameplayMid() {
     // Melee swipes draw pass — survivors of the update loop above.
     for (let _mi = 0, _mn = meleeAttacks.length; _mi < _mn; _mi++) meleeAttacks[_mi].draw();
 
-    // Particle draw pass (ECS). drawParticles internally
-    // skips off-screen culling per slot by setting globalAlpha + drawImage;
-    // for now we draw all live slots (kill pass already culled far-offscreen
-    // in update). The leaf-module no longer has per-slot camera bounds.
-    drawParticles(ctx, runState);
-    ctx.globalAlpha = 1;
-    // Floating-text draw pass (ECS).
-    drawFloatingTexts(ctx, runState);
+    // Particles, then floating texts.
+    if (gpu) gpu.effects(runState);
+    else {
+        drawParticles(ctx, runState);
+        ctx.globalAlpha = 1;
+        drawFloatingTexts(ctx, runState);
+    }
 
     // Enemy draw pass. Survivors of the update + collision loop
     // above. Hit-flash overlay (ghost-only) renders on top of the enemy sprite.
@@ -193,6 +195,7 @@ export function _drawGameplayMid() {
     // positions earlier in this function). Renders on top of all list-based
     // entities so the player is always visible. Z-order:
     //   enemies → player → evil overlay → player2 → versus AI + HP bars
+    if (isCoopMode || isAICompanionMode) drawCoopMarkers(ctx);
     player.draw();
     if (isEvilMode && window.HERO_LOGIC && window.HERO_LOGIC[player.type]) {
         const _hl = window.HERO_LOGIC[player.type];
@@ -215,21 +218,24 @@ export function _drawGameplayMid() {
         });
     }
 
-
     // ═══ phase 8 — lifted from _runGameplayMid. Camera restore, then
-    // post-camera screen-space HUD draws (DLC biome, hero UI, minimap,
-    // tutorial HUD, testing HUD, boss off-screen arrow).
+    // post-camera screen-space HUD draws (hero UI, minimap, tutorial HUD,
+    // testing HUD, boss off-screen arrow).
     // Restore Camera Transform
     ctx.restore();
 
-    // DLC Hook: Biome Draw (e.g. Falling Rock Shadows)
+    // DLC Hook: Biome Draw (e.g. Falling Rock Shadows). World space, above the
+    // entities, so under the same transform (zoom, shake, sway) as the world.
+    ctx.save();
+    _applyCameraTransform();
     if (window.BIOME_LOGIC && window.BIOME_LOGIC[currentBiomeType] && window.BIOME_LOGIC[currentBiomeType].draw) {
         ctx.save();
-        // Apply camera transform again for biome effects
-        ctx.translate(-arena.camera.x, -arena.camera.y);
         window.BIOME_LOGIC[currentBiomeType].draw(ctx, arena);
         ctx.restore();
     }
+    // The world is complete. Everything below is HUD: not lit, not graded.
+    if (gpu) gpu.light(runState);
+    ctx.restore();
 
     // DLC Hook: Hero UI (e.g. Spirit Meter)
     if (window.HERO_LOGIC && player && window.HERO_LOGIC[player.type] && window.HERO_LOGIC[player.type].drawUI) {
@@ -388,26 +394,7 @@ export function _drawGameplayMid() {
         ctx.restore();
     }
 
-    // Low Health Indicator + injured exclamation (fires once per drop below 20%)
-    if (player.hp / player.maxHp < 0.2) {
-        if (!player._injuredVoicePlayed) {
-            player._injuredVoicePlayed = true;
-            if (typeof audioManager !== 'undefined') audioManager.playHeroExclamation(player.type, 'injured');
-        }
-    } else {
-        player._injuredVoicePlayed = false; // reset when healed above threshold
-    }
-    // Co-op: P2 injured exclamation
-    if ((isCoopMode || isAICompanionMode) && player2 && !player2.isDead) {
-        if (player2.hp / player2.maxHp < 0.2) {
-            if (!player2._injuredVoicePlayed) {
-                player2._injuredVoicePlayed = true;
-                if (typeof audioManager !== 'undefined') audioManager.playHeroExclamation(player2.type, 'injured');
-            }
-        } else {
-            player2._injuredVoicePlayed = false;
-        }
-    }
+    // Low Health Indicator
     const _hpRatio = player.hp / player.maxHp;
     if (_hpRatio < 0.25) {
         ctx.save();

@@ -1,0 +1,206 @@
+'use strict';
+
+// Scenarios for `npm run visual:check`: everything that can go wrong with the
+// canvases between two pictures (resize, pause, photo mode, render scales, a
+// lost GPU context). Runs the real game on a frozen clock and compares what the
+// window shows before and after.
+
+async function runCheck({ win, js, errors, job, sleep, progress }) {
+    const { PAGE_HELPERS } = require('./shots.js');
+    const failed = [];
+    let count = 0;
+    const check = (name, ok, detail = '') => {
+        count++;
+        if (!ok) failed.push(name);
+        progress(`  ${ok ? 'pass' : 'FAIL'}  ${name}${detail && ` (${detail})`}`);
+    };
+
+    // The window, small enough that single pixels do not matter.
+    const W = 160, H = 100;
+    async function picture() {
+        await js(`__vis.painted().then(() => 1)`);
+        await sleep(60);
+        await js(`__vis.painted().then(() => 1)`);
+        return (await win.webContents.capturePage()).resize({ width: W, height: H, quality: 'good' }).toBitmap();
+    }
+    const brightness = p => p.reduce((s, v, i) => (i % 4 === 3 ? s : s + v), 0) / (W * H * 3);
+    const difference = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / (W * H * 3);
+    const same = (name, a, b, limit = 2) => {
+        const d = difference(a, b);
+        check(name, d < limit && brightness(b) > 5, `difference ${d.toFixed(2)}, brightness ${brightness(b).toFixed(0)}`);
+    };
+    const step = n => js(`__vis.step(${n}); 1`);
+    // The renderer waits for the driver on timers, which run on our clock here.
+    async function until(code) {
+        for (let i = 0; i < 100; i++) { if (await js(code)) return true; await step(1); await sleep(20); }
+        return false;
+    }
+    const showing = () => js(`['glCanvas', 'postFxCanvas'].filter(id => { const e = document.getElementById(id); return e && e.style.display !== 'none'; }).join('+')`);
+    const setting = (key, value) => js(`gameConfig.${key} = ${JSON.stringify(value)}; 1`);
+    async function resize(w, h) {
+        win.setContentSize(w, h);
+        for (let i = 0; i < 50 && !(await js(`innerWidth === ${w} && innerHeight === ${h}`)); i++) await sleep(20);
+        await js(`__vis.painted().then(() => 1)`); // resize event
+    }
+
+    await js(PAGE_HELPERS);
+    await js(`__vis.freeze(); __vis.painted().then(() => { __vis.step(20); return 1; })`);
+    await js(`document.head.insertAdjacentHTML('beforeend', '<style>body > :not(canvas) { visibility: hidden !important }</style>');
+        saveData.chance = { ...saveData.fire, ...saveData.chance, unlocked: 1 };
+        document.getElementById('menu-overlay').style.display = 'none'; 1`);
+    const start = hero => js(`__vis.seed(1234); selectedHeroType = window.selectedHeroType = '${hero}'; runState.isTestingMode = true;
+        startGame('TESTING').then(() => { gamePaused = false; window.setUIState('GAME'); __vis.step(2); V.stage('plant'); V.pickups();
+            V.enemy('BRUTE', 1400, 1400); createExplosion(1600, 1500, '#ff6600'); __vis.step(5); return 1; })`);
+    const freezeWorld = on => js(`runState._hitStopFrames = 0; if (gamePaused !== ${on}) togglePause(); __vis.step(1); 1`);
+
+    // ── The game on the GPU ──────────────────────────────────────────────
+    await start('fire');
+    check('GPU renderer shows the frame', await showing() === 'glCanvas', await showing());
+    check('sprites are drawn by the GPU', await js(`gameRenderer.stats.sprites`) > 3, `${await js(`gameRenderer.stats.sprites`)} sprites`);
+    await freezeWorld(true);
+    const paused = await picture();
+
+    // ── Render scales ────────────────────────────────────────────────────
+    for (const scale of [0.75, 1.5, 2, 1]) {
+        await setting('renderScale', scale);
+        await step(1);
+        check(`render scale ${scale}: canvas has the right pixels`, await js(`(() => { const p = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
+            return p.get.call(canvas) === Math.round(innerWidth * ${scale}) && canvas.height === 800; })()`));
+        same(`render scale ${scale}: same picture while paused`, paused, await picture(), 3);
+    }
+
+    // ── Lighting ─────────────────────────────────────────────────────────
+    const redraw = () => js(`window.dispatchEvent(new Event('resize')); __vis.step(1); 1`);
+    // Colour (R, G, B) of the window at a CSS position.
+    async function pixelAt(...points) {
+        await js(`__vis.painted().then(() => 1)`); await sleep(60); await js(`__vis.painted().then(() => 1)`);
+        const image = await win.webContents.capturePage(), { width } = image.getSize(), b = image.toBitmap();
+        return points.map(([x, y]) => { const i = (y * width + x) * 4; return [b[i + 2], b[i + 1], b[i]]; });
+    }
+    const total = c => c[0] + c[1] + c[2];
+    check('lighting: there are lights', await js(`gameRenderer.stats.lights`) > 5, `${await js(`gameRenderer.stats.lights`)} lights`);
+    for (const level of ['low', 'medium', 'ultra']) {
+        await setting('lighting', level); await redraw();
+        same(`lighting ${level}: about the same picture as high`, paused, await picture(), 8);
+    }
+    await setting('lighting', 'high'); await redraw();
+    same('lighting high again: same picture', paused, await picture());
+
+    // A grey box where a hero draws its UI, and one below it in the world.
+    await js(`window.__ui = HERO_LOGIC.fire; HERO_LOGIC.fire = { ...__ui, drawUI: c => { c.fillStyle = '#808080'; c.fillRect(600, 200, 40, 40); } }; 1`);
+    await redraw();
+    const [hud] = await pixelAt([620, 220]);
+    check('lighting: the HUD keeps its exact colours', hud.every(v => Math.abs(v - 128) <= 1), hud.join());
+    await js(`HERO_LOGIC.fire = __ui; 1`);
+
+    // Vision mutators are gameplay: what is left of the light at a distance must not change.
+    const spots = [[640, 330], [760, 400], [840, 400], [940, 400], [1100, 420]];
+    async function sight() {
+        await js(`window.__chaos = isChaosActive; 1`);
+        await redraw(); const open = await pixelAt(...spots);
+        await js(`window.isChaosActive = id => id === 'DARKNESS'; 1`);
+        await redraw(); const dark = await pixelAt(...spots);
+        await js(`window.isChaosActive = __chaos; 1`);
+        return spots.map((_, i) => total(dark[i]) / Math.max(1, total(open[i])));
+    }
+    const sightLit = await sight();
+    await setting('lighting', 'off');
+    const sightFlat = await sight();
+    const off = Math.max(...sightLit.map((v, i) => Math.abs(v - sightFlat[i])));
+    check('darkness hides as much as without lighting', off < 0.06 && sightLit[0] > 0.8 && sightLit[4] < 0.2, `${sightLit.map(v => v.toFixed(2)).join(' ')} / ${sightFlat.map(v => v.toFixed(2)).join(' ')}`);
+
+    // ── Old renderer and back ────────────────────────────────────────────
+    await redraw();
+    const flat = await picture();
+    await setting('gpuRenderer', false); await redraw();
+    check('option off: the old overlay shows the frame', await showing() === 'postFxCanvas', await showing());
+    same('option off: same picture as without lighting', flat, await picture());
+    await js(`gameConfig.colorblindMode = 'deuteranopia'; applyConfig(); 1`); await redraw();
+    const filtered = await picture();
+    await setting('gpuRenderer', true); await redraw();
+    check('colour-blind correction changes the picture', difference(flat, filtered) > 1);
+    same('colour-blind correction: same as the browser filter', filtered, await picture(), 1.5);
+    await js(`gameConfig.colorblindMode = 'off'; applyConfig(); 1`);
+    await setting('lighting', 'high'); await redraw();
+    same('option on again: same picture', paused, await picture());
+
+    // ── Lost GPU context, paused and running ─────────────────────────────
+    await js(`window.__lose = gameRenderer.device.gl.getExtension('WEBGL_lose_context'); 1`);
+    for (const mode of ['paused', 'running']) {
+        await freezeWorld(mode === 'paused');
+        await js(`__lose.loseContext(); 1`);
+        check(`context lost (${mode}): falls back`, await until(`!gameRenderer.active`));
+        await step(2);
+        check(`context lost (${mode}): the old overlay shows the frame`, await showing() === 'postFxCanvas', await showing());
+        const lost = await picture();
+        if (mode === 'paused') same('context lost (paused): same picture as without lighting', flat, lost);
+        else check('context lost (running): there is a picture', brightness(lost) > 5);
+        await js(`__lose.restoreContext(); 1`);
+        check(`context back (${mode}): GPU renderer returns`, await until(`gameRenderer.active`));
+        await step(2);
+        check(`context back (${mode}): it shows the frame`, await showing() === 'glCanvas', await showing());
+        if (mode === 'paused') same('context back (paused): same picture', paused, await picture());
+    }
+
+    // ── Window size ──────────────────────────────────────────────────────
+    const covers = () => js(`(() => { const r = canvas.getBoundingClientRect(), g = document.getElementById('glCanvas').getBoundingClientRect();
+        // Every window shows 800 units of height (GAMEPLAY.VIEW_HEIGHT).
+        return [r.width, r.height, g.width, g.height, canvas.width, canvas.height].join()
+            === [innerWidth, innerHeight, innerWidth, innerHeight, Math.round(innerWidth * 800 / innerHeight), 800].join(); })()`);
+    for (const mode of ['running', 'paused']) {
+        await freezeWorld(mode === 'paused');
+        await resize(1920, 1080);
+        await step(2);
+        check(`resize (${mode}): canvases cover the window`, await covers());
+        check(`resize (${mode}): there is a picture`, brightness(await picture()) > 5, brightness(await picture()).toFixed(0));
+        await resize(job.width, job.height);
+        await step(2);
+    }
+
+    // ── Mouse aim ────────────────────────────────────────────────────────
+    const aim = await js(`(() => {
+        if (gamePaused) togglePause();
+        const v = 0.7;
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: player.x - arena.camera.x + Math.cos(v) * 200, clientY: player.y - arena.camera.y + Math.sin(v) * 200 }));
+        return Math.atan2(mouse.y - (player.y - arena.camera.y), mouse.x - (player.x - arena.camera.x));
+    })()`);
+    check('mouse position is in view units', Math.abs(aim - 0.7) < 0.01, aim.toFixed(3)); // events carry whole pixels
+
+    // ── Photo mode ───────────────────────────────────────────────────────
+    await freezeWorld(false);
+    const before = await js(`togglePhotoMode(); keys['d'] = true; [runState.frame, arena.camera.x].join()`);
+    await step(20);
+    const after = await js(`keys['d'] = false; [runState.frame, arena.camera.x].join()`);
+    const [f0, x0] = before.split(',').map(Number), [f1, x1] = after.split(',').map(Number);
+    check('photo mode: world stands, camera moves', f0 === f1 && x1 - x0 === 160, `${before} → ${after}`);
+    check('photo mode: there is a picture', brightness(await picture()) > 5);
+    await resize(1600, 900); await step(2);
+    check('photo mode: survives a resize', brightness(await picture()) > 5 && await covers());
+    await resize(job.width, job.height);
+    await js(`togglePhotoMode(); 1`);
+
+    // ── Scenes that paint in their step ──────────────────────────────────
+    await js(`V.stage('fire'); V.boss('TANK'); runState.bossIntroName = 'TANK'; runState.bossIntroTimer = 180; __vis.step(80); 1`);
+    const intro = await picture();
+    await js(`togglePause(); 1`);
+    await resize(1600, 900); await step(2);
+    same('boss intro: paused and resized keeps the picture', intro, await picture(), 6);
+    await resize(job.width, job.height);
+    await js(`togglePause(); gameRunning = false; initMenu(); document.getElementById('menu-overlay').style.display = 'none'; __vis.step(30); 1`);
+
+    await start('chance');
+    await js(`V.stage('plant'); __vis.step(5); 1`);
+    const game = await picture();
+    await js(`player.triggerBigGamble = true; __vis.step(3); 1`);
+    check('Big Gamble starts', await js(`window.isBigGambleActive === true`));
+    // The machine covers the middle; the edges show the frozen fight, dimmed by 70 %.
+    const edge = p => p.subarray(0, W * 4 * 12).filter((_, i) => i % 4 !== 3);
+    const gamble = await picture();
+    const d = edge(game).reduce((s, v, i) => s + Math.abs(v * 0.3 - edge(gamble)[i]), 0) / edge(game).length;
+    check('Big Gamble: the frozen fight stays behind it', d < 2 && brightness(gamble) > 5, `difference ${d.toFixed(2)}`);
+
+    for (const m of new Set(errors)) { failed.push(m); progress(`  FAIL  page error: ${m}`); }
+    return { count, failed };
+}
+
+module.exports = { runCheck };

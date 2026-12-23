@@ -1,3 +1,5 @@
+import { viewNow } from '../viewClock.js';
+
 // MemoryShard ECS system. Replaces `class MemoryShard`
 // MemoryShard.js with component arrays on runState. Drop on Memory levels +
 // boss-death wave breakpoints; pickup reveals a hero-keyed memory story line
@@ -109,7 +111,7 @@ export function getMemoryShardColor(rs, i) {
 
 export function drawMemoryShards(ctx, rs) {
     // floatOffset is global (Date.now() based), same for every shard.
-    const floatOffset = Math.sin(Date.now() / 500) * 5;
+    const floatOffset = Math.sin(viewNow() / 500) * 5;
     for (let i = 0; i < rs.memoryShardCount; i++) {
         const color = _palette[rs.memoryShardColor[i]];
         ctx.save();

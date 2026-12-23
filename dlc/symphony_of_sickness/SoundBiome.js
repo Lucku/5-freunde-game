@@ -1,3 +1,5 @@
+import { viewNow } from '../../core/viewClock.js';
+
 class SoundBiome {
     constructor() {
         this.name = "Sound";
@@ -55,7 +57,7 @@ class SoundBiome {
 
     drawBackground(ctx, arena) {
         const cam = arena.camera;
-        const time = Date.now() / 1000;
+        const time = viewNow() / 1000;
         const beat = this.beatPhase;           // 0→1, smooth decay after beat
         const pulse = 0.25 + beat * 0.75;       // amplitude scalar for all effects
 

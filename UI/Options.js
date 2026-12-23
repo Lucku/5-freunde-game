@@ -50,6 +50,7 @@ class OptionsUI {
             'minimapEnabled':          'opt-minimap-btn',
             'screenShake':             'opt-shake-btn',
             'postFX':                  'opt-postfx-btn',
+            'gpuRenderer':             'opt-gpu-btn',
             'controllerVibration':     'opt-vibration-btn',
             'showIntroScreens':        'opt-intro-btn',
             'subtitlesEnabled':        'opt-subtitles-btn',
@@ -95,6 +96,19 @@ class OptionsUI {
             const labels = { off: 'OFF', deuteranopia: 'DEUTAN', protanopia: 'PROTAN', tritanopia: 'TRITAN' };
             cbBtn.innerText = labels[mode] || 'OFF';
             cbBtn.className = (mode === 'off') ? 'opt-toggle-btn' : 'opt-toggle-btn active';
+        }
+
+        const scaleBtn = document.getElementById('opt-renderscale-btn');
+        if (scaleBtn) {
+            const scale = Number(window.gameConfig.renderScale);
+            scaleBtn.innerText = scale ? `${scale * 100}%` : 'AUTO';
+            scaleBtn.className = scale ? 'opt-toggle-btn active' : 'opt-toggle-btn';
+        }
+        const lightBtn = document.getElementById('opt-lighting-btn');
+        if (lightBtn) {
+            const level = window.gameConfig.lighting || 'auto';
+            lightBtn.innerText = level.toUpperCase();
+            lightBtn.className = level === 'auto' || level === 'off' ? 'opt-toggle-btn' : 'opt-toggle-btn active';
         }
 
         // Font scale: cycle through preset sizes — render label.
@@ -151,6 +165,22 @@ class OptionsUI {
         window.gameConfig[key] = order[(idx + 1) % order.length];
         if (typeof saveConfig === 'function') saveConfig();
         if (typeof window.audioManager !== 'undefined') window.audioManager.updateSettings();
+        this.updateOptionButtons();
+    }
+
+    cycleRenderScale() {
+        if (typeof window.gameConfig === 'undefined') return;
+        const order = ['auto', 0.75, 1, 1.5, 2];
+        window.gameConfig.renderScale = order[(order.indexOf(window.gameConfig.renderScale) + 1) % order.length];
+        if (typeof saveConfig === 'function') saveConfig();
+        this.updateOptionButtons();
+    }
+
+    cycleLighting() {
+        if (typeof window.gameConfig === 'undefined') return;
+        const order = ['auto', 'off', 'low', 'medium', 'high', 'ultra'];
+        window.gameConfig.lighting = order[(order.indexOf(window.gameConfig.lighting) + 1) % order.length];
+        if (typeof saveConfig === 'function') saveConfig();
         this.updateOptionButtons();
     }
 
@@ -364,6 +394,8 @@ window.toggleOption = (key) => optionsUI.toggleOption(key);
 window.updateOptionButtons = () => optionsUI.updateOptionButtons();
 window.cycleColorblindMode = () => optionsUI.cycleColorblindMode();
 window.cycleVolume = (key) => optionsUI.cycleVolume(key);
+window.cycleRenderScale = () => optionsUI.cycleRenderScale();
+window.cycleLighting = () => optionsUI.cycleLighting();
 window.cycleFontScale = () => optionsUI.cycleFontScale();
 window.cycleAimAssist = () => optionsUI.cycleAimAssist();
 window.cycleOneHandedScheme = () => optionsUI.cycleOneHandedScheme();

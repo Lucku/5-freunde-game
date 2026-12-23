@@ -4,6 +4,7 @@ dist
 .vite
 *.code-workspace
 tasks
+.visual
 .claude
 CLAUDE.md
 nightly-report.json

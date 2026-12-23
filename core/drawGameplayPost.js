@@ -38,7 +38,6 @@ export function _drawGameplayPost() {
     // ── Weather Particle Render (screen-space) ─────────────────────────
     if (_weatherParticles.length > 0 && !isReducedMotion()) {
         _ctx.save();
-        const wid = _currentWeather?.id;
         for (const p of _weatherParticles) {
             _ctx.globalAlpha = p.alpha;
             if (p.rain) {
@@ -67,12 +66,12 @@ export function _drawGameplayPost() {
                 _ctx.beginPath();
                 _ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
                 _ctx.fill();
-            } else if (wid === 'BLIZZARD') {
+            } else if (p.snow) {
                 _ctx.fillStyle = '#dff0ff';
                 _ctx.beginPath();
                 _ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
                 _ctx.fill();
-            } else if (wid === 'HEATWAVE') {
+            } else if (p.ember) {
                 _ctx.fillStyle = p.color || '#ff6b2b';
                 _ctx.beginPath();
                 _ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);

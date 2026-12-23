@@ -83,6 +83,8 @@ export function getEnemyPaletteColor(ord) { return _palette[ord]; }
 export function initEnemies(rs) {
     rs.enemyX                = new Float32Array(MAX_ENEMIES);
     rs.enemyY                = new Float32Array(MAX_ENEMIES);
+    rs.enemyPrevX = new Float32Array(MAX_ENEMIES); // position before the latest step,
+    rs.enemyPrevY = new Float32Array(MAX_ENEMIES); // see core/interpolation.js
     rs.enemyHp               = new Float32Array(MAX_ENEMIES);
     rs.enemyMaxHp            = new Float32Array(MAX_ENEMIES);
     rs.enemyDamage           = new Float32Array(MAX_ENEMIES);
@@ -123,6 +125,7 @@ export function allocEnemySlot(rs) {
     const i = rs.enemyCount;
     if (i >= MAX_ENEMIES) return -1;
     // Reset to safe defaults — caller overwrites what it needs.
+    rs.enemyPrevX[i] = rs.enemyPrevY[i] = NaN;
     rs.enemyAlpha[i]            = 1;
     rs.enemyBiomeSpeedMod[i]    = 1;
     rs.enemyShootCooldown[i]    = 0;
@@ -152,6 +155,8 @@ export function killEnemy(rs, i) {
     if (i !== last) {
         rs.enemyX[i]                = rs.enemyX[last];
         rs.enemyY[i]                = rs.enemyY[last];
+        rs.enemyPrevX[i] = rs.enemyPrevX[last];
+        rs.enemyPrevY[i] = rs.enemyPrevY[last];
         rs.enemyHp[i]               = rs.enemyHp[last];
         rs.enemyMaxHp[i]            = rs.enemyMaxHp[last];
         rs.enemyDamage[i]           = rs.enemyDamage[last];

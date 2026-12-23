@@ -1,0 +1,261 @@
+// lighting.js — turns the drawn world into a lit picture:
+//
+//   ground + shapes ─→ relief (slope, height, kind)
+//   shapes ──────────→ shade (shadow of the key light, contact)
+//   shapes + lights ─→ reach (shadow maps) ─→ light (up to 128 point lights)
+//   drawing × (ambient + key + light) + fog + shafts ─→ HDR ─→ bloom
+//   HDR + bloom, bent by warps ─→ tonemap, colour mood ─→ + HUD ─→ picture
+
+import { createScene, KIND } from './scene.js';
+import { currentLook, lookOf } from './looks.js';
+import { createNoise, NOISE_SIZE } from './noise.js';
+import { FIELDS } from './list.js';
+import { view } from '../core/view.js';
+import { viewNow } from '../core/viewClock.js';
+import screenVert from './shaders/screen.vert.glsl?raw';
+import shapeVert from './shaders/shape.vert.glsl?raw';
+import lightVert from './shaders/light.vert.glsl?raw';
+import groundFrag from './shaders/ground.frag.glsl?raw';
+import reliefFrag from './shaders/relief.frag.glsl?raw';
+import shadeFrag from './shaders/shade.frag.glsl?raw';
+import polarFrag from './shaders/polar.frag.glsl?raw';
+import lightFrag from './shaders/light.frag.glsl?raw';
+import litFrag from './shaders/lit.frag.glsl?raw';
+import warpFrag from './shaders/warp.frag.glsl?raw';
+import bloomDownFrag from './shaders/bloomdown.frag.glsl?raw';
+import bloomUpFrag from './shaders/bloomup.frag.glsl?raw';
+import gradeFrag from './shaders/grade.frag.glsl?raw';
+
+/**
+ * `detail`: pixels of the light buffers per view unit, so that their cost does
+ * not grow with the display; `casters`: lights with shadows; `warps`: distortion.
+ */
+export const LEVELS = {
+    low:    { detail: 0.5,  casters: 0,  warps: false },
+    medium: { detail: 0.5,  casters: 4,  warps: true },
+    high:   { detail: 0.75, casters: 8,  warps: true },
+    ultra:  { detail: 1.5,  casters: 16, warps: true },
+};
+
+const BLOOM_LEVELS = 6;
+const COLUMNS = 1024, ROWS = 16, SHAPES = 64; // polar.frag
+
+/** Before `device.programsReady()`. */
+export function addLightingPrograms(device) {
+    device.addProgram('ground', screenVert, groundFrag);
+    device.addProgram('relief', shapeVert, reliefFrag);
+    device.addProgram('shade', shapeVert, shadeFrag);
+    device.addProgram('polar', screenVert, polarFrag);
+    device.addProgram('light', lightVert, lightFrag);
+    device.addProgram('lit', screenVert, litFrag);
+    device.addProgram('warp', shapeVert, warpFrag);
+    device.addProgram('bloomDown', screenVert, bloomDownFrag);
+    device.addProgram('bloomUp', screenVert, bloomUpFrag);
+    device.addProgram('grade', screenVert, gradeFrag);
+}
+
+// Instances of eight floats, one square each.
+function createQuads(device) {
+    const { gl } = device, vao = gl.createVertexArray(), buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    for (const index of [0, 1]) {
+        gl.enableVertexAttribArray(index);
+        gl.vertexAttribPointer(index, 4, gl.FLOAT, false, FIELDS * 4, index * 16);
+        gl.vertexAttribDivisor(index, 1);
+    }
+    gl.bindVertexArray(null);
+    let count = 0;
+    return {
+        load(list) {
+            count = list.count;
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(gl.ARRAY_BUFFER, list.data.subarray(0, count * FIELDS), gl.STREAM_DRAW);
+        },
+        draw() {
+            if (!count) return;
+            gl.bindVertexArray(vao);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+            gl.bindVertexArray(null);
+        },
+    };
+}
+
+/** World corners of the picture, and the way back from picture to world. */
+export function viewOf(m, width, height) {
+    const det = m.a * m.d - m.b * m.c;
+    const inverse = [m.d / det, -m.b / det, -m.c / det, m.a / det];
+    const offset = [(m.c * m.f - m.d * m.e) / det, (m.b * m.e - m.a * m.f) / det];
+    const x = [], y = [];
+    for (const [px, py] of [[0, 0], [width, 0], [0, height], [width, height]]) {
+        x.push(inverse[0] * px + inverse[2] * py + offset[0]);
+        y.push(inverse[1] * px + inverse[3] * py + offset[1]);
+    }
+    return { inverse, offset, visible: { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) } };
+}
+
+/** After the programs are ready; again after a lost context. */
+export function createLighting(device, scene = createScene()) {
+    const { gl } = device;
+    const noise = device.createTexture(NOISE_SIZE, NOISE_SIZE, { wrapS: gl.REPEAT, bytes: createNoise() });
+    const reach = device.createTarget(COLUMNS, ROWS, { format: 'rg16f', wrapS: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE });
+    const quads = { shapes: createQuads(device), lights: createQuads(device), warps: createQuads(device) };
+    const boxes = new Float32Array(SHAPES * 4), circles = new Float32Array(SHAPES * 4), casters = new Float32Array(ROWS * 4);
+    let size = '', buffers = null, frame = null;
+
+    function free() {
+        if (!buffers) return;
+        for (const b of Object.values(buffers).flat()) device.free(b);
+        buffers = null; size = '';
+    }
+
+    function fit(w, h, level) {
+        const scale = Math.min(1, level.detail / view.unit), wanted = `${w}x${h}x${scale}`;
+        if (size === wanted) return;
+        free();
+        const lw = Math.max(1, Math.round(w * scale)), lh = Math.max(1, Math.round(h * scale));
+        buffers = {
+            albedo: device.createTexture(w, h),
+            relief: device.createTarget(lw, lh),
+            shade: device.createTarget(lw, lh),
+            light: device.createTarget(lw, lh, { format: 'rgba16f' }),
+            warp: device.createTarget(Math.max(1, w >> 2), Math.max(1, h >> 2), { format: 'rg16f' }),
+            hdr: device.createTarget(w, h, { format: 'rgb11f' }),
+            bloom: Array.from({ length: BLOOM_LEVELS }, (_, i) =>
+                device.createTarget(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)), { format: 'rgb11f' })),
+        };
+        size = wanted;
+    }
+
+    const clear = target => { device.bindTarget(target); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
+
+    // The shadow casters nearest to the middle of the picture.
+    function loadCasters({ left, right, top, bottom }, rows) {
+        const { data, count } = scene.shapes, x = (left + right) / 2, y = (top + bottom) / 2;
+        const distance = i => Math.hypot(data[i * FIELDS] - x, data[i * FIELDS + 1] - y);
+        const pick = kind => {
+            const found = [];
+            for (let i = 0; i < count; i++) if (data[i * FIELDS + 6] === kind) found.push(i);
+            if (found.length > SHAPES) found.sort((a, b) => distance(a) - distance(b)).length = SHAPES;
+            return found;
+        };
+        const blocks = pick(KIND.obstacle), bodies = pick(KIND.character);
+        blocks.forEach((from, i) => boxes.set(data.subarray(from * FIELDS, from * FIELDS + 4), i * 4));
+        bodies.forEach((from, i) => { circles[i * 4] = data[from * FIELDS]; circles[i * 4 + 1] = data[from * FIELDS + 1]; circles[i * 4 + 2] = data[from * FIELDS + 4]; });
+        const lights = scene.lights.chosen;
+        for (let i = 0; i < lights.count; i++) {
+            const at = i * FIELDS, row = lights.data[at + 7];
+            if (row >= 0 && row < rows) { casters[row * 4] = lights.data[at]; casters[row * 4 + 1] = lights.data[at + 1]; casters[row * 4 + 2] = lights.data[at + 3]; }
+        }
+        return { boxes: blocks.length, circles: bodies.length };
+    }
+
+    return {
+        scene, free,
+
+        /** Run every pass once with something of everything. */
+        warmUp(canvas, w, h, target, overlay, post) {
+            fit(w, h, LEVELS.high);
+            device.upload(buffers.albedo, canvas);
+            scene.shapes.count = scene.warps.count = scene.lights.chosen.count = 0;
+            scene.shapes.add(10, 10, 5, 5, 0, 40, KIND.obstacle, 0);
+            scene.warps.add(10, 10, 5, 5, 0, 1, 0.5, 0);
+            scene.lights.chosen.add(10, 10, 40, 50, 1, 1, 1, 0);
+            const { sun, ...look } = lookOf('smoke');
+            const visible = { left: 0, top: 0, right: w, bottom: h };
+            frame = {
+                level: LEVELS.high, look, sun, rows: 1, visible, time: 0,
+                place: { uMatrix: [1, 0, 0, 1], uOffset: [0, 0], uSize: [w, h] },
+                back: { uInverse: [1, 0, 0, 1], uInverseOffset: [0, 0], uSize: [w, h] },
+            };
+            this.render(target, overlay, post);
+        },
+
+        /**
+         * Take over the drawn world. `matrix`: world → pixels while it was drawn.
+         * `only`: see scene.collect.
+         */
+        world(canvas, matrix, w, h, level, rs, tables, { only, calm }) {
+            fit(w, h, level);
+            device.upload(buffers.albedo, canvas);
+            const { inverse, offset, visible } = viewOf(matrix, w, h);
+            scene.collect(rs, tables, visible, { only, calm });
+            const rows = scene.lights.choose(visible, level.casters, calm);
+            const { sun, ...look } = currentLook(rs);
+            frame = {
+                level, look, sun, rows, visible,
+                place: { uMatrix: [matrix.a, matrix.b, matrix.c, matrix.d], uOffset: [matrix.e, matrix.f], uSize: [w, h] },
+                back: { uInverse: inverse, uInverseOffset: offset, uSize: [w, h] },
+                time: calm ? 0 : viewNow() / 1000 % 3600,
+            };
+        },
+
+        /** Light it and draw it into `target`, the `overlay` on top. `post`: as in core/postProcess.js, or null. */
+        render(target, overlay, post) {
+            const { level, look, sun, rows, visible, place, back, time } = frame, b = buffers;
+            const sweep = [-sun[0] / sun[2] * 1.1, -sun[1] / sun[2] * 1.1];
+
+            device.blend('none');
+            device.pass('ground', b.relief, { uNoise: noise, ...back, uRough: look.rough });
+            quads.shapes.load(scene.shapes);
+            device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, uCorner: 1 });
+            quads.shapes.draw();
+
+            clear(b.shade);
+            device.blend('max');
+            device.use('shade', { ...place, uSweep: sweep, uMargin: 24, uCorner: 1 });
+            quads.shapes.draw();
+
+            if (rows) {
+                const n = loadCasters(visible, rows);
+                device.blend('none');
+                device.pass('polar', reach, { uLights: casters, uBoxes: boxes, uCircles: circles, uBoxCount: n.boxes, uCircleCount: n.circles, uColumns: COLUMNS });
+            }
+            clear(b.light);
+            device.blend('add');
+            quads.lights.load(scene.lights.chosen);
+            device.use('light', { ...place, uRelief: b.relief, uReach: reach, uTexel: [1 / b.light.width, 1 / b.light.height], uRows: ROWS, uColumns: COLUMNS });
+            quads.lights.draw();
+
+            device.blend('none');
+            device.pass('lit', b.hdr, {
+                uAlbedo: b.albedo, uRelief: b.relief, uShade: b.shade, uLight: b.light, uNoise: noise, ...back,
+                uAmbient: look.ambient, uKey: look.key, uSun: sun, uGlow: look.glow, uTime: time,
+                uFog: look.fog, uShafts: look.shafts,
+            });
+
+            const warps = level.warps ? scene.warps.count : 0;
+            if (warps) {
+                clear(b.warp);
+                device.blend('add');
+                quads.warps.load(scene.warps);
+                device.use('warp', { ...place, uNoise: noise, uTime: time, uSweep: [0, 0], uMargin: 0, uCorner: 0 });
+                quads.warps.draw();
+                device.blend('none');
+            }
+
+            if (post) {
+                let from = b.hdr;
+                for (const level of b.bloom) {
+                    device.pass('bloomDown', level, { uImage: from, uTexel: [1 / from.width, 1 / from.height], uThreshold: from === b.hdr ? 0.75 : 0 });
+                    from = level;
+                }
+                device.blend('add');
+                for (let i = BLOOM_LEVELS - 1; i > 0; i--) {
+                    const small = b.bloom[i];
+                    device.pass('bloomUp', b.bloom[i - 1], { uImage: small, uTexel: [1 / small.width, 1 / small.height], uGain: 0.8 });
+                }
+                device.blend('none');
+            }
+
+            device.pass('grade', target, {
+                uImage: b.hdr, uBloom: b.bloom[0], uWarp: b.warp, uOverlay: overlay, uWarps: warps,
+                uMatrix: place.uMatrix, uSize: place.uSize,
+                uBloomTint: post ? look.bloom : [0, 0, 0],
+                uExposure: look.exposure, uContrast: post ? look.contrast : 1, uSaturation: post ? look.saturation : 1,
+                uShadows: look.shadows, uLights: look.lights,
+                uChromatic: post ? post.uChromatic : 0, uVignette: post ? post.uVignette : 0, uTime: time,
+            });
+        },
+    };
+}

@@ -265,23 +265,52 @@ window.HERO_LOGIC['gravity'] = {
 
         // Draw-pass hook: the active black hole lives only on player.activeBlackHole
         // (no entity array), so the draw pass must render it here or it's invisible.
-        // customDraw fully REPLACES the default hero sprite, so we draw the hole
-        // (world space, behind the player) then re-run the default sprite path by
-        // nulling customDraw for one call (Gravity keeps its normal sprite).
-        player.customDraw = function (ctx) {
+        // customDraw replaces the whole draw, so we draw the hole (world space,
+        // behind the player) and then the normal figure.
+        player.customDraw = (ctx) => {
             if (player.activeBlackHole && player.activeBlackHole.active) {
                 player.activeBlackHole.draw(ctx);
             }
-            const saved = player.customDraw;
-            player.customDraw = null;
-            player.draw();
-            player.customDraw = saved;
+            if (player.transformActive && player.currentForm === 'DARK STAR') this.drawDarkStar(player, ctx);
+            player.drawBody();
         };
 
         player.getFormName = function () { return 'DARK STAR'; };
 
         // Force UI update immediately if we are the selected hero
         player.setupSpecial();
+    },
+
+    // DARK STAR accretion disk: 3 spinning purple ellipses + dark vortex center.
+    drawDarkStar: function (player, ctx) {
+        ctx.save();
+        ctx.translate(player.x, player.y);
+        const rot = (window.frame || 0) * 0.04;
+        for (let ring = 0; ring < 3; ring++) {
+            const r = 45 + ring * 22;
+            ctx.strokeStyle = `rgba(${142 - ring * 25}, 68, ${173 + ring * 15}, ${0.75 - ring * 0.2})`;
+            ctx.lineWidth = 4 - ring * 0.8;
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = '#8e44ad';
+            ctx.setLineDash([10, 7]);
+            ctx.save();
+            ctx.rotate(rot + ring * 0.6);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, r, r * 0.3, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 38, 0, Math.PI * 2);
+        ctx.fillStyle = cachedRadial(ctx, 'gravityHero:wellCore', 0, 38, [
+            [0,    'rgba(0,0,0,0.92)'],
+            [0.75, 'rgba(0,0,0,0.5)'],
+            [1,    'rgba(142,68,173,0)'],
+        ]);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.restore();
     },
 
     useSpecial: function (player, world) {
@@ -389,39 +418,6 @@ window.HERO_LOGIC['gravity'] = {
                     }
                 }
             });
-
-            // Accretion disk visual: 3 spinning purple ellipses + dark vortex center
-            if (window.ctx) {
-                const ctx = window.ctx;
-                ctx.save();
-                ctx.translate(player.x, player.y);
-                const rot = (frame ?? window.frame ?? 0) * 0.04;
-                for (let ring = 0; ring < 3; ring++) {
-                    const r = 45 + ring * 22;
-                    ctx.strokeStyle = `rgba(${142 - ring * 25}, 68, ${173 + ring * 15}, ${0.75 - ring * 0.2})`;
-                    ctx.lineWidth = 4 - ring * 0.8;
-                    ctx.shadowBlur = 12;
-                    ctx.shadowColor = '#8e44ad';
-                    ctx.setLineDash([10, 7]);
-                    ctx.save();
-                    ctx.rotate(rot + ring * 0.6);
-                    ctx.beginPath();
-                    ctx.ellipse(0, 0, r, r * 0.3, 0, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.restore();
-                }
-                ctx.setLineDash([]);
-                ctx.beginPath();
-                ctx.arc(0, 0, 38, 0, Math.PI * 2);
-                ctx.fillStyle = cachedRadial(ctx, 'gravityHero:wellCore', 0, 38, [
-                    [0,    'rgba(0,0,0,0.92)'],
-                    [0.75, 'rgba(0,0,0,0.5)'],
-                    [1,    'rgba(142,68,173,0)'],
-                ]);
-                ctx.fill();
-                ctx.shadowBlur = 0;
-                ctx.restore();
-            }
         }
     }
 };

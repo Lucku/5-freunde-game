@@ -1,54 +1,86 @@
-// GameLoop.js — extracted from game.js (improvement phase E).
+// GameLoop.js — requestAnimationFrame harness with a fixed simulation step.
 //
-// Owns the requestAnimationFrame harness + fixed-timestep gate that was
-// inlined at the top of `masterLoop()`. The masterLoop body itself stays in
-// game.js for now — it touches 100+ run-scoped variables (player, enemies,
-// camera, UI state, online sync, ...) that we can't migrate in one pass.
+// The simulation always advances in steps of 1/60 s; drawing happens once per
+// display refresh. Time that does not fill a whole step stays in an accumulator
+// and is handed to the renderer as `alpha` (0..1), the position between the
+// previous and the latest step, so motion is even at 75, 120 or 144 Hz and the
+// game runs at the same speed on every display.
 //
-// The harness factors out:
-//   - per-rAF callbacks (audio mixer pump, anything that should tick at the
-//     full display refresh rate regardless of the simulation step);
-//   - the deltaTime gate (`if (dt >= frameDelay) { ... }`) that throttles
-//     game updates to a fixed target FPS;
-//   - the lastTime drift correction.
+// Displays that refresh at the step rate or a whole fraction of it (60, 59.94,
+// 30 Hz) are "in lockstep": each refresh runs the same number of steps and
+// draws the latest one (alpha = 1). Interpolating there would only add a frame
+// of delay, and timer jitter around the step boundary would show as judder.
 //
 // Usage:
-//   import { createGameLoop } from './GameLoop.js';
 //   const loop = createGameLoop({
-//       targetFps: 60,
-//       onRafTick: (ts) => audioManager.update(),
-//       onFrame:   (dt, ts) => masterFrame(dt, ts),
+//       stepsPerSecond: 60,
+//       onRafTick: () => audioManager.update(),      // every refresh
+//       onStep:    (stepMs, lagMs) => step(stepMs),  // 60 times per second; lag = age of the step
+//       onRender:  (alpha, frameMs) => draw(alpha),
 //   });
 //   loop.start();
-//
-// Stop() is provided for tests and headless harness usage; the live game
-// never stops the loop.
 
-export function createGameLoop({ targetFps = 60, onRafTick, onFrame } = {}) {
-    const frameDelay = 1000 / targetFps;
+const MAX_STEPS = 5;           // catch-up limit after a stall; the rest is dropped
+const LOCKSTEP_TOLERANCE = 0.005; // share of a step
+const HISTORY = 30;            // refresh intervals the display rate is judged by
+
+export function createGameLoop({ stepsPerSecond = 60, onRafTick, onStep, onRender } = {}) {
+    const stepMs = 1000 / stepsPerSecond;
+    const intervals = [];
     let lastTime = 0;
+    let owed     = 0; // simulated time still to run, in ms
     let running  = false;
     let rafId    = 0;
 
+    // Average, so timer jitter cancels out; dropped frames (far from the median)
+    // are left out, or they would change what we think the display does.
+    function refreshInterval(dt) {
+        intervals.push(dt);
+        if (intervals.length > HISTORY) intervals.shift();
+        const median = [...intervals].sort((a, b) => a - b)[intervals.length >> 1];
+        let sum = 0, n = 0;
+        for (const t of intervals) if (Math.abs(t - median) < median / 4) { sum += t; n++; }
+        return sum / n;
+    }
+
+    function inLockstep(dt) {
+        const perRefresh = refreshInterval(dt) / stepMs;
+        const whole = Math.round(perRefresh);
+        return whole >= 1 && Math.abs(perRefresh - whole) < LOCKSTEP_TOLERANCE * whole;
+    }
+
+    function guarded(name, fn, ...args) {
+        if (typeof fn !== 'function') return;
+        try { fn(...args); }
+        catch (e) { console.error(`GameLoop ${name} threw:`, e); }
+    }
+
     function tick(timestamp) {
         if (!running) return;
-        if (typeof onRafTick === 'function') {
-            try { onRafTick(timestamp); }
-            catch (e) { console.error('GameLoop onRafTick threw:', e); }
-        }
+        guarded('onRafTick', onRafTick, timestamp);
         rafId = requestAnimationFrame(tick);
 
         if (!timestamp) timestamp = performance.now();
-        if (!lastTime) lastTime = timestamp;
-        const dt = timestamp - lastTime;
+        const first = !lastTime;
+        const dt = first ? 0 : timestamp - lastTime;
+        lastTime = timestamp;
+        if (dt <= 0) return;
 
-        if (dt >= frameDelay) {
-            lastTime = timestamp - (dt % frameDelay);
-            if (typeof onFrame === 'function') {
-                try { onFrame(dt, timestamp); }
-                catch (e) { console.error('GameLoop onFrame threw:', e); }
-            }
+        let steps, alpha;
+        if (inLockstep(dt)) {
+            steps = Math.round(dt / stepMs);
+            owed = 0;
+            alpha = 1;
+        } else {
+            owed += dt;
+            steps = Math.floor(owed / stepMs);
+            owed -= steps * stepMs;
+            alpha = owed / stepMs;
         }
+        steps = Math.min(steps, MAX_STEPS);
+
+        for (let i = steps - 1; i >= 0; i--) guarded('onStep', onStep, stepMs, owed + i * stepMs);
+        guarded('onRender', onRender, alpha, dt);
     }
 
     return {
@@ -61,6 +93,6 @@ export function createGameLoop({ targetFps = 60, onRafTick, onFrame } = {}) {
             running = false;
             if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
         },
-        get frameDelay() { return frameDelay; },
+        get stepMs() { return stepMs; },
     };
 }

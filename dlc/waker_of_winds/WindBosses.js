@@ -3,6 +3,7 @@ import { Enemy } from '../../Enemy.js';
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { cachedRadial } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 class WindBosses {
     static isWindBoss(type) {
@@ -445,7 +446,7 @@ class WindBosses {
     // ── CLOUD GOLEM ───────────────────────────────────────────────────────────
     static _drawCloudGolem(ctx, boss) {
         const r = boss.radius;
-        const t = Date.now() / 1000;
+        const t = viewNow() / 1000;
 
         // Outer cloud puffs — slowly rotating
         ctx.save();
@@ -515,7 +516,7 @@ class WindBosses {
 
     // ── CLOUD GOLEM TELEGRAPHS — ground rings warning of lightning AoE ──────
     static _drawCloudGolemTelegraphs(ctx, boss) {
-        const t = Date.now() / 1000;
+        const t = viewNow() / 1000;
         for (const s of boss._lightningStrikes) {
             const prog = 1 - (s.life / s.maxLife);          // 0 → 1 over telegraph
             ctx.save();
@@ -540,7 +541,7 @@ class WindBosses {
     // ── STORM CROW ────────────────────────────────────────────────────────────
     static _drawStormCrow(ctx, boss) {
         const r     = boss.radius;
-        const t     = Date.now() / 1000;
+        const t     = viewNow() / 1000;
         const flap  = Math.sin(t * 8) * 22;
         const isDiving = boss.state === 'DIVE';
 
@@ -630,7 +631,7 @@ class WindBosses {
     // ── TORNADO MACHINA ───────────────────────────────────────────────────────
     static _drawTornadoMachina(ctx, boss) {
         const r       = boss.radius;
-        const t       = Date.now() / 1000;
+        const t       = viewNow() / 1000;
         const spin    = t * (boss._dashing ? 6 : 2);
         const phase2  = boss.hp < boss.maxHp * 0.5;
         const accentC = phase2 ? '#e74c3c' : '#1abc9c';
@@ -703,7 +704,7 @@ class WindBosses {
     // ── TEMPEST (FINAL BOSS) ─────────────────────────────────────────────────
     static _drawTempEst(ctx, boss) {
         const r      = boss.radius;
-        const t      = Date.now() / 1000;
+        const t      = viewNow() / 1000;
         const phase2 = boss.phase === 2;
         const hpFrac = boss.hp / boss.maxHp;
         const spinFast = phase2 ? 1.8 : 1.0;

@@ -49,21 +49,28 @@ function _internColor(color) {
 // canvas per unique palette ordinal. Eviction is FIFO once 64 sprites exist.
 const _SPRITE_CACHE_MAX = 64;
 const _SPRITE_R    = 3;
-const _SPRITE_SIZE = 8;
-const _SPRITE_HALF = 4;
+export const DOT_SIZE = 8;
+const _SPRITE_HALF = DOT_SIZE / 2;
 const _spriteCache = new Map(); // palette-ordinal → HTMLCanvasElement
+
+/** The particle picture, DOT_SIZE square (also used by render/sprites.js). */
+export function drawDot(ctx, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(_SPRITE_HALF, _SPRITE_HALF, _SPRITE_R, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+/** CSS colour of particle `i`. */
+export const particleColor = (rs, i) => _palette[rs.particleColor[i]];
 
 function _getSprite(idx) {
     let s = _spriteCache.get(idx);
     if (s) return s;
     if (typeof document === 'undefined') return null;
     s = document.createElement('canvas');
-    s.width = _SPRITE_SIZE; s.height = _SPRITE_SIZE;
-    const sctx = s.getContext('2d');
-    sctx.fillStyle = _palette[idx];
-    sctx.beginPath();
-    sctx.arc(_SPRITE_HALF, _SPRITE_HALF, _SPRITE_R, 0, Math.PI * 2);
-    sctx.fill();
+    s.width = DOT_SIZE; s.height = DOT_SIZE;
+    drawDot(s.getContext('2d'), _palette[idx]);
     if (_spriteCache.size >= _SPRITE_CACHE_MAX) {
         const first = _spriteCache.keys().next().value;
         if (first !== undefined) _spriteCache.delete(first);
@@ -77,6 +84,8 @@ function _getSprite(idx) {
 export function initParticles(rs) {
     rs.particleX     = new Float32Array(MAX_PARTICLES);
     rs.particleY     = new Float32Array(MAX_PARTICLES);
+    rs.particlePrevX = new Float32Array(MAX_PARTICLES); // position before the latest step,
+    rs.particlePrevY = new Float32Array(MAX_PARTICLES); // see core/interpolation.js
     rs.particleVX    = new Float32Array(MAX_PARTICLES);
     rs.particleVY    = new Float32Array(MAX_PARTICLES);
     rs.particleAlpha = new Float32Array(MAX_PARTICLES);
@@ -100,6 +109,7 @@ export function spawnParticle(rs, x, y, color, vx, vy, life) {
     if (i >= MAX_PARTICLES) return -1;
     rs.particleX[i]     = x;
     rs.particleY[i]     = y;
+    rs.particlePrevX[i] = rs.particlePrevY[i] = NaN;
     rs.particleVX[i]    = (vx === undefined) ? (Math.random() - 0.5) * 5 : vx;
     rs.particleVY[i]    = (vy === undefined) ? (Math.random() - 0.5) * 5 : vy;
     rs.particleAlpha[i] = 1;
@@ -114,6 +124,8 @@ export function killParticle(rs, i) {
     if (i !== last) {
         rs.particleX[i]     = rs.particleX[last];
         rs.particleY[i]     = rs.particleY[last];
+        rs.particlePrevX[i] = rs.particlePrevX[last];
+        rs.particlePrevY[i] = rs.particlePrevY[last];
         rs.particleVX[i]    = rs.particleVX[last];
         rs.particleVY[i]    = rs.particleVY[last];
         rs.particleAlpha[i] = rs.particleAlpha[last];

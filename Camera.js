@@ -7,6 +7,7 @@
 //
 // Public surface (also mirrored on `window.*` for DLC back-compat):
 //   triggerScreenShake(intensity, duration)
+//   tickScreenShake()                   — once per simulation step
 //   applyScreenShake(ctx)               — call inside the world-translate block
 //   shake(type)                         — preset key lookup
 //   SHAKE_PRESETS                       — named (intensity, duration) tuples
@@ -19,6 +20,8 @@
 // Photo mode binds F2/Escape on import so the keydown listener is registered
 // exactly once across the lifetime of the page.
 
+import { view } from './core/view.js';
+
 let _shakeIntensity = 0;
 let _shakeDuration  = 0;
 
@@ -29,13 +32,18 @@ export function triggerScreenShake(intensity, duration) {
     _shakeDuration  = Math.max(_shakeDuration,  duration);
 }
 
-export function applyScreenShake(ctx) {
-    if (_shakeDuration <= 0) return;
-    const sx = (Math.random() - 0.5) * 2 * _shakeIntensity;
-    const sy = (Math.random() - 0.5) * 2 * _shakeIntensity;
-    ctx.translate(sx, sy);
+/** One step of the shake: roll this step's offset, then decay. */
+export function tickScreenShake() {
+    if (_shakeDuration <= 0) { view.shakeX = view.shakeY = 0; return; }
+    view.shakeX = (Math.random() - 0.5) * 2 * _shakeIntensity;
+    view.shakeY = (Math.random() - 0.5) * 2 * _shakeIntensity;
     _shakeIntensity *= 0.82;
     _shakeDuration--;
+}
+
+/** Shift the drawing by the current offset. Pure: any number of draws per step. */
+export function applyScreenShake(ctx) {
+    if (view.shakeX !== 0 || view.shakeY !== 0) ctx.translate(view.shakeX, view.shakeY);
 }
 
 // Camera-shake taxonomy. Named presets keep per-event flavor

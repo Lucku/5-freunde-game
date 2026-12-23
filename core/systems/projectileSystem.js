@@ -14,6 +14,7 @@
 // keep working unchanged.
 
 import { cachedRadial } from '../../Utils.js';
+import { viewNow } from '../viewClock.js';
 
 export const MAX_PROJECTILES = 512;
 
@@ -79,6 +80,8 @@ function _internColor(color) {
 export function initProjectiles(rs) {
     rs.projectileX            = new Float32Array(MAX_PROJECTILES);
     rs.projectileY            = new Float32Array(MAX_PROJECTILES);
+    rs.projectilePrevX = new Float32Array(MAX_PROJECTILES); // position before the latest step,
+    rs.projectilePrevY = new Float32Array(MAX_PROJECTILES); // see core/interpolation.js
     rs.projectileVX           = new Float32Array(MAX_PROJECTILES);
     rs.projectileVY           = new Float32Array(MAX_PROJECTILES);
     rs.projectileDamage       = new Float32Array(MAX_PROJECTILES);
@@ -126,6 +129,7 @@ export function spawnProjectile(rs, x, y, velocity, damage, color, radius, type,
 
     rs.projectileX[i]            = x;
     rs.projectileY[i]            = y;
+    rs.projectilePrevX[i] = rs.projectilePrevY[i] = NaN;
     rs.projectileVX[i]           = velocity ? velocity.x : 0;
     rs.projectileVY[i]           = velocity ? velocity.y : 0;
     rs.projectileDamage[i]       = damage;
@@ -170,6 +174,8 @@ export function killProjectile(rs, i) {
     if (i !== last) {
         rs.projectileX[i]            = rs.projectileX[last];
         rs.projectileY[i]            = rs.projectileY[last];
+        rs.projectilePrevX[i] = rs.projectilePrevX[last];
+        rs.projectilePrevY[i] = rs.projectilePrevY[last];
         rs.projectileVX[i]           = rs.projectileVX[last];
         rs.projectileVY[i]           = rs.projectileVY[last];
         rs.projectileDamage[i]       = rs.projectileDamage[last];
@@ -458,7 +464,7 @@ function _drawProjectileSlot(ctx, rs, i) {
         return;
     }
 
-    const NOW = Date.now();
+    const NOW = viewNow();
     const x = rs.projectileX[i];
     const y = rs.projectileY[i];
     const vx = rs.projectileVX[i];

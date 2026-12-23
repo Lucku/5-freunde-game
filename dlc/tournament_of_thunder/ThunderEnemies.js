@@ -81,6 +81,7 @@ class ThunderEnemies {
                 e.radius = 35;
                 e.xpValue = 100;
                 e.isElite = true;
+                e.eliteType = { id: 'ZEUS_BOT', name: 'Zeus Bot', color: '#f1c40f' };
                 e.sides = 8; // Octagon
                 
                 // Card Nerf

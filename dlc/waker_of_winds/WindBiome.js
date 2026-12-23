@@ -1,5 +1,6 @@
 // Explicit BiomeZone/Obstacle/Trap imports (were bare-name lookups via window shim).
 import { BiomeZone, Obstacle } from '../../Arena.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Explicit renderer imports (was: window-shim lookup).
 
@@ -148,7 +149,7 @@ class WindBiome {
                 ctx.fillRect(0, 0, updraft.w, updraft.h);
 
                 // Arrows
-                const time = Date.now() / 150;
+                const time = viewNow() / 150;
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
                 for (let j = 0; j < 3; j++) {
                     const offset = (j * 80 + time * 30) % updraft.h;

@@ -1,5 +1,6 @@
 // Explicit BiomeZone/Obstacle/Trap imports (were bare-name lookups via window shim).
 import { BiomeZone } from '../../Arena.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // Echos of Eternity — Love Biome: The Heart Nexus
 // Completely over-the-top pink fairytale love fantasy.
@@ -179,7 +180,7 @@ class LoveBiome {
 
     static drawBackground(ctx, arena) {
         const cam  = arena.camera;
-        const t    = Date.now();
+        const t    = viewNow();
         const tick = arena._loveTick || 0;
 
         ctx.save();
@@ -482,7 +483,7 @@ class LoveBiome {
 
     static draw(ctx, arena) {
         const cam  = arena.camera;
-        const t    = Date.now();
+        const t    = viewNow();
 
         // Rose petals and tiny hearts (falling, in front of entities)
         if (arena._loveParticles) {

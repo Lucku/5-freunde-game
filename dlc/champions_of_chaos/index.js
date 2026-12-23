@@ -6,6 +6,7 @@ import { Projectile } from '../../Entities/Projectile.js';
 import { MEMORY_STORIES } from '../../MemoryStories.js';
 
 import { cachedRadial } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
 
 // The Champions of Chaos - DLC Manifest
 
@@ -470,7 +471,7 @@ window.DLC_REGISTRY['champions_of_chaos'] = CHAMPIONS_OF_CHAOS;
         },
 
         draw(ctx, boss) {
-            const t     = Date.now() / 1000;
+            const t     = viewNow() / 1000;
             const pulse = 0.5 + 0.5 * Math.sin(frame * 0.07);
             const r     = boss.radius;
 
@@ -700,7 +701,7 @@ window.DLC_REGISTRY['champions_of_chaos'] = CHAMPIONS_OF_CHAOS;
         },
 
         draw(ctx, boss) {
-            const t   = Date.now();
+            const t   = viewNow();
             const r   = boss.radius;
 
             // Draw decoys first
@@ -971,7 +972,7 @@ window.DLC_REGISTRY['champions_of_chaos'] = CHAMPIONS_OF_CHAOS;
         },
 
         draw(ctx, boss) {
-            const t     = Date.now() / 1000;
+            const t     = viewNow() / 1000;
             const pulse = 0.5 + 0.5 * Math.sin(frame * 0.05);
             const r     = boss.radius;
             const hpF   = boss.hp / boss.maxHp;

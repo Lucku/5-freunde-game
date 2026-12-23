@@ -11,6 +11,12 @@ canvas {
     display: block;
 }
 
+/* Its resolution is set apart from its size (core/view.js). */
+#gameCanvas {
+    width: 100vw;
+    height: 100vh;
+}
+
 /* UI Layer */
 #ui-layer {
     position: absolute;

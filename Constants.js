@@ -292,6 +292,7 @@ const GAMEPLAY = {
     DEFAULT_DASH_COOLDOWN:   180, // frames between dashes
 
     // Camera / world
+    VIEW_HEIGHT:             800, // arena units visible from top to bottom, in every window
     SERVER_VIEW_HALF_W:     1000,
     SERVER_VIEW_HALF_H:      580,
 

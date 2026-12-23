@@ -13,6 +13,7 @@
 //   runState.goldDropCount    : number
 
 import { cachedRadial } from '../../Utils.js';
+import { viewNow } from '../viewClock.js';
 
 export const MAX_GOLDDROPS = 128;
 export const GOLDDROP_RADIUS = 10;
@@ -95,87 +96,95 @@ const _FACE   = ['#d4a017', '#f0c330', '#ffd85e'];
 const _SHINE  = ['rgba(255,240,160,0.55)', 'rgba(255,248,180,0.65)', 'rgba(255,255,200,0.75)'];
 const _GLOW   = ['rgba(210,160,20,0.25)', 'rgba(240,195,30,0.3)', 'rgba(255,220,60,0.35)'];
 
-export function drawGoldDrops(ctx, rs) {
-    const t = Date.now() / 1000;
-    for (let i = 0; i < rs.goldDropCount; i++) {
-        // Per-slot spin + bob — match the per-frame mutation pattern from the
-        // class draw method.
-        rs.goldDropAngle[i] += 0.04;
-        const tier = rs.goldDropTier[i];
-        const angle = rs.goldDropAngle[i];
-        const bob = Math.sin(t * 2.5 + rs.goldDropBobOffset[i]) * 3;
-        const scaleX = Math.abs(Math.cos(angle));
-        const coinR = 9 + tier * 2;
+/** Spin the coins (one step). */
+export function updateGoldDrops(rs) {
+    for (let i = 0; i < rs.goldDropCount; i++) rs.goldDropAngle[i] += 0.04;
+}
 
-        const rimColor   = _RIM[tier];
-        const faceColor  = _FACE[tier];
-        const shineColor = _SHINE[tier];
-        const glowColor  = _GLOW[tier];
+const _radius = tier => 9 + tier * 2;
 
-        ctx.save();
-        ctx.translate(rs.goldDropX[i], rs.goldDropY[i] + bob);
+/** Half the side of the square a coin of each tier fits in. */
+export const COIN_BOX = [0, 1, 2].map(tier => _radius(tier) * 2);
 
-        // Outer glow — keyed per tier (3 variants).
-        ctx.fillStyle = cachedRadial(ctx, `goldDrop:glow:t${tier}`, coinR * 0.3, coinR * 2, [
-            [0, glowColor],
-            [1, 'rgba(0,0,0,0)'],
-        ]);
-        ctx.beginPath();
-        ctx.ellipse(0, 0, coinR * 2, coinR * 1.4, 0, 0, Math.PI * 2);
-        ctx.fill();
+/** How far drop `i` floats up or down at time `t` (seconds). */
+export const goldDropBob = (rs, i, t) => Math.sin(t * 2.5 + rs.goldDropBobOffset[i]) * 3;
 
-        // Coin rim
-        ctx.fillStyle = rimColor;
-        ctx.beginPath();
-        ctx.ellipse(0, 2, coinR * scaleX + 1, coinR + 1, 0, 0, Math.PI * 2);
-        ctx.fill();
+/** One coin around the origin; `scaleX` 1 = facing us, 0 = edge on. */
+export function drawCoin(ctx, tier, scaleX) {
+    const coinR = _radius(tier);
+    const rimColor   = _RIM[tier];
+    const faceColor  = _FACE[tier];
+    const shineColor = _SHINE[tier];
+    const glowColor  = _GLOW[tier];
 
-        // Coin face
-        const faceGrad = ctx.createRadialGradient(-coinR * scaleX * 0.25, -coinR * 0.3, 1, 0, 0, coinR);
-        faceGrad.addColorStop(0, shineColor.replace(/[\d.]+\)$/, '0.9)'));
-        faceGrad.addColorStop(0.35, faceColor);
-        faceGrad.addColorStop(1, rimColor);
-        ctx.fillStyle = faceGrad;
+    // Outer glow — keyed per tier (3 variants).
+    ctx.fillStyle = cachedRadial(ctx, `goldDrop:glow:t${tier}`, coinR * 0.3, coinR * 2, [
+        [0, glowColor],
+        [1, 'rgba(0,0,0,0)'],
+    ]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, coinR * 2, coinR * 1.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Coin rim
+    ctx.fillStyle = rimColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, coinR * scaleX + 1, coinR + 1, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Coin face
+    const faceGrad = ctx.createRadialGradient(-coinR * scaleX * 0.25, -coinR * 0.3, 1, 0, 0, coinR);
+    faceGrad.addColorStop(0, shineColor.replace(/[\d.]+\)$/, '0.9)'));
+    faceGrad.addColorStop(0.35, faceColor);
+    faceGrad.addColorStop(1, rimColor);
+    ctx.fillStyle = faceGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, coinR * scaleX, coinR, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner ring detail
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 0.8;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, coinR * scaleX * 0.7, coinR * 0.7, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Specular highlight
+    if (scaleX > 0.15) {
+        const hx = -coinR * scaleX * 0.3;
+        const hy = -coinR * 0.35;
+        const shine = ctx.createRadialGradient(hx, hy, 0, hx, hy, coinR * scaleX * 0.55);
+        shine.addColorStop(0, shineColor);
+        shine.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = shine;
         ctx.beginPath();
         ctx.ellipse(0, 0, coinR * scaleX, coinR, 0, 0, Math.PI * 2);
         ctx.fill();
+    }
 
-        // Inner ring detail
-        ctx.strokeStyle = rimColor;
-        ctx.lineWidth = 0.8;
-        ctx.globalAlpha = 0.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, coinR * scaleX * 0.7, coinR * 0.7, 0, 0, Math.PI * 2);
-        ctx.stroke();
+    // Center symbol
+    if (scaleX > 0.3) {
+        ctx.globalAlpha = scaleX;
+        ctx.fillStyle = rimColor;
+        ctx.font = `bold ${7 + tier * 2}px serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.save();
+        ctx.scale(scaleX, 1);
+        ctx.fillText('✦', 0, 0);
+        ctx.restore();
         ctx.globalAlpha = 1;
+    }
+}
 
-        // Specular highlight
-        if (scaleX > 0.15) {
-            const hx = -coinR * scaleX * 0.3;
-            const hy = -coinR * 0.35;
-            const shine = ctx.createRadialGradient(hx, hy, 0, hx, hy, coinR * scaleX * 0.55);
-            shine.addColorStop(0, shineColor);
-            shine.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.fillStyle = shine;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, coinR * scaleX, coinR, 0, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        // Center symbol
-        if (scaleX > 0.3) {
-            ctx.globalAlpha = scaleX;
-            ctx.fillStyle = rimColor;
-            ctx.font = `bold ${7 + tier * 2}px serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.save();
-            ctx.scale(scaleX, 1);
-            ctx.fillText('✦', 0, 0);
-            ctx.restore();
-            ctx.globalAlpha = 1;
-        }
-
+export function drawGoldDrops(ctx, rs) {
+    const t = viewNow() / 1000;
+    for (let i = 0; i < rs.goldDropCount; i++) {
+        ctx.save();
+        ctx.translate(rs.goldDropX[i], rs.goldDropY[i] + goldDropBob(rs, i, t));
+        drawCoin(ctx, rs.goldDropTier[i], Math.abs(Math.cos(rs.goldDropAngle[i])));
         ctx.restore();
     }
 }

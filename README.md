@@ -63,6 +63,18 @@ Useful options (`--help` lists all): `--p1 auto` (watch both play), `--p2 you` (
 
 The older tools still work: **Online Sim** in the browser build (`npm run dev`, then `D` on the main menu; needs a login, idle bot, Testing Grounds rules) and the headless `test-arena.js` (its server address is hardcoded at the top).
 
+### Checking graphics
+```bash
+npm run visual -- --name before             # picture of every biome, hero pose, enemy, boss, weather and screen
+npm run visual -- --name after              # the same again after a change
+npm run visual:diff -- --before before --after after   # what changed, as an HTML contact sheet
+npm run visual:check                        # resize, pause, photo mode, render scales, lighting, lost GPU context
+npm run visual:perf                         # frame times of five heavy scenes
+```
+`visual` builds the game and drives it in hidden windows with a frozen clock and fixed random seeds, so two runs of the same code give the same pictures (about half a minute per size). `--only boss/` limits it to some shots, `--size deck|hd|all` picks 1280×800, 1920×1080 or both (any other size works too, such as `2560x1080`), `--renderer legacy` uses the Canvas 2D fallback, `--lighting off|low|medium|high|ultra` sets the light level. Compare only captures made with the same `--workers`. Output goes to `.visual/` (not in git). `visual:perf` refuses to run on a busy computer because the numbers would mean nothing; `--force` runs it anyway and marks the result.
+
+To measure on a player's machine, start the game with `--benchmark`. On the Steam Deck: Steam → right-click the game → Properties → Launch Options → `--benchmark`. It takes about a minute, shows the frame and GPU times of three lighting levels and writes them to `benchmark.txt` next to the save files. Remove the launch option afterwards.
+
 Building distributables
 -----------------------
 

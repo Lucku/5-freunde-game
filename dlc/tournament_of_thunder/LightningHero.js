@@ -207,14 +207,10 @@ class LightningHero {
         player.customUpdate = (dx, dy, world) => LightningHero.update(player, dx, dy, world);
         player.shoot = (dx, dy, world) => LightningHero.shoot(player, dx, dy, false, world);
         player.customSpecial = (world) => LightningHero.useSpecial(player, world);
-        // customDraw REPLACES the default sprite, so null it for one call to keep
-        // the normal hero body under the static-charge bar.
+        // customDraw replaces the whole draw, so the normal figure is drawn here too.
         player.customDraw = function (ctx) {
             LightningHero.draw(player, ctx);
-            const saved = player.customDraw;
-            player.customDraw = null;
-            player.draw();
-            player.customDraw = saved;
+            player.drawBody();
         };
 
         // Setup Special UI: STORM SURGE
