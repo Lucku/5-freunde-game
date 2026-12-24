@@ -73,6 +73,9 @@ function _thornmail(player, enemy, ownsEnemy) {
     floatingTexts.push(FloatingText.acquire(player.x, player.y - 40, "REFLECT", "#2ecc71", 16));
 }
 
+/** Touching an enemy ends an ultimate form. Not Earth's golem: it is built to ram. */
+const _touchEndsForm = (player) => player.transformActive && player.type !== 'earth';
+
 // An enemy runs into a player who is invincible (Iron Will and others): the
 // enemy takes the damage. Same for P1 and P2.
 function _touchInvincible(player, enemy, ownsEnemy) {
@@ -1258,7 +1261,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             }
             createExplosion(runState.player.x, runState.player.y, '#5e3939');
 
-            if (runState.player.transformActive) {
+            if (_touchEndsForm(runState.player)) {
                 runState.player.transformActive = false;
                 runState.player.currentForm = 'NONE';
                 showNotification("FORM BROKEN!");
@@ -1283,7 +1286,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     tookHit(runState.player2, p2Dmg);
                     floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 20, Math.ceil(p2Dmg), '#e74c3c', 20));
                 }
-                if (runState.player2.transformActive) { runState.player2.transformActive = false; runState.player2.currentForm = 'NONE'; }
+                if (_touchEndsForm(runState.player2)) { runState.player2.transformActive = false; runState.player2.currentForm = 'NONE'; }
                 const a2 = Math.atan2(enemy.y - runState.player2.y, enemy.x - runState.player2.x);
                 if (!(enemy instanceof Boss)) { enemy.x += Math.cos(a2) * 20; enemy.y += Math.sin(a2) * 20; }
                 // P2 death in co-op

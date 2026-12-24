@@ -431,6 +431,7 @@ class EarthHero {
             }
         } else {
             player._golemWasActive = false;
+            player.transformTimer = 0; // shot down early: the next one has its full time again
         }
 
         const isMoving = (dx !== 0 || dy !== 0);

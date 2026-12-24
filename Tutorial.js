@@ -656,7 +656,7 @@ const Manual = {
 
                 <div class="m-card guide-card">
                     <div class="guide-card-title" style="color: #a38b82">Special: TECTONIC SHIELD</div>
-                    <p>Encases you in rock armor equal to <b>50 + 50% of your max HP</b> for 5 seconds. While the shield is active, any enemy projectile that hits you is <b>reflected back</b> at 1.5× speed and 2× damage. Cooldown: 40 seconds — use it when you're about to commit to a ram through a tight cluster.</p>
+                    <p>Encases you in rock armor equal to <b>50 + 50% of your max HP</b> for 5 seconds. While the shield is active, any enemy projectile that hits you is <b>reflected back</b> at 1.5× speed and 2× damage. Cooldown: 20 seconds — use it when you're about to commit to a ram through a tight cluster.</p>
                 </div>
 
                 <h3>Skill Tree Highlights</h3>
@@ -669,7 +669,7 @@ const Manual = {
                 <p><i>Tip: The "Ram Damage" level-up upgrade adds +20% collision multiplier — your highest priority pickup early on.</i></p>
 
                 <h3>Ultimate: Obsidian Golem</h3>
-                <p>At Level 10, entering your transformation grants <b>infinite Momentum</b> for 15 seconds and doubles your ramming damage. Your body turns obsidian-black and radiates a gold aura — enemies that survive one hit won't survive two.</p>
+                <p>At Level 10, entering your transformation grants <b>infinite Momentum</b> for 15 seconds and doubles your ramming damage. Your body turns obsidian-black and radiates a gold aura — enemies that survive one hit won't survive two. Other Ultimate Forms end when you touch an enemy; the Golem does not, so ram away. An enemy shot still breaks it.</p>
 
                 <h3>New Biome: The Rock Quarry</h3>
                 <p>A jagged, narrow arena of canyons and boulders that naturally funnels enemies into predictable lanes — perfect for a straight-line ramming build.</p>
@@ -736,7 +736,7 @@ const Manual = {
 
                 <div class="m-card guide-card">
                     <div class="guide-card-title" style="color: #b278ca">Black Hole</div>
-                    <p>Starts at 10px and grows up to 150px (and beyond with kills). Pulls all enemies within 3× its radius toward the center. Enemies closer than 20px are instantly consumed and absorbed — the hole grows +2px per kill, and the eventual detonation gets stronger. Bosses resist the pull (0.1× force) and take DoT instead of being consumed. When you trigger <b>Collapse</b>, the hole detonates for <b>500 + 50 × enemies eaten</b> damage in a radius twice its size.</p>
+                    <p>Starts at 10px and grows up to 150px (and beyond with kills). Pulls all enemies within 3× its radius toward the center. Enemies closer than 20px are instantly consumed and absorbed — the hole grows +2px per kill, and the eventual detonation gets stronger. Bosses resist the pull (0.1× force) and take DoT instead of being consumed. When you trigger <b>Collapse</b>, the hole detonates for <b>500 + 50 × enemies eaten</b> damage in a radius twice its size. Cooldown: 10 seconds, starting when you trigger Collapse.</p>
                 </div>
 
                 <div class="m-card guide-card">
@@ -1172,7 +1172,7 @@ const Manual = {
 
                 <div class="m-card guide-card">
                     <div class="guide-card-title" style="color: #8d8da1">Special: Blackout</div>
-                    <p>Releases a radius-120 burst centered on you. All caught enemies take ranged damage and are <b>blinded for 3 seconds</b> — they cannot target Smoke and shoot at empty space. Drops a large persistent cloud at the cast location. 12-second cooldown.</p>
+                    <p>Releases a radius-120 burst centered on you. All caught enemies take ranged damage and are <b>blinded for 3 seconds</b> — they cannot target Smoke and shoot at empty space. Drops a large persistent cloud at the cast location. 10-second cooldown.</p>
                 </div>
 
                 <div class="m-card guide-card">
@@ -1229,7 +1229,7 @@ const Manual = {
 
                 <div class="m-card guide-card">
                     <div class="guide-card-title" style="color: #f1c40f">Special: Revelation</div>
-                    <p>Casts a 400px sphere of light around you. All enemies inside are <b>revealed</b> (gold outline visible even through cover) and take <b>+30% damage</b> for 10 seconds. Cost: 25 Integrity. Cooldown: 14 seconds.</p>
+                    <p>Casts a 400px sphere of light around you. All enemies inside are <b>revealed</b> (gold outline visible even through cover) and take <b>+30% damage</b> for 10 seconds. Cost: 25 Integrity. Cooldown: 10 seconds.</p>
                 </div>
 
                 <div class="m-card guide-card">
@@ -1261,7 +1261,7 @@ const Manual = {
 
                 <div class="m-card guide-card">
                     <div class="guide-card-title" style="color: #e36a6a">Special: Crimson Garden</div>
-                    <p>Plant a Blood Rose at your position that pulses Bleed across a 250px radius for 8 seconds. Costs 20 HP. Cooldown: short. Use it on chokepoints to passively bleed entire spawn waves into Lifebloom fuel.</p>
+                    <p>Plant a Blood Rose at your position that pulses Bleed across a 250px radius for 8 seconds. Costs 20 HP. Cooldown: 10 seconds. Use it on chokepoints to passively bleed entire spawn waves into Lifebloom fuel.</p>
                 </div>
 
                 <div class="m-card guide-card">
@@ -1293,7 +1293,7 @@ const Manual = {
 
                 <div class="m-card guide-card">
                     <div class="guide-card-title" style="color: #9983ce">Special: Dreamscape</div>
-                    <p>Spawn a 300px <b>dream pocket</b> at your position for 6 seconds. Enemies inside take −50% speed and +25% damage; allies inside regen 5 HP/sec. Drowsy enemies caught in the pocket take a burst on activation. Cost: 30 Lucidity.</p>
+                    <p>Spawn a 300px <b>dream pocket</b> at your position for 6 seconds. Enemies inside take −50% speed and +25% damage; allies inside regen 5 HP/sec. Drowsy enemies caught in the pocket take a burst on activation. Cost: 30 Lucidity. Cooldown: 10 seconds.</p>
                 </div>
 
                 <div class="m-card guide-card">
