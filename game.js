@@ -25,7 +25,7 @@ import { Projectile } from './Entities/Projectile.js';
 // PowerUp class removed in (ECS migration). See core/systems/powerUpSystem.js.
 import { SaveManager } from './Managers/SaveManager.js';
 import { CloudSaveManager } from './Managers/CloudSaveManager.js';
-import { UIManager } from './Managers/UIManager.js';
+import { UIManager, findNeighbour } from './Managers/UIManager.js';
 import { InputManager } from './Managers/InputManager.js';
 import { StoryManager } from './Managers/StoryManager.js';
 import { TelemetryManager } from './Managers/TelemetryManager.js'; // Was window.TelemetryManager
@@ -39,6 +39,8 @@ import { CoopGamepadController } from './CoopGamepadController.js';
 import { Altar } from './Altar.js';
 import { Manual } from './Tutorial.js';
 import { MenuBackground } from './UI/MenuBackground.js';
+import { mainMenuUI } from './UI/MainMenu.js';
+import { getMenuHeroes, getHeroProfile, rosterColumns } from './UI/heroRoster.js';
 import { AIController, CompanionAIController } from './Entities/PlayerController.js';
 import { RecordingInputController } from './Entities/NetworkInputController.js';
 import { DLCManager } from './dlc/DLCManager.js';
@@ -216,6 +218,9 @@ const defaultSaveData = {
     plant: { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null },
     metal: { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null },
     black: { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null }, // Hidden/Daily Hero
+    // Evil Mode villains. Not in the hero grid, but a run can't start without an entry.
+    green_goblin: { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null },
+    makuta: { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null },
     global: {
         totalKills: 0, maxWave: 0, totalGold: 0, totalBosses: 0,
         totalDamage: 0, maxCombo: 0, totalGames: 0, totalDeaths: 0,
@@ -1101,6 +1106,13 @@ function handleGamepadMenu() {
                 if (uiSelectionIndex >= focusables.length) uiSelectionIndex = 0; // Wrap to start
             }
             moved = true;
+        } else if (uiState === 'MENU' && focusables[uiSelectionIndex]) {
+            const direction = down ? 'down' : up ? 'up' : right ? 'right' : 'left';
+            const next = findNeighbour(focusables.map(el => el.getBoundingClientRect()), uiSelectionIndex, direction);
+            if (next !== -1) {
+                uiSelectionIndex = next;
+                moved = true;
+            }
         } else {
             const currentEl = focusables[uiSelectionIndex];
             if (currentEl) {
@@ -1194,11 +1206,8 @@ function toggleCoopMode() {
     runState.isCoopMode = !runState.isCoopMode;
     window.isCoopMode = runState.isCoopMode;
 
-    const btn = document.getElementById('coop-mode-btn');
-    if (btn) btn.classList.toggle('active', runState.isCoopMode);
-
     if (runState.isCoopMode) {
-        const heroes = Object.keys(BASE_HERO_STATS).filter(h => h !== 'black' && (h !== 'love' || (saveData && saveData['love'] && saveData['love'].unlocked)));
+        const heroes = getMenuHeroes();
         const p1Idx = heroes.indexOf(window.selectedHeroType || 'fire');
         coopP2MenuIndex = p1Idx === 0 ? 1 : 0;
         coopP2HeroType = heroes[coopP2MenuIndex];
@@ -1225,13 +1234,6 @@ function toggleCoopMode() {
         window.coopP2Confirmed = false;
         window.coopP2CursorIndex = -1;
     }
-
-    // Grey out unsupported modes in 2-player
-    const restrictedBtns = ['btn-chaos-mode', 'btn-tutorial-mode', 'btn-evil-mode'];
-    restrictedBtns.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.classList.toggle('coop-disabled', runState.isCoopMode);
-    });
 
     updateCoopUI();
     renderHeroSelect();
@@ -1316,66 +1318,42 @@ function updateRevivalMarkers() {
     }
 }
 
+/** The 1/2 player switch, the controller status and the buttons two players cannot use. */
 function updateCoopUI() {
     const bar = document.getElementById('coop-status-bar');
     if (!bar) return;
 
-    if (!runState.isCoopMode) {
-        bar.style.display = 'none';
-        const storyBtn = document.getElementById('btn-story-mode');
-        if (storyBtn) storyBtn.classList.remove('coop-disabled');
-        const continueBtn = document.getElementById('continue-btn');
-        if (continueBtn) continueBtn.classList.remove('coop-disabled');
-        const standardBtn = document.getElementById('btn-standard-run');
-        if (standardBtn) standardBtn.classList.remove('coop-disabled');
-        const versusBtn2 = document.getElementById('btn-versus-mode');
-        if (versusBtn2) versusBtn2.classList.remove('coop-disabled');
-        const dailyBtn2 = document.getElementById('daily-challenge-btn');
-        if (dailyBtn2) dailyBtn2.classList.remove('coop-disabled');
-        const weeklyBtn2 = document.getElementById('weekly-challenge-btn');
-        if (weeklyBtn2) weeklyBtn2.classList.remove('coop-disabled');
-        return;
-    }
-    bar.style.display = 'flex';
+    const coop = runState.isCoopMode;
+    const players = [[coopP1GamepadIndex, window.selectedHeroType || 'fire'], [coopP2GamepadIndex, coopP2HeroType]];
+    const padMissing = players.some(([pad]) => pad === -1);
 
-    const noP1 = coopP1GamepadIndex === -1;
-    const noP2 = coopP2GamepadIndex === -1;
-    const ready = !noP1 && !noP2;
-
-    if (ready) {
-        const p1Hero = (window.selectedHeroType || 'fire').toUpperCase();
-        const p2Hero = coopP2HeroType ? coopP2HeroType.toUpperCase() : '?';
-        bar.innerHTML = `<span class="coop-p1-label">P1: ${p1Hero}</span><span class="coop-divider">+</span><span class="coop-p2-label">P2: ${p2Hero}</span>`;
-    } else {
-        const p1Chip = noP1
-            ? '<span class="coop-waiting">P1 🎮 waiting&hellip;</span>'
-            : '<span class="coop-p1-label">P1 🎮 ✓</span>';
-        const p2Chip = noP2
-            ? '<span class="coop-waiting">P2 🎮 waiting&hellip;</span>'
-            : '<span class="coop-p2-label">P2 🎮 ✓</span>';
-        bar.innerHTML = `${p1Chip}<span class="coop-divider">|</span>${p2Chip}`;
+    for (const [id, active] of [['solo-mode-btn', !coop], ['coop-mode-btn', coop]]) {
+        const btn = document.getElementById(id);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active);
     }
 
-    // Disable Story Mode until BOTH gamepads are connected
-    const storyBtn = document.getElementById('btn-story-mode');
-    if (storyBtn) storyBtn.classList.toggle('coop-disabled', !ready);
+    const block = (ids, blocked) => ids.forEach(id => {
+        const btn = document.getElementById(id);
+        btn.classList.toggle('coop-disabled', blocked);
+        btn.inert = blocked;
+    });
+    // One player only.
+    block(['btn-chaos-mode', 'btn-tutorial-mode', 'btn-evil-mode'], coop);
+    // Need both controllers.
+    block(['btn-story-mode', 'btn-standard-run', 'btn-versus-mode', 'daily-challenge-btn', 'weekly-challenge-btn'], coop && padMissing);
+    // Player 2 can't join a saved solo run.
+    block(['continue-btn'], coop && !!saveData.savedRun && !saveData.savedRun.coopP2Type);
 
-    // Disable Standard Run, 2P Versus, and Challenges until BOTH gamepads are connected
-    const standardBtn = document.getElementById('btn-standard-run');
-    if (standardBtn) standardBtn.classList.toggle('coop-disabled', !ready);
-    const versusBtn = document.getElementById('btn-versus-mode');
-    if (versusBtn) versusBtn.classList.toggle('coop-disabled', !ready);
-    const dailyBtn = document.getElementById('daily-challenge-btn');
-    if (dailyBtn) dailyBtn.classList.toggle('coop-disabled', !ready);
-    const weeklyBtn = document.getElementById('weekly-challenge-btn');
-    if (weeklyBtn) weeklyBtn.classList.toggle('coop-disabled', !ready);
+    bar.style.display = coop ? '' : 'none';
+    if (!coop) return;
 
-    // Continue Run: disable if saved run is solo (can't join a solo run in co-op mid-way)
-    const continueBtn = document.getElementById('continue-btn');
-    if (continueBtn) {
-        const hasSoloSave = saveData.savedRun && !saveData.savedRun.coopP2Type;
-        continueBtn.classList.toggle('coop-disabled', hasSoloSave);
-    }
+    bar.innerHTML = players.map(([pad, hero], i) => {
+        const mark = `<span class="mm-mark${i ? ' mm-mark-p2' : ''}">P${i + 1}</span>`;
+        return pad === -1
+            ? `<span class="is-waiting">${mark}Connect a controller</span>`
+            : `<span>${mark}${hero ? getHeroProfile(hero).name : 'No hero yet'}</span>`;
+    }).join('');
 
     // If a co-op save exists, lock P2's hero to the saved type
     if (saveData.savedRun && saveData.savedRun.coopP2Type) {
@@ -1383,7 +1361,7 @@ function updateCoopUI() {
         coopP2HeroType = saveData.savedRun.coopP2Type;
         window.coopP2HeroType = coopP2HeroType;
         window.coopP2Confirmed = true;
-        const _heroes = Object.keys(BASE_HERO_STATS).filter(h => h !== 'black' && (h !== 'love' || (saveData && saveData['love'] && saveData['love'].unlocked)));
+        const _heroes = getMenuHeroes();
         coopP2MenuIndex = Math.max(0, _heroes.indexOf(coopP2HeroType));
         window.coopP2CursorIndex = coopP2MenuIndex;
     }
@@ -1409,7 +1387,7 @@ function handleCoopP2Gamepad() {
 
     // A button: lock in the current cursor hero
     if (aPressed) {
-        const heroes = Object.keys(BASE_HERO_STATS).filter(h => h !== 'black' && (h !== 'love' || (saveData && saveData['love'] && saveData['love'].unlocked)));
+        const heroes = getMenuHeroes();
         coopP2HeroType = heroes[coopP2MenuIndex];
         window.coopP2HeroType = coopP2HeroType;
         window.coopP2CursorIndex = coopP2MenuIndex;
@@ -1422,8 +1400,8 @@ function handleCoopP2Gamepad() {
     if (coopP2Debounce > 0) { coopP2Debounce--; return; }
     if (!left && !right && !up && !down) return;
 
-    const heroes = Object.keys(BASE_HERO_STATS).filter(h => h !== 'black' && (h !== 'love' || (saveData && saveData['love'] && saveData['love'].unlocked)));
-    const cols = 7;
+    const heroes = getMenuHeroes();
+    const cols = rosterColumns(heroes.length);
 
     const p1Hero = window.selectedHeroType || 'fire';
     const prevIndex = coopP2MenuIndex;
@@ -1623,9 +1601,7 @@ function initMenu() {
     if (typeof audioManager !== 'undefined') audioManager.play('menu');
     if (typeof MenuBackground !== 'undefined') MenuBackground.start();
     document.getElementById('menu-overlay').style.display = 'flex';
-    document.getElementById('start-screen').style.display = 'flex';
-    document.getElementById('start-screen').style.flexDirection = 'column';
-    document.getElementById('start-screen').style.alignItems = 'center';
+    document.getElementById('start-screen').style.display = '';
     document.getElementById('game-over-screen').style.display = 'none';
     document.getElementById('victory-screen').style.display = 'none';
     document.getElementById('skill-tree-screen').style.display = 'none';
@@ -1660,8 +1636,8 @@ function initMenu() {
     // Hide Import/Export Buttons in Electron
     const exportBtn = document.getElementById('btn-export-save');
     const importBtn = document.getElementById('btn-import-save');
-    if (exportBtn) exportBtn.style.display = isElectron ? 'none' : 'inline-block';
-    if (importBtn) importBtn.style.display = isElectron ? 'none' : 'inline-block';
+    if (exportBtn) exportBtn.style.display = isElectron ? 'none' : '';
+    if (importBtn) importBtn.style.display = isElectron ? 'none' : '';
 
     // Show Exit to Desktop Button in Electron
     const exitBtn = document.getElementById('btn-exit-desktop');
@@ -1669,47 +1645,20 @@ function initMenu() {
         exitBtn.style.display = isElectron ? 'inline-block' : 'none';
     }
 
-    // Update Daily Challenge Button
-    const dailyBtn = document.getElementById('daily-challenge-btn');
-    if (dailyBtn) {
-        const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        if (saveData.daily && saveData.daily.lastCompleted === today) {
-            dailyBtn.innerText = "Daily Completed";
-            dailyBtn.disabled = true;
-            dailyBtn.style.opacity = 0.5;
-            dailyBtn.style.cursor = 'not-allowed';
-        } else {
-            dailyBtn.innerText = "Daily Challenge";
-            dailyBtn.disabled = false;
-            dailyBtn.style.opacity = 1;
-            dailyBtn.style.cursor = 'pointer';
-        }
-    }
-
-    // Update Weekly Challenge Button
-    const weeklyBtn = document.getElementById('weekly-challenge-btn');
-    if (weeklyBtn) {
-        const thisWeek = getWeeklySeed();
-        if (saveData.weekly && saveData.weekly.lastCompleted === thisWeek) {
-            weeklyBtn.innerText = "Weekly Completed";
-            weeklyBtn.disabled = true;
-            weeklyBtn.style.opacity = 0.5;
-            weeklyBtn.style.cursor = 'not-allowed';
-        } else {
-            weeklyBtn.innerText = "Weekly Challenge";
-            weeklyBtn.disabled = false;
-            weeklyBtn.style.opacity = 1;
-            weeklyBtn.style.cursor = 'pointer';
-        }
-    }
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    mainMenuUI.updateChallenges({
+        dailyDone: saveData.daily?.lastCompleted === today,
+        weeklyDone: saveData.weekly?.lastCompleted === getWeeklySeed(),
+    });
 
     // Update Altar Button Visibility
     const altarBtn = document.getElementById('altar-btn');
     if (altarBtn) {
         const hasPrestige = Object.keys(BASE_HERO_STATS).some(h => saveData[h] && saveData[h].prestige > 0);
-        altarBtn.style.display = hasPrestige ? 'block' : 'none';
+        altarBtn.style.display = hasPrestige ? '' : 'none';
     }
 
+    updateCoopUI();
     renderHeroSelect();
     updateContinueButton();
     if (typeof EvilMode !== 'undefined') EvilMode.checkUnlock();
@@ -1722,15 +1671,16 @@ function initMenu() {
 
 function updateMenuAccountBadge() {
     const badge = document.getElementById('menu-account-badge');
-    if (!badge) return;
+    const label = document.getElementById('menu-account-label');
+    if (!badge || !label) return;
     const account = window.gameConfig?.account || {};
     if (account.username && account.token) {
-        badge.textContent = `● Logged in as ${account.username}`;
+        label.textContent = account.username;
         badge.classList.add('signed-in');
         badge.onclick = () => { if (typeof openOptions === 'function') openOptions(); };
-        badge.title = 'Open Options to manage account';
+        badge.title = `Logged in as ${account.username}. Open Options to manage the account`;
     } else {
-        badge.textContent = '○ Sign in';
+        label.textContent = 'Sign in';
         badge.classList.remove('signed-in');
         badge.onclick = () => { if (typeof CloudSaveManager !== 'undefined') CloudSaveManager.showLoginModal(); };
         badge.title = 'Sign in for cloud saves & online play';
@@ -1920,13 +1870,11 @@ function updateContinueButton() {
     const sub = document.getElementById('continue-subtitle');
 
     if (saveData.savedRun) {
-        btn.style.display = 'block';
-        let modeName = 'Standard Run';
-        if (saveData.savedRun.mode === 'STORY') modeName = 'Story Mode';
-        else if (saveData.savedRun.mode === 'SHUFFLE') modeName = 'Chaos Shuffle';
-
-        const _p2Info = saveData.savedRun.coopP2Type ? ` + ${saveData.savedRun.coopP2Type.toUpperCase()}` : '';
-        sub.innerText = `${modeName} - Wave ${saveData.savedRun.wave} - ${saveData.savedRun.player.type.toUpperCase()}${_p2Info}`;
+        const { mode, wave, player, coopP2Type } = saveData.savedRun;
+        const modeName = { STORY: 'Story mode', SHUFFLE: 'Chaos shuffle' }[mode] || 'Standard run';
+        const heroes = [player.type, coopP2Type].filter(Boolean).map(h => getHeroProfile(h).name).join(' + ');
+        btn.style.display = '';
+        sub.textContent = `${modeName}, wave ${wave}, ${heroes}`;
     } else {
         btn.style.display = 'none';
     }
@@ -7574,6 +7522,7 @@ window.exitToDesktop       = exitToDesktop;
 window.closeGame           = closeGame;
 window.togglePause         = togglePause;
 window.toggleCoopMode      = toggleCoopMode;
+window.updateCoopUI        = updateCoopUI;
 window.toggleLobbyMenu     = toggleLobbyMenu;
 window.openDLCMenu         = openDLCMenu;
 window.closeDLCMenu        = closeDLCMenu;

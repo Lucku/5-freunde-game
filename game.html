@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>5 Freunde: Elemental Arena</title>
     <link rel="stylesheet" href="main.css">
+    <link rel="stylesheet" href="main-menu.css">
 </head>
 
 <body>
@@ -1032,110 +1033,103 @@
     <!-- Main Menu -->
     <div id="menu-overlay" style="display:none;">
         <div id="start-screen">
-            <img src="images/logo_menu.png" class="game-logo-img" alt="5 Freunde">
+            <div class="mm-layout">
+                <img src="images/logo_menu.png" class="mm-logo" alt="5 Freunde: Elemental Arena">
 
-            <div class="menu-section hero-section">
-                <div class="hero-select" id="hero-select-container">
-                    <!-- Generated via JS -->
-                </div>
-            </div>
-
-            <div id="coop-status-bar" class="coop-status-bar" style="display:none;"></div>
-
-            <div class="menu-main">
-                <!-- Play Panel -->
-                <div class="menu-play-panel">
-                    <div class="menu-panel-label">Play</div>
-
-                    <button id="continue-btn" class="btn menu-continue-btn" style="display:none;"
-                        onclick="continueRun()">
-                        ↩ Continue Run<br><span id="continue-subtitle" class="menu-continue-sub"></span>
-                    </button>
-
-                    <button id="btn-story-mode" class="btn menu-primary-btn" onclick="checkNewGame('STORY')">▶ Story
-                        Mode</button>
-
-                    <button id="btn-speedrun-mode" class="btn menu-primary-btn menu-primary-btn-speedrun"
-                        style="display:none;" onclick="checkNewGame('SPEEDRUN')">⏱ Story Speedrun</button>
-
-                    <div class="menu-modes-grid">
-                        <button id="btn-standard-run" class="btn btn-story menu-mode-btn"
-                            onclick="checkNewGame('STANDARD')">Standard Run</button>
-                        <button id="btn-chaos-mode" class="btn menu-mode-btn menu-mode-chaos"
-                            onclick="checkNewGame('SHUFFLE')">Chaos
-                            Shuffle</button>
-                        <button id="btn-versus-mode" class="btn menu-mode-btn menu-mode-versus"
-                            onclick="window.isCoopMode ? open2PVersusMenu() : openVersusMenu()">Versus
-                            Mode</button>
-                        <button id="btn-tutorial-mode" class="btn menu-mode-btn menu-mode-tutorial"
-                            onclick="checkNewGame('TUTORIAL')">▶ Tutorial</button>
-                        <button id="btn-evil-mode" class="btn menu-mode-btn menu-mode-evil"
-                            onclick="checkNewGame('EVIL')" style="display:none;">👁 Evil Mode</button>
-                        <button class="btn menu-mode-btn menu-mode-coop" id="coop-mode-btn"
-                            onclick="toggleCoopMode()">👥 2 Player</button>
-                        <button class="btn menu-mode-btn menu-mode-online" id="online-mode-btn"
-                            onclick="openOnlineLobby()">🌐 Online</button>
-                    </div>
-
-                    <div class="menu-challenges">
-                        <button id="daily-challenge-btn" class="btn menu-challenge-btn"
-                            onclick="startDailyChallenge()">⭐ Daily Challenge</button>
-                        <button id="weekly-challenge-btn" class="btn menu-challenge-btn"
-                            onclick="startWeeklyChallenge()">📅 Weekly Challenge</button>
-                    </div>
-                    <button id="menu-account-badge" class="menu-account-badge"
-                        title="Sign in for cloud saves &amp; online play"></button>
+                <!-- System -->
+                <div class="mm-system">
+                    <button type="button" id="menu-account-badge" class="mm-quiet" data-icon="account"><span id="menu-account-label"></span></button>
+                    <button type="button" class="mm-quiet" data-icon="options" onclick="openOptions()">Options</button>
+                    <button type="button" id="btn-export-save" class="mm-quiet" data-icon="export" onclick="exportSave()">Export save</button>
+                    <input type="file" id="import-file" style="display: none;" onchange="importSave(this)">
+                    <button type="button" id="btn-import-save" class="mm-quiet" data-icon="import"
+                        onclick="document.getElementById('import-file').click()">Import save</button>
+                    <button type="button" id="btn-restore-save" class="mm-quiet" data-icon="restore" onclick="openSaveBackups()">Restore backup</button>
+                    <button type="button" class="mm-quiet" data-icon="bug" onclick="openBugReport()">Report bug</button>
+                    <button type="button" class="mm-quiet" data-icon="exit" onclick="closeGame()">Exit</button>
                 </div>
 
-                <!-- Library Panel: Progression + Extras + System -->
-                <div class="menu-lib-panel">
-                    <div class="menu-lib-section">
-                        <div class="menu-panel-label">Progression</div>
-                        <div class="menu-lib-grid">
-                            <button id="btn-skill-tree" class="btn menu-lib-btn" onclick="openSkillTree()">🌳 Skill
-                                Tree<span id="skill-tree-badge" style="display:none;"
-                                    class="menu-lib-badge">!</span></button>
-                            <button class="btn menu-lib-btn" onclick="openPermShop()">✦ Void Shop</button>
-                            <button class="btn menu-lib-btn" onclick="openChaosShop()">🔥 Chaos Shop</button>
-                            <button id="altar-btn" class="btn menu-lib-btn" style="display:none;"
-                                onclick="openAltar()">⚡ Altar</button>
-                            <button class="btn menu-lib-btn" onclick="openMuseum()">🏛 Museum</button>
-                            <button class="btn menu-lib-btn" onclick="openCollection()">📖 Collection</button>
+                <!-- The chosen hero. Filled by UI/MainMenu.js -->
+                <section class="mm-hero" aria-label="Chosen hero">
+                    <div class="mm-figure" id="menu-hero-figure">
+                        <svg class="mm-rings" viewBox="-100 -100 200 200" aria-hidden="true">
+                            <circle r="74" />
+                            <path d="M-64 -70 A95 95 0 0 0 -70 64 M64 -70 A95 95 0 0 1 -18 93" />
+                        </svg>
+                        <canvas id="menu-hero-canvas" width="768" height="768"></canvas>
+                    </div>
+                    <div class="mm-hero-info">
+                        <h1 class="mm-hero-name" id="menu-hero-name"></h1>
+                        <p class="mm-hero-origin" id="menu-hero-origin"></p>
+                        <p class="mm-hero-text" id="menu-hero-text"></p>
+                        <div class="mm-stats" id="menu-hero-stats"></div>
+                        <div class="mm-records" id="menu-hero-records"></div>
+                        <div class="mm-hero-actions">
+                            <button type="button" id="btn-skill-tree" class="mm-chip" data-icon="skillTree" onclick="openSkillTree()">Skill
+                                tree <span id="skill-tree-badge" class="mm-points" style="display:none;"></span></button>
+                            <button type="button" id="altar-btn" class="mm-chip" data-icon="altar" style="display:none;"
+                                onclick="openAltar()">Altar</button>
+                            <button type="button" class="mm-chip" data-icon="details" onclick="openHeroDetails()">Details</button>
                         </div>
                     </div>
+                </section>
 
-                    <div class="menu-lib-section">
-                        <div class="menu-panel-label">Extras</div>
-                        <div class="menu-lib-grid">
-                            <button class="btn menu-lib-btn" onclick="openAchievements()">🏆 Achievements</button>
-                            <button class="btn menu-lib-btn" onclick="openStatistics()">📊 Statistics</button>
-                            <button class="btn menu-lib-btn" onclick="openHeroDetails()">🧙 Hero Details</button>
-                            <button class="btn menu-lib-btn" onclick="openCompletion()">✓ Completion</button>
-                            <button class="btn menu-lib-btn" onclick="Manual.open()">📚 Manual</button>
-                            <button class="btn menu-lib-btn" onclick="openDLCMenu()">🔌 DLCs</button>
-                            <button class="btn menu-lib-btn" onclick="window.openCustomMaps?.()">🗺️ Custom Maps</button>
+                <section class="mm-choose" aria-label="Heroes and modes">
+                    <div class="mm-roster-bar">
+                        <div class="mm-switch" role="group" aria-label="Players">
+                            <button type="button" id="solo-mode-btn" class="active"
+                                onclick="window.isCoopMode &amp;&amp; toggleCoopMode()">1 player</button>
+                            <button type="button" id="coop-mode-btn"
+                                onclick="window.isCoopMode || toggleCoopMode()">2 players</button>
                         </div>
+                        <div id="coop-status-bar" class="mm-coop-status" style="display:none;"></div>
+                        <button type="button" class="mm-quiet mm-dlcs" data-icon="dlcs" onclick="openDLCMenu()"><span
+                                id="menu-dlc-label">DLCs</span></button>
                     </div>
 
-                    <div class="menu-system">
-                        <button class="btn menu-sys-btn" onclick="openOptions()">⚙ Options</button>
-                        <button id="btn-export-save" class="btn menu-sys-btn" onclick="exportSave()">Export
-                            Save</button>
-                        <input type="file" id="import-file" style="display: none;" onchange="importSave(this)">
-                        <button id="btn-import-save" class="btn menu-sys-btn"
-                            onclick="document.getElementById('import-file').click()">Import Save</button>
-                        <button id="btn-restore-save" class="btn menu-sys-btn" onclick="openSaveBackups()">Restore
-                            Backup</button>
-                        <button class="btn menu-sys-btn menu-sys-bug" onclick="openBugReport()">🐛 Report Bug</button>
-                        <button class="btn menu-sys-btn menu-sys-exit" onclick="closeGame()">Exit</button>
+                    <div class="mm-roster" id="hero-select-container"></div>
+
+                    <div class="mm-play">
+                        <button type="button" id="continue-btn" class="mm-mode mm-continue" style="display:none;"
+                            onclick="continueRun()"><b>Continue run</b><small id="continue-subtitle"></small></button>
+                        <button type="button" id="btn-story-mode" class="mm-mode mm-primary"
+                            onclick="checkNewGame('STORY')"><b>Story mode</b><small></small></button>
+                        <button type="button" id="btn-speedrun-mode" class="mm-mode" style="display:none;"
+                            onclick="checkNewGame('SPEEDRUN')"><b>Story speedrun</b><small></small></button>
                     </div>
-                </div>
-            </div>
-            <div
-                style="display:flex; justify-content:center; align-items:center; padding:10px 16px 4px; font-size:11px; color:rgba(255,255,255,0.28); letter-spacing:0.1em; pointer-events:none; position:relative;">
-                <span style="flex:1;"></span>
-                <span>&#169; 2025&ndash;2026 Lucas Kuhring</span>
-                <span style="flex:1; text-align:right; padding-left:32px;"><span id="version-label"></span></span>
+                    <div class="mm-modes">
+                        <button type="button" id="btn-standard-run" class="mm-mode"
+                            onclick="checkNewGame('STANDARD')"><b>Standard run</b><small>Endless waves</small></button>
+                        <button type="button" id="btn-chaos-mode" class="mm-mode"
+                            onclick="checkNewGame('SHUFFLE')"><b>Chaos shuffle</b><small>New hero every wave</small></button>
+                        <button type="button" id="btn-versus-mode" class="mm-mode"
+                            onclick="window.isCoopMode ? open2PVersusMenu() : openVersusMenu()"><b>Versus</b><small>One against one</small></button>
+                        <button type="button" id="online-mode-btn" class="mm-mode"
+                            onclick="openOnlineLobby()"><b>Online</b><small>Play with a friend</small></button>
+                        <button type="button" id="daily-challenge-btn" class="mm-mode"
+                            onclick="startDailyChallenge()"><b>Daily challenge</b><small></small></button>
+                        <button type="button" id="weekly-challenge-btn" class="mm-mode"
+                            onclick="startWeeklyChallenge()"><b>Weekly challenge</b><small></small></button>
+                        <button type="button" id="btn-tutorial-mode" class="mm-mode"
+                            onclick="checkNewGame('TUTORIAL')"><b>Tutorial</b><small>Learn the basics</small></button>
+                        <button type="button" id="btn-evil-mode" class="mm-mode" style="display:none;"
+                            onclick="checkNewGame('EVIL')"><b>Evil mode</b><small>Play the villains</small></button>
+                    </div>
+                </section>
+
+                <nav class="mm-library" aria-label="Library">
+                    <button type="button" class="mm-lib" data-icon="voidShop" onclick="openPermShop()">Void shop</button>
+                    <button type="button" class="mm-lib" data-icon="chaosShop" onclick="openChaosShop()">Chaos shop</button>
+                    <button type="button" class="mm-lib" data-icon="museum" onclick="openMuseum()">Museum</button>
+                    <button type="button" class="mm-lib" data-icon="collection" onclick="openCollection()">Collection</button>
+                    <button type="button" class="mm-lib" data-icon="achievements" onclick="openAchievements()">Achievements</button>
+                    <button type="button" class="mm-lib" data-icon="statistics" onclick="openStatistics()">Statistics</button>
+                    <button type="button" class="mm-lib" data-icon="completion" onclick="openCompletion()">Completion</button>
+                    <button type="button" class="mm-lib" data-icon="manual" onclick="Manual.open()">Manual</button>
+                    <button type="button" class="mm-lib" data-icon="maps" onclick="window.openCustomMaps?.()">Custom maps</button>
+                </nav>
+
+                <p class="mm-legal">&#169; 2025&ndash;2026 Lucas Kuhring, <span id="version-label"></span></p>
             </div>
         </div>
 

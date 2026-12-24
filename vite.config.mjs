@@ -33,7 +33,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // #194 — `dlc/` removed: DLC files are now bundled into separate chunks via
 // the `import.meta.glob('./*/*.js')` manifest in dlc/DLCManager.js. Mirroring
 // the raw files into dist/ would duplicate them at stale paths.
-const STATIC_DIRS = ['audio', 'images'];
+// `licenses/` holds the notices of bundled fonts and icons, which have to ship with them.
+const STATIC_DIRS = ['audio', 'images', 'licenses'];
 
 // DLC asset subdirs (images/, audio/) are referenced at runtime via plain
 // string paths like `dlc/waker_of_winds/images/title.png` — they are NOT in

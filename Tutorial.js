@@ -214,7 +214,7 @@ const Manual = {
                     <div class="tut-card-title">2 Player Mode</div>
                     <p>Play any mode (Standard, Story, Daily, Weekly, or Versus) alongside a second local player on separate gamepads.</p>
                     <ul>
-                        <li>Toggle Co-op with the <b>2 Player</b> button in the main menu — connect two gamepads before starting.</li>
+                        <li>Switch to <b>2 players</b> above the heroes in the main menu — connect two gamepads before starting.</li>
                         <li>P1 and P2 each pick a different hero. In survival modes, both players must die before a run ends.</li>
                         <li>When one player falls, a <b>Revival Marker</b> appears — the surviving player can stand on it to bring them back.</li>
                         <li>Co-op saves are separate from solo saves and are marked so the locked P2 hero is preserved on resume.</li>
@@ -1105,7 +1105,7 @@ const Manual = {
             title: "Disciples of Deception",
             html: `
                 <h2>DLC: Disciples of Deception</h2>
-                <p>The first <b>character-only</b> DLC. Three deception-themed heroes with their own biomes — but no story campaign. Selecting any of these heroes routes the green main-menu button straight into Standard Mode (no story chapters, no memory shards).</p>
+                <p>The first <b>character-only</b> DLC. Three deception-themed heroes with their own biomes — but no story campaign. With any of these heroes, the large main-menu button starts a Standard run (no story chapters, no memory shards).</p>
 
                 <h3>New Hero: Psycho — Teal 🧠</h3>
                 <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
@@ -1184,7 +1184,7 @@ const Manual = {
 
                 <h3>What's NOT in this DLC</h3>
                 <ul>
-                    <li><b>No story mode</b> — there are no story chapters or memory shards. The green main-menu button reads "▶ Standard Mode" for these heroes.</li>
+                    <li><b>No story mode</b> — there are no story chapters or memory shards. The large main-menu button reads "Standard run" for these heroes.</li>
                     <li><b>No new enemies</b> — these heroes face the same enemy roster as the base game.</li>
                     <li><b>No collector cards</b> — without new enemy types there are no card drops to attach.</li>
                     <li><b>No new music</b> — base-game biome music plays in all three new biomes.</li>
@@ -1195,7 +1195,7 @@ const Manual = {
             title: "Radiance of Ruin",
             html: `
                 <h2>DLC: Radiance of Ruin</h2>
-                <p>A character-pack DLC introducing three resource-driven heroes obsessed with a single fixation — radiance, the garden, and the threshold of sleep. Each one pays an escalating price for their power. No story mode, no memory shards, no new music — selecting any of these heroes routes the green main-menu button straight into Standard Mode.</p>
+                <p>A character-pack DLC introducing three resource-driven heroes obsessed with a single fixation — radiance, the garden, and the threshold of sleep. Each one pays an escalating price for their power. No story mode, no memory shards, no new music — with any of these heroes, the large main-menu button starts a Standard run.</p>
 
                 <h3>New Hero: Light — Radiant Gold 👁️</h3>
                 <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
@@ -1346,7 +1346,7 @@ const Manual = {
 
                 <h3>What's NOT in this DLC</h3>
                 <ul>
-                    <li><b>No story mode</b> — no story chapters, no memory shards. Green button reads "▶ Standard Mode" for these heroes.</li>
+                    <li><b>No story mode</b> — no story chapters, no memory shards. The large main-menu button reads "Standard run" for these heroes.</li>
                     <li><b>No new enemies</b> — base-game roster only.</li>
                     <li><b>No collector cards</b> — no new enemy types means no new cards.</li>
                     <li><b>No new music</b> — base-game biome music plays everywhere.</li>
@@ -1358,13 +1358,13 @@ const Manual = {
             html: `
                 <h2>Online Multiplayer</h2>
                 <p>5 Freunde supports online play in two forms: a <b>Private Lobby</b> for 1v1 matches with a friend, and a <b>Global Lobby</b> — a persistent social hub where you can roam around as your hero, emote, and challenge other players in real time.</p>
-                <p>An account (username + password) is required to play online. Create one from the <b>Account</b> button in the main menu.</p>
+                <p>An account (username + password) is required to play online. Create one with <b>Sign in</b> at the top of the main menu.</p>
 
                 <h3>Getting Started</h3>
                 <div class="tut-card">
                     <div class="tut-card-title">Account & Login</div>
                     <ul>
-                        <li>Open the <b>Account</b> panel in the main menu and register with a username and password.</li>
+                        <li>Choose <b>Sign in</b> at the top of the main menu and register with a username and password.</li>
                         <li>Once logged in, your username appears in the menu and your save data syncs to the server automatically.</li>
                         <li>Your login token is valid for <b>90 days</b> — you won't be asked to log in again unless it expires.</li>
                     </ul>

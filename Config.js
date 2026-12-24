@@ -209,6 +209,11 @@ function applyConfig() {
         document.body.classList.toggle('high-contrast', !!gameConfig.highContrast);
     }
 
+    // Reduced motion — toggles body class consumed by main-menu.css.
+    if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('reduced-motion', !!gameConfig.reducedMotion);
+    }
+
     // Font scaling — exposes --ui-font-scale CSS variable for HUD + UI.
     if (typeof document !== 'undefined' && document.documentElement) {
         const scale = Number(gameConfig.fontScale) || 1.0;

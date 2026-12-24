@@ -156,6 +156,13 @@ Per-screen menu/modal logic. Each file owns its `<div id="…-screen">` in `game
 
 - `MainMenu`, `Options`, `Shop`, `LevelUp`, `Completion`, `Achievements`, `Collection`, `Statistics`, `SkillTree`, `HeroDetails`, `OnlineLobby`, `VersusMenu`, `InfoDialogueManager`, `MenuBackground`.
 
+The main menu has its own stylesheet, `main-menu.css`. It is sized in `em`, and one `em` follows the window size and the text-size option, so it is not in the `zoom` list of `main.css`.
+
+- `UI/heroRoster.js` decides which heroes can be picked, in which order, and holds their one-line texts. The grid and player 2's cursor in `game.js` both use `getMenuHeroes()`.
+- `UI/menuIcons.js` holds the symbols. **A new hero** needs a line in each of the two files; without one it gets a neutral symbol and its `description`. `tests/heroRoster.test.js` checks this.
+- Controller navigation in this menu uses `findNeighbour()` (`Managers/UIManager.js`); other screens use the older rule in `handleGamepadMenu()`.
+- Notices of bundled fonts and icons go into `licenses/`, which the build copies into the game.
+
 ### `dlc/`
 
 Eight DLC packs. Each is a drop-in directory with `index.js` (entry, registers heroes/biomes/bosses) plus hero/biome/story modules. DLC files are loaded by `dlc/DLCManager.js` via native dynamic `import()` (since 2026-05-11). Server-side, they're loaded via `require()` through `server/simulation/loader.js` which transparently unwraps `__esModule` namespace objects.

@@ -1,157 +1,154 @@
+// The main menu: hero grid, the chosen hero's panel, and the labels of the play
+// buttons. Layout and colours are in main-menu.css, the markup is in game.html.
+
+import { drawHeroSprite } from '../Utils.js';
+import { getMenuHeroes, countHeroesInOtherDLCs, getHeroProfile, rosterColumns, readableColor, luminance } from './heroRoster.js';
+import { menuIcon, hasMenuIcon } from './menuIcons.js';
+
+// Base values of the chosen hero: [label, stat, value that fills the bar].
+const STATS = [['Health', 'hp', 120], ['Speed', 'speed', 5.5], ['Ranged', 'rangeDmg', 45], ['Melee', 'meleeDmg', 150]];
+const SPRITE_RADIUS = 20; // as in the arena
+
+const $ = id => document.getElementById(id);
+const saveOf = hero => window.saveData?.[hero];
+const selectedHero = () => window.selectedHeroType || 'fire';
+
+function heroSymbol(hero) {
+    const emoji = BASE_HERO_STATS[hero]?.icon;
+    return !hasMenuIcon(hero) && emoji ? `<span class="mm-icon">${emoji}</span>` : menuIcon(hero);
+}
+
 class MainMenuUI {
     constructor() {
-        this.heroSelectionExpanded = false;
+        this._tiles = new Map(); // hero → its button
+        this._shownHero = null;
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll('#start-screen [data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', menuIcon(el.dataset.icon)));
+        document.fonts?.load('1em Archivo').catch(() => {}); // ready before the loading screen ends
     }
 
     renderHeroSelect() {
-        const container = document.getElementById('hero-select-container');
-        if (!container) return;
-        container.innerHTML = '';
+        if (!$('hero-select-container')) return;
+        const heroes = getMenuHeroes();
+        this._createMissingSaves(heroes);
+        if (heroes.join() !== [...this._tiles.keys()].join()) this._buildTiles(heroes);
+        this._markTiles(heroes);
+        this._renderHero(selectedHero());
 
-        // Dynamically get heroes from BASE_HERO_STATS
-        // Filter out 'black' (debug-only), 'green_goblin'/'makuta' (Evil Mode villains, not selectable),
-        // and 'love' until unlocked via Maze of Time
-        const loveUnlocked = window.saveData && window.saveData['love'] && window.saveData['love'].unlocked;
-        const MENU_HIDDEN = new Set(['black', 'green_goblin', 'makuta']);
-        const heroes = Object.keys(BASE_HERO_STATS).filter(h => {
-            if (MENU_HIDDEN.has(h)) return false;
-            if (h === 'love' && !loveUnlocked) return false;
-            return true;
-        });
+        const more = countHeroesInOtherDLCs();
+        $('menu-dlc-label').textContent = more ? `${more} more heroes in DLCs` : 'DLCs';
 
-        // Always show all heroes in Grid View
-        container.style.display = 'grid';
-        container.style.gridTemplateColumns = 'repeat(7, 160px)';
-        container.style.gap = '15px';
-        container.style.justifyContent = 'center';
-        container.style.overflow = 'visible';
-
-        // Ensure container fits within view but provides buffer for hover effects
-        container.style.padding = '10px';
-        container.style.width = '90vw';
-        container.style.maxWidth = '1300px';
-        container.style.height = 'auto';
-
-        // Center and add bottom margin to prevent hover from hitting viewport edge
-        container.style.margin = '0 auto';
-        container.style.marginBottom = '50px';
-
-        let saveDirty = false;
-        heroes.forEach(h => {
-            // Ensure save data exists
-            if (!window.saveData[h]) {
-                window.saveData[h] = { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null };
-                if (h === 'earth') window.saveData[h].unlocked = 1;
-                saveDirty = true;
-            }
-
-            const data = window.saveData[h];
-            const el = document.createElement('div');
-            el.className = 'hero-card';
-            el.style.flexShrink = '0'; // Prevent squishing
-
-            const isP1 = h === (window.selectedHeroType || 'fire');
-            const heroes = Object.keys(BASE_HERO_STATS).filter(hh => hh !== 'black');
-            const isP2Confirmed = window.isCoopMode && h === window.coopP2HeroType && window.coopP2Confirmed;
-            const isP2Cursor   = window.isCoopMode && !isP2Confirmed &&
-                                  heroes[typeof window.coopP2CursorIndex === 'number' ? window.coopP2CursorIndex : -1] === h;
-
-            if (isP1 && isP2Confirmed) el.style.borderColor = '#a78bfa'; // Both confirmed — purple blend
-            else if (isP1)            el.style.borderColor = 'white';
-            else if (isP2Confirmed)   { el.style.borderColor = '#3b82f6'; el.style.borderWidth = '3px'; }
-            else if (isP2Cursor)      { el.style.borderColor = '#3b82f6'; el.style.borderWidth = '3px'; }
-
-            let prestigeText = "";
-            if (data.prestige > 0) {
-                prestigeText = `<div class="hero-prestige">Hard Mode ${data.prestige}</div>`;
-            }
-
-            let iconContent = `
-                <div style="width: 60%; height: 30%; background: rgba(0,0,0,0.5); border-radius: 0 0 50% 50%; margin-top: -10%;"></div>
-            `;
-
-            // Check for custom icon in BASE_HERO_STATS
-            if (BASE_HERO_STATS[h].icon) {
-                iconContent = `<div style="font-size: 30px; line-height: 50px;">${BASE_HERO_STATS[h].icon}</div>`;
-            }
-
-            const p1Badge = (isP1 && window.isCoopMode) ? '<span class="hero-p1-badge">P1</span>' : '';
-            const p2Badge = isP2Confirmed ? '<span class="hero-p2-badge">P2 ✓</span>'
-                          : isP2Cursor    ? '<span class="hero-p2-badge" style="opacity:0.5">P2</span>' : '';
-
-            const pbText = (data.bestSpeedrunSec != null)
-                ? `<div class="hero-stats hero-speedrun-pb">⏱ ${this.formatSpeedrunTime(data.bestSpeedrunSec)}</div>`
-                : '';
-
-            // Per-hero icon background. Most heroes use the flat stat color.
-            // Light gets a metallic gold gradient so it reads as Gold instead of yellow.
-            let iconBg = BASE_HERO_STATS[h].color;
-            const nameColor = BASE_HERO_STATS[h].color;
-            let nameStyle = `color: ${nameColor}; text-shadow: 0 0 30px rgba(255, 255, 255, 0.7);`;
-            if (h === 'light') {
-                iconBg = 'linear-gradient(135deg, #fff5b8 0%, #ffd633 25%, #f1c40f 55%, #b8860b 85%, #8b6914 100%)';
-                nameStyle = 'background: linear-gradient(135deg, #fff5b8, #f1c40f 50%, #b8860b);'
-                    + ' -webkit-background-clip: text; background-clip: text;'
-                    + ' color: transparent; -webkit-text-fill-color: transparent;'
-                    + ' text-shadow: 0 0 18px rgba(241, 196, 15, 0.55);';
-            }
-
-            el.innerHTML = `
-                <div class="hero-icon" style="background: ${iconBg}; position: relative; display: flex; justify-content: center; align-items: center;${h === 'light' ? ' box-shadow: inset 0 0 18px rgba(255, 240, 180, 0.55), 0 0 14px rgba(241, 196, 15, 0.45);' : ''}">
-                    ${iconContent}
-                    ${p1Badge}${p2Badge}
-                </div>
-                <div class="hero-name" style="${nameStyle}">${h.toUpperCase()}</div>
-                <div class="hero-stats">High Score: ${data.highScore}</div>
-                ${pbText}
-                ${prestigeText}
-            `;
-            el.onclick = () => {
-                if (isP2Confirmed) return; // P1 can't steal P2's confirmed hero
-                window.selectedHeroType = h;
-                this.renderHeroSelect();
-            };
-            // Hover prefetch. When the user hovers a hero card, kick
-            // off the owning DLC's load in the background so it's already
-            // resolved (or in-flight with a shared promise) by the time they
-            // click Start. No-op for base heroes (returns null owner).
-            el.onmouseenter = () => {
-                const owner = window.dlcManager?.getHeroOwnerDLC?.(h);
-                if (owner) window.dlcManager.ensureDLCLoaded(owner).catch(() => {});
-            };
-            container.appendChild(el);
-        });
-
-        if (saveDirty && typeof window.saveGame === 'function') window.saveGame();
         this.updateStoryButton();
         this.updateSkillTreeBadge();
     }
 
-    updateSkillTreeBadge() {
-        const badge = document.getElementById('skill-tree-badge');
-        const btn = document.getElementById('btn-skill-tree');
-        if (!badge) return;
+    _createMissingSaves(heroes) {
+        const missing = heroes.filter(h => !window.saveData[h]);
+        for (const h of missing) {
+            window.saveData[h] = { level: 0, unlocked: h === 'earth' ? 1 : 0, highScore: 0, prestige: 0, maxWinPrestige: -1, storyCompleted: false, bestSpeedrunSec: null };
+        }
+        if (missing.length) window.saveGame?.();
+    }
 
-        const hero = window.selectedHeroType || 'fire';
-        if (window.saveData && window.saveData[hero]) {
-            const data = window.saveData[hero];
-            const level = data.level || 0;
-            const unlocked = data.unlocked || 0;
-            const points = level - unlocked;
-
-            if (points > 0) {
-                badge.style.display = '';
-                badge.innerText = points;
-                btn?.classList.add('menu-lib-btn-has-points');
-            } else {
-                badge.style.display = 'none';
-                btn?.classList.remove('menu-lib-btn-has-points');
-            }
-        } else {
-            badge.style.display = 'none';
-            btn?.classList.remove('menu-lib-btn-has-points');
+    _buildTiles(heroes) {
+        const grid = $('hero-select-container'), columns = rosterColumns(heroes.length);
+        grid.style.setProperty('--columns', columns);
+        grid.style.setProperty('--rows', Math.ceil(heroes.length / columns));
+        grid.classList.toggle('is-few', heroes.length <= 8);
+        grid.replaceChildren();
+        this._tiles.clear();
+        for (const h of heroes) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'hero-tile';
+            tile.dataset.hero = h;
+            tile.style.setProperty('--tile', readableColor(BASE_HERO_STATS[h].color));
+            tile.innerHTML = `${heroSymbol(h)}<span class="hero-tile-name">${getHeroProfile(h).name}</span><span class="hero-tile-marks"></span>`;
+            tile.onclick = () => this.selectHero(h);
+            // Start loading the hero's DLC while the pointer is still on the way.
+            tile.onmouseenter = () => {
+                const owner = window.dlcManager?.getHeroOwnerDLC?.(h);
+                if (owner) window.dlcManager.ensureDLCLoaded(owner).catch(() => {});
+            };
+            this._tiles.set(h, tile);
+            grid.append(tile);
         }
     }
+
+    selectHero(hero) {
+        if (window.isCoopMode && window.coopP2Confirmed && hero === window.coopP2HeroType) return; // taken by player 2
+        window.selectedHeroType = hero;
+        this.renderHeroSelect();
+        window.updateCoopUI?.();
+    }
+
+    _markTiles(heroes) {
+        const coop = !!window.isCoopMode;
+        const p2 = !coop ? null : window.coopP2Confirmed ? window.coopP2HeroType : heroes[window.coopP2CursorIndex];
+        for (const [h, tile] of this._tiles) {
+            const isP1 = h === selectedHero(), isP2 = h === p2;
+            tile.classList.toggle('is-p1', isP1);
+            tile.classList.toggle('is-p2', isP2);
+            tile.setAttribute('aria-pressed', isP1);
+            tile.lastElementChild.innerHTML = (coop && isP1 ? '<span class="mm-mark">P1</span>' : '')
+                + (isP2 ? `<span class="mm-mark mm-mark-p2">P2${window.coopP2Confirmed ? ' ✓' : ''}</span>` : '');
+        }
+    }
+
+    // ── The chosen hero ──────────────────────────────────────────────────────
+
+    _renderHero(hero) {
+        const stats = BASE_HERO_STATS[hero], profile = getHeroProfile(hero), save = saveOf(hero) || {};
+        const color = readableColor(stats.color);
+        const menu = $('start-screen');
+        menu.style.setProperty('--hero', color);
+        // White and yellow would flood the text with light.
+        menu.style.setProperty('--glow', `${Math.round(Math.max(0.15, 0.42 - 0.32 * luminance(color)) * 100)}%`);
+
+        $('menu-hero-name').textContent = profile.name;
+        $('menu-hero-origin').textContent = [this._storyDLC(hero)?.name || 'One of the five friends', profile.difficulty].filter(Boolean).join(', ');
+        $('menu-hero-text').textContent = profile.text;
+        $('menu-hero-stats').innerHTML = STATS.map(([label, key, full]) => {
+            const value = stats[key] || 0;
+            return `<span>${label}</span><span class="mm-bar"><i style="width:${Math.min(100, value / full * 100)}%"></i></span><b>${value}</b>`;
+        }).join('');
+
+        const records = [['High score', (save.highScore || 0).toLocaleString('en-US')]];
+        if (save.bestSpeedrunSec != null) records.push(['Best speedrun', this.formatSpeedrunTime(save.bestSpeedrunSec)]);
+        if (save.prestige > 0) records.push(['Hard mode', save.prestige]);
+        $('menu-hero-records').innerHTML = records.map(([label, value]) => `<div><b>${value}</b>${label}</div>`).join('');
+
+        if (hero === this._shownHero) return;
+        const first = this._shownHero === null;
+        this._shownHero = hero;
+        this._drawFigure(stats.color);
+        const still = window.gameConfig?.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!first && !still) {
+            $('menu-hero-figure').animate([{ transform: 'scale(0.9)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(0.3, 1.7, 0.5, 1)' });
+        }
+    }
+
+    /** The figure from the arena, large and looking at the player. */
+    _drawFigure(color) {
+        const canvas = $('menu-hero-canvas'), ctx = canvas.getContext('2d');
+        const scale = canvas.width / (SPRITE_RADIUS * 2.6);
+        ctx.reset();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.scale(scale, scale);
+        ctx.rotate(Math.PI / 2);
+        drawHeroSprite(ctx, color, SPRITE_RADIUS);
+    }
+
+    updateSkillTreeBadge() {
+        const badge = $('skill-tree-badge');
+        if (!badge) return;
+        const save = saveOf(selectedHero());
+        const points = save ? (save.level || 0) - (save.unlocked || 0) : 0;
+        badge.style.display = points > 0 ? '' : 'none';
+        badge.textContent = points;
+    }
+
+    // ── Play buttons ─────────────────────────────────────────────────────────
 
     isSpeedrunUnlocked(heroType) {
         if (!heroType) return false;
@@ -175,59 +172,43 @@ class MainMenuUI {
         return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
 
-    updateStoryButton() {
-        // Use IDs explicitly — after Speedrun was added there are two
-        // `.menu-primary-btn` elements in the DOM. querySelector(first) used to
-        // work by accident; lock it to btn-story-mode.
-        const btn = document.getElementById('btn-story-mode');
+    /** The loaded DLC a hero belongs to, if any. */
+    _storyDLC(hero) {
+        const dlcs = window.gameContext.registries.dlcs || {};
+        return Object.values(dlcs).find(dlc => dlc && dlc.name && (dlc.hero === hero || dlc.heroes?.includes(hero))) || null;
+    }
+
+    setButton(id, title, note) {
+        const btn = $(id);
         if (!btn) return;
+        btn.querySelector('b').textContent = title;
+        btn.querySelector('small').textContent = note;
+    }
 
-        let title = "Story Mode";
-        let routesToStandard = false;
-        const hero = window.selectedHeroType || 'fire';
+    updateStoryButton() {
+        const btn = $('btn-story-mode');
+        if (!btn) return;
+        const hero = selectedHero(), dlc = this._storyDLC(hero);
+        // Character packs have no story: the main button starts a standard run
+        // and the separate Standard button would be the same thing twice.
+        const noStory = !!dlc?.noStoryMode;
+        this.setButton('btn-story-mode', noStory ? 'Standard run' : 'Story mode', noStory ? 'This hero has no story' : dlc?.name || 'The five friends');
+        btn.setAttribute('onclick', noStory ? "checkNewGame('STANDARD')" : "checkNewGame('STORY')");
+        $('btn-standard-run').style.display = noStory ? 'none' : '';
 
-        const _dlcReg = window.gameContext.registries.dlcs;
-        if (_dlcReg) {
-            for (const key in _dlcReg) {
-                const dlc = _dlcReg[key];
-                const matchesHero = (dlc.hero === hero) || (dlc.heroes && dlc.heroes.includes(hero));
+        // Unlocked per hero by the first story victory. Solo only.
+        const speedrun = this.isSpeedrunUnlocked(hero) && !noStory && !window.isCoopMode && !window.isOnlineMode;
+        $('btn-speedrun-mode').style.display = speedrun ? '' : 'none';
+        const best = saveOf(hero)?.bestSpeedrunSec;
+        this.setButton('btn-speedrun-mode', 'Story speedrun', best != null ? `Your best: ${this.formatSpeedrunTime(best)}` : 'Against the clock');
+    }
 
-                if (dlc && matchesHero && dlc.name) {
-                    title = dlc.name;
-                    if (dlc.noStoryMode) {
-                        title = "Standard Mode";
-                        routesToStandard = true;
-                    }
-                    break;
-                }
-            }
-        }
-        btn.innerText = '▶ ' + title;
-        // Re-route the click target for character-only DLCs (no story content)
-        btn.setAttribute('onclick', routesToStandard ? "checkNewGame('STANDARD')" : "checkNewGame('STORY')");
-
-        // Hide redundant Standard Run button when the primary button already routes to Standard Mode
-        const standardBtn = document.getElementById('btn-standard-run');
-        if (standardBtn) {
-            standardBtn.style.display = routesToStandard ? 'none' : '';
-        }
-
-        // Story Speedrun button — unlocked per-hero on first story victory.
-        // Hidden in co-op / online (solo only) and for character-only DLCs (no story).
-        const speedrunBtn = document.getElementById('btn-speedrun-mode');
-        if (speedrunBtn) {
-            const eligible = this.isSpeedrunUnlocked(hero)
-                && !routesToStandard
-                && !window.isCoopMode
-                && !window.isOnlineMode;
-            speedrunBtn.style.display = eligible ? '' : 'none';
-            if (eligible) {
-                const pb = window.saveData?.[hero]?.bestSpeedrunSec;
-                speedrunBtn.innerText = pb != null
-                    ? `⏱ Story Speedrun (PB ${this.formatSpeedrunTime(pb)})`
-                    : '⏱ Story Speedrun';
-            }
-        }
+    /** Daily and weekly challenge: playable once per period. */
+    updateChallenges({ dailyDone, weeklyDone }) {
+        this.setButton('daily-challenge-btn', 'Daily challenge', dailyDone ? 'Done for today' : 'New rules every day');
+        this.setButton('weekly-challenge-btn', 'Weekly challenge', weeklyDone ? 'Done for this week' : 'Longer and harder');
+        $('daily-challenge-btn').disabled = dailyDone;
+        $('weekly-challenge-btn').disabled = weeklyDone;
     }
 }
 

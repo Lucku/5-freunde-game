@@ -1,0 +1,607 @@
+/* Main menu (#start-screen in game.html, UI/MainMenu.js).
+ *
+ * Everything is measured in em. One em is 16 px on a Steam Deck (1280 × 800),
+ * grows with the window and with Options → text size, so the whole menu fits one
+ * screen at any resolution. Only enlarged text or a very small window makes it
+ * taller than the screen; then the menu scrolls. */
+
+@font-face {
+    font-family: 'Archivo';
+    src: url('fonts/archivo-latin.woff2') format('woff2');
+    font-weight: 100 900;
+    font-stretch: 62% 125%;
+    font-display: block;
+}
+
+/* The chosen hero's colour. Registered, so that it can fade. */
+@property --hero {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: #e74c3c;
+}
+
+#start-screen {
+    --text: #f0f2f9;
+    --muted: #b1b9cf;
+    --dark: #0b0d18;
+    --gold: #f0c25a;
+    --surface: rgba(255, 255, 255, 0.06);
+    --surface-hover: rgba(255, 255, 255, 0.13);
+    --glow: 35%;
+
+    font: 400 calc(max(12px, min(1.25vw, 2vh)) * var(--ui-font-scale)) / 1.35 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+    color: var(--text);
+    flex: none;
+    width: 100%;
+    min-height: 100%;
+    display: grid;
+    overflow: clip; /* the glow is larger than the screen */
+    position: relative;
+    z-index: 1;
+    container: menu / inline-size;
+    transition: --hero 0.45s ease-out;
+}
+
+.mm-layout {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 104em;
+    min-height: 49em;
+    margin: 0 auto;
+    padding: 1.25em 2.5em 0.4em;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) auto auto / 25em minmax(0, 1fr);
+    grid-template-areas:
+        'logo system'
+        'hero choose'
+        'library library'
+        'legal legal';
+    column-gap: 3em;
+}
+
+.mm-layout * { box-sizing: border-box; }
+.mm-layout p,
+.mm-layout h1 { margin: 0; }
+
+.mm-layout button {
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
+.mm-layout .mm-icon {
+    width: 1.25em;
+    height: 1.25em;
+    fill: currentColor;
+    flex: none;
+    display: block;
+}
+
+/* Keyboard and controller share one ring, outside the button so nothing moves. */
+.mm-layout button:focus-visible,
+.mm-layout button.selected {
+    border: 0 !important;
+    outline: 0.19em solid var(--gold);
+    outline-offset: 0.12em;
+    box-shadow: none;
+}
+
+/* ── Top row ─────────────────────────────────────────────────────────────── */
+
+.mm-logo {
+    grid-area: logo;
+    height: 6em;
+    margin: -0.5em 0 0 -0.75em;
+    justify-self: start;
+    pointer-events: none;
+}
+
+.mm-system {
+    grid-area: system;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-content: flex-start;
+    gap: 0.2em;
+    margin-right: -0.7em;
+}
+
+.mm-layout .mm-quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    padding: 0.55em 0.8em;
+    border-radius: 0.55em;
+    font-size: 0.875em;
+    color: var(--muted);
+    transition: background 0.15s, color 0.15s;
+}
+
+.mm-layout .mm-quiet:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+}
+
+.mm-layout .mm-quiet.signed-in { color: var(--text); }
+
+#menu-account-label {
+    max-width: 12em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── The chosen hero ─────────────────────────────────────────────────────── */
+
+.mm-hero {
+    grid-area: hero;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+}
+
+/* The hero lights the room. */
+.mm-hero::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    width: 62em;
+    height: 62em;
+    left: 50%;
+    top: 14em;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--hero) var(--glow), transparent), transparent);
+    pointer-events: none;
+}
+
+.mm-figure {
+    flex: 1 1 0;
+    min-height: 9em;
+    display: grid;
+    place-items: center;
+}
+
+.mm-figure > * {
+    grid-area: 1 / 1;
+    position: absolute;
+    aspect-ratio: 1;
+}
+
+.mm-figure canvas { height: 13.5em; }
+
+.mm-rings {
+    height: 17em;
+    fill: none;
+    stroke: var(--hero);
+    stroke-width: 1.6;
+    overflow: visible;
+}
+
+.mm-rings path {
+    stroke-width: 1.2;
+    opacity: 0.55;
+    animation: mm-turn 40s linear infinite;
+}
+
+@keyframes mm-turn {
+    to { transform: rotate(360deg); }
+}
+
+.mm-hero-name {
+    font-size: 3.6em;
+    line-height: 1;
+    font-weight: 850;
+    font-stretch: 118%;
+    letter-spacing: -0.02em;
+    text-transform: none;
+    text-shadow: none;
+    color: var(--hero);
+}
+
+.mm-hero-origin { color: var(--muted); }
+
+.mm-layout .mm-hero-text {
+    margin-top: 0.5em;
+    min-height: 2.7em;
+    text-wrap: pretty;
+}
+
+.mm-stats {
+    display: grid;
+    grid-template-columns: auto 1fr 2.2em;
+    gap: 0.3em 0.8em;
+    align-items: center;
+    margin-top: 0.9em;
+    font-size: 0.875em;
+}
+
+.mm-stats > span:not(.mm-bar) { color: var(--muted); }
+
+.mm-stats b,
+.mm-records b {
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+}
+
+.mm-stats b { text-align: right; }
+
+.mm-bar {
+    height: 0.35em;
+    border-radius: 1em;
+    background: rgba(255, 255, 255, 0.13);
+}
+
+.mm-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--hero);
+}
+
+.mm-records {
+    display: flex;
+    gap: 1.8em;
+    margin-top: 0.9em;
+}
+
+.mm-records div {
+    font-size: 0.8125em;
+    color: var(--muted);
+}
+
+.mm-records b {
+    display: block;
+    font-size: 1.4em;
+    line-height: 1.25;
+    color: var(--text);
+}
+
+.mm-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em;
+    margin-top: 1em;
+}
+
+.mm-layout .mm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    padding: 0.6em 0.9em;
+    border-radius: 0.6em;
+    background: var(--surface);
+    font-size: 0.9375em;
+    font-weight: 550;
+    transition: background 0.15s;
+}
+
+.mm-layout .mm-chip:hover { background: var(--surface-hover); }
+.mm-chip .mm-icon { color: var(--hero); }
+
+.mm-points {
+    background: var(--gold);
+    color: var(--dark);
+    font-size: 0.85em;
+    font-weight: 750;
+    padding: 0.05em 0.55em;
+    border-radius: 1em;
+}
+
+/* ── Hero grid ───────────────────────────────────────────────────────────── */
+
+.mm-choose {
+    grid-area: choose;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: 1em;
+}
+
+.mm-roster-bar {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+}
+
+.mm-dlcs { margin: 0 -0.8em 0 auto; }
+
+.mm-switch {
+    display: inline-flex;
+    background: var(--surface);
+    border-radius: 0.65em;
+    padding: 0.2em;
+}
+
+.mm-layout .mm-switch button {
+    padding: 0.35em 0.9em;
+    border-radius: 0.5em;
+    font-size: 0.9375em;
+    font-weight: 550;
+    color: var(--muted);
+    transition: background 0.15s, color 0.15s;
+}
+
+.mm-layout .mm-switch button:hover { color: var(--text); }
+
+.mm-layout .mm-switch button.active {
+    background: rgba(255, 255, 255, 0.17);
+    color: var(--text);
+}
+
+.mm-coop-status {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    font-size: 0.875em;
+}
+
+.mm-coop-status > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45em;
+}
+
+.mm-coop-status .is-waiting { color: var(--muted); }
+
+/* The room for outlines and the hover lift lies inside, because the grid clips
+   when it has to scroll. */
+.mm-roster {
+    display: grid;
+    grid-template-columns: repeat(var(--columns, 8), minmax(0, 1fr));
+    grid-auto-rows: minmax(4.6em, 1fr);
+    gap: 0.5em;
+    flex: 0 1 calc(var(--rows, 3) * 6.6em + 0.7em);
+    min-height: 0;
+    margin: -0.35em;
+    padding: 0.35em;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+.mm-roster.is-few { flex-basis: 13em; }
+
+.mm-layout .hero-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35em;
+    border-radius: 0.75em;
+    background: var(--surface);
+    transition: background 0.15s, transform 0.15s;
+}
+
+.mm-layout .hero-tile:hover {
+    background: var(--surface-hover);
+    transform: translateY(-0.12em);
+}
+
+.hero-tile .mm-icon {
+    width: 2.1em;
+    height: 2.1em;
+    color: var(--tile);
+    text-align: center;
+}
+
+.hero-tile-name {
+    font-size: 0.875em;
+    font-weight: 600;
+}
+
+.is-few .hero-tile { gap: 0.6em; }
+.is-few .hero-tile .mm-icon { width: 3.6em; height: 3.6em; }
+.is-few .hero-tile-name { font-size: 1.0625em; }
+
+.mm-layout .hero-tile.is-p1 {
+    background: var(--tile);
+    color: var(--dark);
+}
+
+.hero-tile.is-p1 .mm-icon { color: inherit; }
+
+.mm-layout .hero-tile.is-p2 { box-shadow: inset 0 0 0 0.19em #6fb1ff; }
+
+.hero-tile-marks {
+    position: absolute;
+    top: 0.4em;
+    left: 0.4em;
+    right: 0.4em;
+    display: flex;
+    justify-content: space-between;
+}
+
+.mm-mark {
+    font-size: 0.6875em;
+    font-weight: 750;
+    line-height: 1;
+    padding: 0.25em 0.4em;
+    border-radius: 0.35em;
+    background: var(--dark);
+    color: #fff;
+}
+
+.mm-mark-p2 {
+    margin-left: auto;
+    background: #6fb1ff;
+    color: var(--dark);
+}
+
+/* ── Play ────────────────────────────────────────────────────────────────── */
+
+.mm-play {
+    display: flex;
+    gap: 0.5em;
+    margin-top: auto;
+}
+
+.mm-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em;
+    margin-top: -0.5em;
+}
+
+.mm-layout .mm-mode {
+    flex: 1 1 calc(25% - 0.5em);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    min-height: 3.9em;
+    padding: 0.6em 1em;
+    border-radius: 0.75em;
+    background: var(--surface);
+    transition: background 0.15s, opacity 0.15s;
+}
+
+.mm-layout .mm-mode:hover { background: var(--surface-hover); }
+.mm-mode b { font-weight: 650; }
+
+.mm-mode small {
+    font-size: 0.8125em;
+    color: var(--muted);
+}
+
+.mm-layout .mm-mode:disabled {
+    opacity: 0.45;
+    cursor: default;
+    background: var(--surface);
+}
+
+.mm-play .mm-mode {
+    flex: 1 1 0;
+    min-height: 4.7em;
+    padding: 0.7em 1.3em;
+}
+
+.mm-layout .mm-play .mm-primary {
+    flex-grow: 1.7;
+    background: var(--hero);
+    color: var(--dark);
+    transition: filter 0.15s;
+}
+
+.mm-layout .mm-primary:hover { filter: brightness(1.12); }
+
+.mm-primary b {
+    font-size: 1.6em;
+    line-height: 1.15;
+    font-weight: 800;
+    font-stretch: 112%;
+    letter-spacing: -0.01em;
+}
+
+.mm-primary small {
+    font-size: 0.9375em;
+    color: inherit;
+}
+
+.mm-layout .mm-continue { box-shadow: inset 0 0 0 0.125em var(--gold); }
+
+.mm-continue b {
+    font-size: 1.2em;
+    color: var(--gold);
+}
+
+/* ── Library ─────────────────────────────────────────────────────────────── */
+
+.mm-library {
+    grid-area: library;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin: 0.9em -0.75em 0;
+}
+
+.mm-layout .mm-lib {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55em;
+    padding: 0.7em 0.8em;
+    border-radius: 0.6em;
+    font-size: 0.9375em;
+    font-weight: 550;
+    color: #d3d9e8;
+    transition: background 0.15s, color 0.15s;
+}
+
+.mm-lib .mm-icon { opacity: 0.75; }
+
+.mm-layout .mm-lib:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+}
+
+.mm-legal {
+    grid-area: legal;
+    font-size: 0.6875em;
+    color: #8f98b0;
+    text-align: right;
+}
+
+/* ── Enlarged text or a narrow window: one column, the menu scrolls ──────── */
+
+@container menu (width < 78em) {
+    .mm-layout {
+        grid-template: auto auto auto auto auto / minmax(0, 1fr);
+        grid-template-areas: 'logo' 'system' 'hero' 'choose' 'library' 'legal';
+        row-gap: 1.2em;
+    }
+
+    .mm-logo { grid-row: 1; }
+    .mm-system { grid-area: 1 / 1; padding-left: 9em; }
+
+    .mm-hero {
+        flex-direction: row;
+        align-items: center;
+        gap: 2.5em;
+    }
+
+    .mm-hero::before { left: 8.5em; top: 50%; }
+
+    .mm-figure {
+        flex: 0 0 17em;
+        height: 17em;
+    }
+
+    .mm-hero-info { flex: 1; min-width: 0; }
+    .mm-roster { flex: none; grid-auto-rows: 5.8em; }
+    .mm-library { justify-content: flex-start; }
+}
+
+/* ── Motion, contrast ────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+    #start-screen,
+    #start-screen button { transition: none; }
+    .mm-rings path { animation: none; }
+}
+
+body.reduced-motion #start-screen,
+body.reduced-motion #start-screen button { transition: none; }
+body.reduced-motion .mm-rings path { animation: none; }
+
+body.high-contrast #start-screen {
+    --muted: #fff;
+    --surface: #000;
+    --surface-hover: #333;
+}
+
+body.high-contrast .mm-hero::before { display: none; }
+
+body.high-contrast .mm-layout button:not(.hero-tile.is-p2, .mm-continue) { box-shadow: inset 0 0 0 2px #fff; }
+
+body.high-contrast .mm-layout :is(.hero-tile.is-p1, .mm-primary, .mm-switch .active) {
+    background: #fff;
+    color: #000;
+}
+
+body.high-contrast .mm-legal,
+body.high-contrast .mm-layout .mm-lib { color: #fff; }

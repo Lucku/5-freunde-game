@@ -811,19 +811,6 @@ body.hud-edit-mode [data-hud-id].hud-moving {
     display: none;
 }
 
-#start-screen {
-    margin: auto;
-    padding: 20px 0;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    /* Scale content to fit if needed, handled by flex/margin auto */
-    max-height: 100vh;
-    position: relative;
-    z-index: 1;
-}
-
 /* ── Victory Screen ─────────────────────────────────────────────────────── */
 
 #victory-screen {
@@ -1690,72 +1677,6 @@ tr.stat-row.selected td {
     border-color: rgba(255, 255, 255, 0.05);
 }
 
-/* Hero Select */
-.hero-select {
-    display: flex;
-    gap: 20px;
-    margin-bottom: 30px;
-}
-
-.hero-card {
-    width: 150px;
-    height: 220px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.15s;
-    position: relative;
-}
-
-.hero-card:hover {
-    transform: translateY(-3px);
-    border-color: rgba(255, 255, 255, 0.28);
-    background: rgba(255, 255, 255, 0.07);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-
-.hero-icon {
-    width: 60px;
-    height: 60px;
-    border-radius: 50%;
-    margin-bottom: 10px;
-    border: 3px solid rgba(255, 255, 255, 0.5);
-    position: relative;
-}
-
-.hero-name {
-    font-weight: bold;
-    font-size: 18px;
-    margin-bottom: 5px;
-}
-
-.hero-stats {
-    font-size: 12px;
-    color: #ccc;
-    text-align: center;
-    padding: 0 10px;
-    margin-top: 5px;
-}
-
-.hero-prestige {
-    font-size: 11px;
-    color: #f1c40f;
-    font-weight: bold;
-    margin-top: 5px;
-    text-transform: uppercase;
-}
-
-.hero-speedrun-pb {
-    color: #f1c40f;
-    font-weight: 600;
-    margin-top: 2px;
-}
-
 /* Buttons */
 button.btn {
     padding: 15px 40px;
@@ -1799,37 +1720,6 @@ button.btn-gold {
 
 button.btn-gold:hover {
     background: #d4ac0d;
-}
-
-/* Menu Organization */
-.menu-row {
-    display: flex;
-    gap: 15px;
-    justify-content: center;
-    margin-bottom: 10px;
-    width: 100%;
-    max-width: 800px;
-    flex-wrap: wrap;
-}
-
-.btn-large {
-    padding: 20px 50px !important;
-    font-size: 24px !important;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
-    transition: transform 0.2s, box-shadow 0.2s !important;
-}
-
-.btn-large:hover {
-    transform: scale(1.05);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-
-.btn-start {
-    background: linear-gradient(135deg, #2ecc71, #27ae60) !important;
-    color: white !important;
-    border: 2px solid #fff !important;
 }
 
 /* Skill Tree UI */
@@ -2259,7 +2149,6 @@ button.btn-gold:hover {
 }
 
 /* Ensure smooth transitions for interactive elements */
-.hero-card,
 .upgrade-card,
 .shop-item,
 .btn {
@@ -2660,436 +2549,6 @@ input:checked+.slider:before {
     font-size: 11px;
 }
 
-/* --- Main Menu Styles --- */
-.game-logo-img {
-    max-width: 380px;
-    width: 100%;
-    height: auto;
-    margin: 0 0 6px 0;
-    display: block;
-    pointer-events: none;
-    user-select: none;
-}
-
-.game-title {
-    font-size: 56px;
-    margin: 0 0 6px 0;
-    letter-spacing: 6px;
-    text-shadow: 0 0 40px rgba(88, 101, 242, 0.35);
-    background: linear-gradient(135deg, #5865f2, #9b59b6, #3498db);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
-
-.menu-section {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-}
-
-.hero-section {
-    margin-bottom: 10px;
-}
-
-/* Two-column main layout */
-.menu-main {
-    display: grid;
-    grid-template-columns: 1fr 1.15fr;
-    gap: 14px;
-    width: 92%;
-    max-width: 1100px;
-    margin: 0 auto;
-    padding-bottom: 16px;
-}
-
-/* Shared panel style */
-.menu-play-panel,
-.menu-lib-panel {
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 14px;
-    padding: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.menu-lib-panel {
-    justify-content: space-between;
-}
-
-/* Section label */
-.menu-panel-label {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 3px;
-    color: rgba(255, 255, 255, 0.28);
-    margin-bottom: 2px;
-}
-
-/* ── Continue button ── */
-.menu-continue-btn {
-    background: rgba(241, 196, 15, 0.12) !important;
-    border: 1px solid rgba(241, 196, 15, 0.45) !important;
-    color: #f1c40f !important;
-    border-radius: 10px !important;
-    padding: 13px 16px !important;
-    font-size: 15px !important;
-    font-weight: 700 !important;
-    text-align: left !important;
-    line-height: 1.4;
-    width: 100%;
-    box-sizing: border-box;
-    margin: 0 !important;
-    transition: all 0.15s !important;
-}
-
-.menu-continue-btn:hover {
-    background: rgba(241, 196, 15, 0.22) !important;
-    border-color: rgba(241, 196, 15, 0.7) !important;
-}
-
-.menu-continue-sub {
-    font-size: 11px;
-    color: rgba(241, 196, 15, 0.65);
-    font-weight: 400;
-    display: block;
-}
-
-/* ── Standard Run (primary CTA) ── */
-.menu-primary-btn {
-    background: linear-gradient(135deg, #27ae60, #2ecc71) !important;
-    color: #fff !important;
-    border: none !important;
-    border-radius: 10px !important;
-    padding: 18px 20px !important;
-    font-size: 19px !important;
-    font-weight: 800 !important;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    width: 100%;
-    box-sizing: border-box;
-    margin: 0 !important;
-    box-shadow: 0 4px 18px rgba(46, 204, 113, 0.28);
-    transition: all 0.15s !important;
-}
-
-.menu-primary-btn:hover {
-    transform: translateY(-1px) !important;
-    box-shadow: 0 6px 24px rgba(46, 204, 113, 0.42) !important;
-}
-
-.menu-primary-btn.selected {
-    border: 3px solid #f1c40f !important;
-    box-shadow: 0 0 20px rgba(241, 196, 15, 0.6) !important;
-}
-
-/* Story Speedrun — variant of the primary CTA. Gold-amber gradient signals
- * the post-story unlock without clashing with the green Story Mode button. */
-.menu-primary-btn-speedrun {
-    background: linear-gradient(135deg, #d4a017, #f1c40f) !important;
-    padding: 14px 18px !important;
-    font-size: 17px !important;
-    box-shadow: 0 4px 18px rgba(241, 196, 15, 0.28);
-}
-.menu-primary-btn-speedrun:hover {
-    box-shadow: 0 6px 24px rgba(241, 196, 15, 0.45) !important;
-}
-
-/* ── Controller-focus (selected) overrides for all menu button types ── */
-.menu-continue-btn.selected,
-.menu-mode-btn.selected,
-.menu-challenge-btn.selected,
-.menu-lib-btn.selected,
-.menu-sys-btn.selected {
-    border: 3px solid #f1c40f !important;
-    box-shadow: 0 0 20px rgba(241, 196, 15, 0.6) !important;
-}
-
-/* ── Secondary mode buttons ── */
-.menu-modes-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 8px;
-}
-
-.menu-mode-btn {
-    background: rgba(255, 255, 255, 0.05) !important;
-    color: rgba(255, 255, 255, 0.8) !important;
-    border: 1px solid rgba(255, 255, 255, 0.1) !important;
-    border-radius: 8px !important;
-    padding: 11px 8px !important;
-    font-size: 13px !important;
-    font-weight: 600 !important;
-    margin: 0 !important;
-    transition: all 0.15s !important;
-    text-align: center;
-}
-
-.menu-mode-btn:hover {
-    background: rgba(255, 255, 255, 0.1) !important;
-    border-color: rgba(255, 255, 255, 0.2) !important;
-    color: #fff !important;
-}
-
-.menu-mode-chaos {
-    border-color: rgba(231, 76, 60, 0.3) !important;
-    color: rgba(255, 150, 140, 0.9) !important;
-}
-
-.menu-mode-chaos:hover {
-    background: rgba(231, 76, 60, 0.1) !important;
-    border-color: rgba(231, 76, 60, 0.5) !important;
-}
-
-.menu-mode-versus {
-    border-color: rgba(52, 152, 219, 0.3) !important;
-    color: rgba(130, 195, 255, 0.9) !important;
-}
-
-.menu-mode-versus:hover {
-    background: rgba(52, 152, 219, 0.1) !important;
-    border-color: rgba(52, 152, 219, 0.5) !important;
-}
-
-/* ── Evil Mode button ── */
-.menu-mode-evil {
-    border-color: rgba(90, 20, 120, 0.5) !important;
-    color: rgba(220, 160, 255, 0.95) !important;
-    animation: evil-pulse 2.8s ease-in-out infinite;
-}
-
-.menu-mode-evil:hover {
-    background: rgba(90, 20, 120, 0.18) !important;
-    border-color: rgba(160, 60, 220, 0.7) !important;
-    color: #e0aaff !important;
-}
-
-@keyframes evil-pulse {
-    0%, 100% { box-shadow: 0 0 6px rgba(120, 30, 160, 0.25); }
-    50%       { box-shadow: 0 0 16px rgba(160, 60, 220, 0.55); }
-}
-
-/* ── Co-op button ── */
-.menu-mode-coop {
-    border-color: rgba(167, 139, 250, 0.3) !important;
-    color: rgba(196, 181, 253, 0.9) !important;
-}
-
-.menu-mode-coop:hover {
-    background: rgba(167, 139, 250, 0.1) !important;
-    border-color: rgba(167, 139, 250, 0.5) !important;
-}
-
-.menu-mode-coop.active {
-    background: rgba(167, 139, 250, 0.18) !important;
-    border-color: rgba(167, 139, 250, 0.7) !important;
-    color: #c4b5fd !important;
-}
-
-/* ── Co-op status bar ── */
-.coop-status-bar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 16px;
-    padding: 8px 20px;
-    margin: 0 auto 10px;
-    background: rgba(167, 139, 250, 0.08);
-    border: 1px solid rgba(167, 139, 250, 0.25);
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    max-width: 400px;
-}
-
-.coop-waiting {
-    color: rgba(196, 181, 253, 0.7);
-    font-style: italic;
-}
-
-.coop-p1-label {
-    color: #ffffff;
-    padding: 2px 10px;
-    background: rgba(255,255,255,0.08);
-    border-radius: 6px;
-    border: 1px solid rgba(255,255,255,0.2);
-}
-
-.coop-divider {
-    color: rgba(167, 139, 250, 0.6);
-    font-size: 16px;
-}
-
-.coop-p2-label {
-    color: #93c5fd;
-    padding: 2px 10px;
-    background: rgba(59, 130, 246, 0.12);
-    border-radius: 6px;
-    border: 1px solid rgba(59, 130, 246, 0.3);
-}
-
-/* ── Hero card P1/P2 badges ── */
-.hero-p1-badge,
-.hero-p2-badge {
-    position: absolute;
-    top: 4px;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    padding: 1px 5px;
-    border-radius: 4px;
-    line-height: 16px;
-}
-
-.hero-p1-badge {
-    left: 4px;
-    background: rgba(255,255,255,0.15);
-    color: #ffffff;
-    border: 1px solid rgba(255,255,255,0.35);
-}
-
-.hero-p2-badge {
-    right: 4px;
-    background: rgba(59,130,246,0.2);
-    color: #93c5fd;
-    border: 1px solid rgba(59,130,246,0.4);
-}
-
-/* ── Challenge buttons ── */
-.menu-challenges {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-}
-
-.menu-challenge-btn {
-    background: rgba(241, 196, 15, 0.07) !important;
-    color: rgba(241, 196, 15, 0.85) !important;
-    border: 1px solid rgba(241, 196, 15, 0.22) !important;
-    border-radius: 8px !important;
-    padding: 10px 8px !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-    margin: 0 !important;
-    transition: all 0.15s !important;
-    text-align: center;
-}
-
-.menu-challenge-btn:hover {
-    background: rgba(241, 196, 15, 0.15) !important;
-    border-color: rgba(241, 196, 15, 0.4) !important;
-    color: #f1c40f !important;
-}
-
-/* ── Library sections ── */
-.menu-lib-section {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.menu-lib-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-}
-
-.menu-lib-btn {
-    background: rgba(255, 255, 255, 0.04) !important;
-    color: rgba(255, 255, 255, 0.65) !important;
-    border: 1px solid rgba(255, 255, 255, 0.07) !important;
-    border-radius: 8px !important;
-    padding: 10px 6px !important;
-    font-size: 11.5px !important;
-    font-weight: 500 !important;
-    margin: 0 !important;
-    transition: all 0.15s !important;
-    text-align: center;
-    line-height: 1.35;
-    position: relative;
-}
-
-.menu-lib-btn:hover {
-    background: rgba(255, 255, 255, 0.09) !important;
-    border-color: rgba(255, 255, 255, 0.15) !important;
-    color: #fff !important;
-}
-
-@keyframes skill-badge-pulse {
-    0%, 100% { box-shadow: 0 0 4px 1px rgba(246, 201, 14, 0.5), 0 0 0 0 rgba(246, 201, 14, 0.4); }
-    50% { box-shadow: 0 0 8px 3px rgba(246, 201, 14, 0.65), 0 0 0 6px rgba(246, 201, 14, 0); }
-}
-
-.menu-lib-badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: linear-gradient(135deg, #f6c90e, #e67e22);
-    color: #1a0d00;
-    border-radius: 10px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    font-size: 10px;
-    font-weight: bold;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-    animation: skill-badge-pulse 2s ease-in-out infinite;
-    box-shadow: 0 0 6px rgba(246, 201, 14, 0.5);
-    z-index: 1;
-}
-
-.menu-lib-btn-has-points {
-    border-color: rgba(246, 201, 14, 0.3) !important;
-    box-shadow: 0 0 14px rgba(246, 201, 14, 0.12), inset 0 0 8px rgba(246, 201, 14, 0.04) !important;
-    background: rgba(246, 201, 14, 0.06) !important;
-}
-
-/* ── System bar ── */
-.menu-system {
-    display: flex;
-    gap: 6px;
-    padding-top: 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    flex-wrap: wrap;
-}
-
-.menu-sys-btn {
-    background: transparent !important;
-    color: rgba(255, 255, 255, 0.32) !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    border-radius: 6px !important;
-    padding: 5px 11px !important;
-    font-size: 11px !important;
-    font-weight: 500 !important;
-    margin: 0 !important;
-    transition: all 0.15s !important;
-    cursor: pointer;
-}
-
-.menu-sys-btn:hover {
-    background: rgba(255, 255, 255, 0.06) !important;
-    color: rgba(255, 255, 255, 0.6) !important;
-    border-color: rgba(255, 255, 255, 0.18) !important;
-}
-
-.menu-sys-exit:hover {
-    color: rgba(231, 76, 60, 0.75) !important;
-    border-color: rgba(231, 76, 60, 0.3) !important;
-}
-
-.menu-sys-bug:hover {
-    color: rgba(241, 196, 15, 0.75) !important;
-    border-color: rgba(241, 196, 15, 0.25) !important;
-}
-
 /* ── Legacy button variants (still used elsewhere in UI) ── */
 .btn-void {
     background: linear-gradient(45deg, #8e44ad, #9b59b6);
@@ -3305,18 +2764,6 @@ input:checked+.slider:before {
     font-size: 12px;
     padding: 8px 12px;
     min-width: auto;
-}
-
-/* ── Responsive ── */
-@media (max-width: 900px) {
-    .menu-main {
-        grid-template-columns: 1fr;
-        max-width: 500px;
-    }
-
-    .menu-modes-grid {
-        grid-template-columns: 1fr 1fr;
-    }
 }
 
 /* === SHARED SCREEN PATTERNS === */
@@ -4026,47 +3473,6 @@ input:checked+.slider:before {
 }
 
 /* --- Online Co-op Lobby --- */
-.menu-mode-online {
-    background: rgba(41, 128, 185, 0.18);
-    border-color: rgba(52, 152, 219, 0.4);
-    color: #5dade2;
-}
-.menu-mode-online:hover {
-    background: rgba(41, 128, 185, 0.32);
-    border-color: rgba(52, 152, 219, 0.7);
-}
-
-/* Account badge below the mode grid */
-.menu-account-badge {
-    margin-top: 6px;
-    font-size: 11px;
-    letter-spacing: 0.05em;
-    color: rgba(255,255,255,0.35);
-    cursor: pointer;
-    transition: color 0.2s, outline 0.1s;
-    text-align: center;
-    background: none;
-    border: none;
-    padding: 4px 8px;
-    border-radius: 6px;
-    font-family: inherit;
-    outline: none;
-    display: block;
-    width: 100%;
-}
-.menu-account-badge:hover { color: rgba(255,255,255,0.7); }
-.menu-account-badge.selected {
-    outline: 2px solid rgba(255,255,255,0.5);
-    color: rgba(255,255,255,0.8);
-}
-.menu-account-badge.signed-in {
-    color: rgba(93,173,226,0.7);
-}
-.menu-account-badge.signed-in.selected {
-    color: rgba(93,173,226,1);
-    outline-color: rgba(93,173,226,0.6);
-}
-
 /* Server host display label in Options */
 .opt-server-host-label {
     font-family: monospace;
@@ -4719,8 +4125,8 @@ input:checked+.slider:before {
 }
 
 /* Menu / modal / overlay panels — whole-panel zoom catches every label, button,
- * card, and chip inside without per-class rules. */
-#start-screen, #menu-overlay,
+ * card, and chip inside without per-class rules. The main menu scales itself in
+ * main-menu.css; zooming #menu-overlay as well would enlarge its screens twice. */
 #pause-screen, #game-over-screen, #victory-screen,
 #levelup-screen, #shop-screen, #perm-shop-screen,
 #options-screen, #remap-modal, #gamepad-remap-modal,
@@ -4790,7 +4196,6 @@ body.high-contrast .options-row,
 body.high-contrast .opt-toggle-btn,
 body.high-contrast .upgrade-card,
 body.high-contrast .shop-item,
-body.high-contrast .hero-card,
 body.high-contrast .dlc-card,
 body.high-contrast .skill-node,
 body.high-contrast .coll-set,
@@ -4802,9 +4207,6 @@ body.high-contrast .altar-conv-item,
 body.high-contrast .achievement-row,
 body.high-contrast .stat-row,
 body.high-contrast .summary-card,
-body.high-contrast .menu-btn,
-body.high-contrast .menu-sys-btn,
-body.high-contrast .menu-lib-btn,
 body.high-contrast .pause-resume-btn,
 body.high-contrast .pause-quit-btn,
 body.high-contrast .game-over-play-btn,

@@ -140,7 +140,13 @@ function buildShots(inv) {
     arena('ui/game-over', `V.stage('fire'); __vis.step(5); gameOver();`, 60);
 
     // The only shot that differs between runs (~0.1 %): its drifting dots start on real time.
-    shots.push({ id: 'ui/main-menu', run: '', steps: 30 });
+    shots.push({ id: 'ui/main-menu', run: 'initMenu();', steps: 30 });
+    // The menu's other shapes, put back afterwards.
+    const menu = (id, run, undo) => shots.push({ id: `ui/main-menu-${id}`, run: `${run} initMenu();`, after: `${undo} initMenu();`, steps: 30 });
+    menu('few-heroes', `V.stats = { ...BASE_HERO_STATS }; Object.keys(BASE_HERO_STATS).slice(5).forEach(h => delete BASE_HERO_STATS[h]);`, 'Object.assign(BASE_HERO_STATS, V.stats);');
+    menu('saved-run', `saveData.savedRun = { mode: 'STORY', wave: 12, player: { type: 'water' } }; saveData.fire.storyCompleted = true; saveData.fire.prestige = 1;`,
+        'saveData.savedRun = null; saveData.fire.storyCompleted = false; saveData.fire.prestige = 0;');
+    menu('two-players', 'toggleCoopMode();', 'toggleCoopMode();');
     for (const [id, open, close] of MENU_SCREENS) shots.push({ id: `ui/${id}`, run: open, after: close, steps: 30 });
     shots.push({ id: 'scene/museum', run: 'openMuseum()', steps: 40, last: true });
 

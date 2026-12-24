@@ -1,3 +1,29 @@
+/**
+ * Where a controller moves in a layout that mixes wide and narrow buttons. The
+ * nearest control straight ahead (their edges overlap) wins. If there is none, the
+ * one with the smallest detour.
+ * @param {DOMRect[]} rects
+ * @param {number} from index of the current control
+ * @param {'up'|'down'|'left'|'right'} direction
+ * @returns {number} index, or -1 at the edge of the screen
+ */
+function findNeighbour(rects, from, direction) {
+    const cur = rects[from];
+    const vertical = direction === 'up' || direction === 'down';
+    const [near, far] = vertical ? ['top', 'bottom'] : ['left', 'right'];
+    const [sideA, sideB] = vertical ? ['left', 'right'] : ['top', 'bottom'];
+    let best = -1, bestCost = Infinity;
+    rects.forEach((r, i) => {
+        const ahead = direction === 'down' || direction === 'right' ? r[near] - cur[far] : cur[near] - r[far];
+        if (i === from || ahead < -1) return;
+        const detour = Math.max(0, r[sideA] - cur[sideB], cur[sideA] - r[sideB]);
+        const offCentre = Math.abs(r[sideA] + r[sideB] - cur[sideA] - cur[sideB]) / 2;
+        const cost = ahead + offCentre / 100 + (detour && 1e5 + detour * 4);
+        if (cost < bestCost) { bestCost = cost; best = i; }
+    });
+    return best;
+}
+
 class UIManager {
     constructor() {
         this.uiState = 'MENU';
@@ -7,7 +33,7 @@ class UIManager {
 
     setUIState(newState) {
         this.uiState = newState;
-        this.uiSelectionIndex = 0;
+        this.uiSelectionIndex = this.getStartIndex();
         this.uiDebounce = 20; // Delay to prevent instant input
         this.updateUIHighlight();
         // Museum mode — hide in-game HUD overlays via body class.
@@ -26,6 +52,12 @@ class UIManager {
             const msg = labels[newState];
             if (msg) window.a11yAnnounce(msg);
         }
+    }
+
+    /** Controllers start on the chosen hero in the main menu, elsewhere on the first control. */
+    getStartIndex() {
+        if (this.uiState !== 'MENU' || typeof document === 'undefined') return 0;
+        return Math.max(0, this.getFocusables().findIndex(el => el.classList.contains('is-p1')));
     }
 
     getFocusables() {
@@ -69,7 +101,7 @@ class UIManager {
             : '';
 
         const elements = Array.from(screen.querySelectorAll(
-            'button, .hero-card, .upgrade-card, .shop-item, .skill-node,' +
+            'button, .upgrade-card, .shop-item, .skill-node,' +
             '.collection-card, .coll-set,' +
             '.switch, .altar-node, .altar-pill, .altar-rune, .altar-conv-item,' +
             '.achievement-row, .stat-row, .summary-card, .dlc-card' + inputSelector
@@ -111,5 +143,5 @@ class UIManager {
     }
 }
 
-export { UIManager };
+export { UIManager, findNeighbour };
 export default UIManager;

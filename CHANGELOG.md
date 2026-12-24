@@ -53,6 +53,14 @@ All notable changes to this project will be documented in this file, starting wi
 - **Finer frame timing in the F1 debug overlay** — new `Update` / `Draw` / `HUD` / `PostFX` p50/p99 phases, plus a long-animation-frame observer (started with the overlay) that lists hitches > 50 ms in the last 10 s with their JS vs style+layout split. The old `Frame work` number only timed JS, so DOM/layout cost and out-of-loop stalls were invisible ([game.js](game.js), [core/drawGameplayPost.js](core/drawGameplayPost.js)).
 
 ### Changed
+- **New main menu: everything on one screen, for 5 to 30 heroes.** With all DLCs the old menu was almost two Steam Deck screens tall and the play buttons were at the bottom. Now all heroes, modes and extras fit without scrolling, from 1280×800 to ultrawide. No function was dropped ([UI/MainMenu.js](UI/MainMenu.js), [main-menu.css](main-menu.css), [game.html](game.html)).
+  - The chosen hero is shown large with playstyle, difficulty, base values and records. Skill tree, Altar and hero details are right below, and the menu takes the hero's colour.
+  - Every hero has a symbol of its own, so colour is never the only difference. Names of dark heroes (Void, Thorn, Mirror) are readable now ([UI/menuIcons.js](UI/menuIcons.js)).
+  - Heroes always come in the same order: the five friends, then the DLCs. Before, it depended on which DLC loaded first ([UI/heroRoster.js](UI/heroRoster.js)).
+  - "1 player / 2 players" is a switch above the heroes, next to the status of both controllers. The DLC button says how many heroes wait in DLCs that are switched off.
+  - Controllers start on the chosen hero and no longer jump over wide buttons. Tab and Enter reach everything ([Managers/UIManager.js](Managers/UIManager.js)).
+  - With larger text the menu becomes one column and scrolls. "Reduced motion" stops its rings and colour fades.
+  - The menu brings its own font, Archivo, and icons from Phosphor. Their licenses are in [licenses/](licenses/phosphor-icons.txt).
 - **Every window shows the same height of the arena (800 units).** Large monitors used to show more of the arena than the Steam Deck; they now show the same part, larger. On a 1920×1080 monitor characters are about a third bigger, you see less of the surroundings, and enemies appear closer than before ([core/view.js](core/view.js), [Constants.js](Constants.js), [game.js](game.js)).
 - **Big swarms run much faster.** The slow canvas blur behind glowing art is replaced by the new bloom while the lighting is on: 150 enemies went from about 50 ms to 17 ms per frame on an M1 (measured on a busy computer) ([render/layers.js](render/layers.js)).
 - **Standard enemies are drawn by the GPU** in one batch. Bosses and DLC enemies with art of their own are drawn first, so standard enemies now pass in front of them. The Canvas 2D fallback keeps the old order ([render/sprites.js](render/sprites.js), [core/systems/enemyArt.js](core/systems/enemyArt.js), [core/drawGameplayMid.js](core/drawGameplayMid.js)).
@@ -65,6 +73,10 @@ All notable changes to this project will be documented in this file, starting wi
 - **Online snapshots are ~68 % smaller on the wire.** The server now keeps its permessage-deflate context between messages (8 KB window) instead of resetting it per message, default-valued enemy fields (`vx/vy` 0, `alpha` 1, `frozenTimer` 0) and the constant player `vx/vy` are omitted, and enemy `hp` is sent only on first sight, keyframes and changes. Measured on a scripted co-op run: 752 → 240 B per snapshot compressed. Entity-count chunking was removed; over TCP it only added messages (the client still accepts chunked snapshots) ([server/server.js](server/server.js), [server/simulation/GameSession.js](server/simulation/GameSession.js), [game.js](game.js)).
 
 ### Fixed
+- **Evil mode starts again.** Players without an old save record for the Green Goblin got an error instead of the first wave ([game.js](game.js)).
+- **Player 2 can no longer pick a hidden villain** in the 2-player hero selection, and the cursor no longer disappears there ([game.js](game.js)).
+- After quitting a 2-player run, the menu no longer keeps "2 players" switched on and Chaos shuffle and Tutorial greyed out ([game.js](game.js)).
+- Larger text (Options) was applied twice in the main menu, on the victory screen and on the game-over screen: 125 % became 156 % ([main.css](main.css)).
 - **The sniper's laser sight points at the hero.** It was turned twice and pointed somewhere else ([Enemy.js](Enemy.js)).
 - **Mouse aim is exact in local co-op and during screen shake.** The aim ignored the zoomed-out co-op camera, so shots went past the cursor ([Entities/PlayerController.js](Entities/PlayerController.js), [Managers/InputManager.js](Managers/InputManager.js)).
 - Resizing the window while paused redraws the game. With Post-FX off it went blank ([game.js](game.js)).

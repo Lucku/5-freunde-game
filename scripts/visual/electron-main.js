@@ -144,7 +144,7 @@ async function capture() {
             }
             await js(`(async () => { ${shot.run} })().then(() => 1)`);
             // The menu's drifting dots started on real time, before freeze().
-            await js(`(e => { if (e) e.style.opacity = ${shot.id === 'ui/main-menu' ? 1 : 0}; })(document.getElementById('menu-bg-canvas')); 1`);
+            await js(`(e => { if (e) e.style.opacity = ${shot.id.startsWith('ui/main-menu') ? 1 : 0}; })(document.getElementById('menu-bg-canvas')); 1`);
             const frame0 = await js(`runState.frame`);
             await js(`__vis.step(${shot.steps});
                 1`);
