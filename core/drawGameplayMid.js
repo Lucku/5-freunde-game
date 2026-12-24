@@ -24,6 +24,7 @@ import { drawGoldDrops } from './systems/goldDropSystem.js';
 import { drawHolyMasks } from './systems/holyMaskSystem.js';
 import { drawCompanions } from './systems/companionSystem.js';
 import { isStandardEnemy } from './systems/enemyArt.js';
+import { drawStatusMarks } from './systems/statusEffects.js';
 
 // World → screen: sway (DRUNK_CAM), shake, co-op zoom, camera position.
 function _applyCameraTransform() {
@@ -195,6 +196,7 @@ export function _drawGameplayMid(gpu = null) {
         }
     }
     if (gpu) gpu.enemies(runState);
+    drawStatusMarks(ctx, runState.frame);
 
     // Single-instance entity draws (relocated from inline
     // positions earlier in this function). Renders on top of all list-based

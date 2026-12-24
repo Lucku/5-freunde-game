@@ -1,3 +1,5 @@
+import { setMenuHero } from '../UI/menuKit.js';
+
 /**
  * Where a controller moves in a layout that mixes wide and narrow buttons. The
  * nearest control straight ahead (their edges overlap) wins. If there is none, the
@@ -24,15 +26,42 @@ function findNeighbour(rects, from, direction) {
     return best;
 }
 
+// Where the controller moves in each state.
+const SCREENS = {
+    MENU: 'start-screen', LEVELUP: 'levelup-screen', SHOP: 'shop-screen', PERMSHOP: 'perm-shop-screen',
+    PAUSE: 'pause-screen', GAMEOVER: 'game-over-screen', VICTORY: 'victory-screen',
+    ACHIEVEMENTS: 'achievements-screen', HIGHSCORE: 'highscore-screen', SKILLTREE: 'skill-tree-screen',
+    STATS: 'stats-screen', COLLECTION: 'collection-screen', STORY: 'story-screen', ALTAR: 'altar-screen',
+    CHAOSSHOP: 'chaos-shop-screen', TUTORIAL: 'tutorial-screen', COMPLETION: 'completion-screen',
+    DLC: 'dlc-screen', OPTIONS: 'options-screen', ONLINE_LOBBY: 'online-lobby-screen',
+    GLOBAL_LOBBY_MENU: 'global-lobby-menu', CUSTOM_MAPS: 'custom-maps-panel', WORKSHOP_PANEL: 'workshop-panel',
+    VERSUS: 'versus-selection-screen', CHAOS_GAMBLE: 'chaos-selection-screen',
+};
+
+// States in which the menus wear the colour of the hero in play, not the chosen one.
+const RUN_STATES = ['LEVELUP', 'SHOP', 'CHAOS_GAMBLE', 'PAUSE', 'GAMEOVER', 'VICTORY', 'STORY'];
+
+// Lists that are read, not pressed, are also stops, so that the page scrolls along.
+const FOCUSABLE = 'button, input:not([type="hidden"]), textarea, .upgrade-card, .skill-node, .coll-set, .achievement-row, .stat-row';
+
 class UIManager {
     constructor() {
         this.uiState = 'MENU';
         this.uiSelectionIndex = 0;
         this.uiDebounce = 0;
+        this._root = null;          // what has the focus
+        this._marked = null;        // the control that shows it
+        this._leftAt = new Map();   // screen under a dialog → position to return to
     }
 
     setUIState(newState) {
         this.uiState = newState;
+        if (typeof document !== 'undefined') {
+            const hero = RUN_STATES.includes(newState) ? window.player?.type : window.selectedHeroType || 'fire';
+            if (hero && newState !== 'GAME') setMenuHero(hero);
+        }
+        this._root = this.getFocusRoot();
+        this._leftAt.clear();
         this.uiSelectionIndex = this.getStartIndex();
         this.uiDebounce = 20; // Delay to prevent instant input
         this.updateUIHighlight();
@@ -54,59 +83,69 @@ class UIManager {
         }
     }
 
-    /** Controllers start on the chosen hero in the main menu, elsewhere on the first control. */
+    /** The open dialog that lies on top: the last one in game.html. */
+    getTopDialog() {
+        if (typeof document === 'undefined') return null;
+        this._dialogs ??= document.getElementsByClassName('menu-dialog'); // live
+        for (let i = this._dialogs.length - 1; i >= 0; i--) {
+            if (this._dialogs[i].style.display === 'flex') return this._dialogs[i];
+        }
+        return null;
+    }
+
+    /** What the controller operates: the top dialog, else the screen of the current state. */
+    getFocusRoot() {
+        if (typeof document === 'undefined') return null;
+        return this.getTopDialog() || (SCREENS[this.uiState] ? document.getElementById(SCREENS[this.uiState]) : null);
+    }
+
+    /** Many dialogs open without a state of their own. Moves the focus there and back. */
+    syncFocusRoot() {
+        const root = this.getFocusRoot();
+        if (root === this._root) {
+            if (this._marked && !this._marked.isConnected) this.updateUIHighlight(); // the list was built anew
+            else if (this._marked && this._marked.offsetParent === null) { // its part of the screen closed
+                this.uiSelectionIndex = this.getStartIndex();
+                this.updateUIHighlight();
+            }
+            return;
+        }
+        if (this._root) this._leftAt.set(this._root, this.uiSelectionIndex);
+        this._root = root;
+        this.uiSelectionIndex = this._leftAt.get(root) ?? this.getStartIndex();
+        this._leftAt.delete(root);
+        this.uiDebounce = 20;
+        this.updateUIHighlight();
+    }
+
+    /** The control to start on: a marked one, the chosen hero, the next skill, else the first below the header. */
     getStartIndex() {
-        if (this.uiState !== 'MENU' || typeof document === 'undefined') return 0;
-        return Math.max(0, this.getFocusables().findIndex(el => el.classList.contains('is-p1')));
+        const all = this.getFocusables();
+        for (const wanted of ['[data-focus]', '.is-p1', '.skill-node.available', ':not(.page-head *)']) {
+            const i = all.findIndex(el => el.matches(wanted));
+            if (i !== -1) return i;
+        }
+        return 0;
     }
 
     getFocusables() {
-        let screenId = '';
-        if (this.uiState === 'MENU') screenId = 'start-screen';
-        else if (this.uiState === 'LEVELUP') screenId = 'levelup-screen';
-        else if (this.uiState === 'SHOP') screenId = 'shop-screen';
-        else if (this.uiState === 'PERMSHOP') screenId = 'perm-shop-screen';
-        else if (this.uiState === 'PAUSE') screenId = 'pause-screen';
-        else if (this.uiState === 'GAMEOVER') screenId = 'game-over-screen';
-        else if (this.uiState === 'VICTORY')  screenId = 'victory-screen';
-        else if (this.uiState === 'ACHIEVEMENTS') screenId = 'achievements-screen';
-        else if (this.uiState === 'HIGHSCORE') screenId = 'highscore-screen';
-        else if (this.uiState === 'SKILLTREE') screenId = 'skill-tree-screen';
-        else if (this.uiState === 'STATS') screenId = 'stats-screen';
-        else if (this.uiState === 'COLLECTION') screenId = 'collection-screen';
-        else if (this.uiState === 'STORY') screenId = 'story-screen';
-        else if (this.uiState === 'DAILY_INFO') screenId = 'daily-info-modal';
-        else if (this.uiState === 'ALTAR') screenId = 'altar-screen';
-        else if (this.uiState === 'CHAOSSHOP') screenId = 'chaos-shop-screen';
-        else if (this.uiState === 'TUTORIAL') screenId = 'tutorial-screen';
-        else if (this.uiState === 'COMPLETION') screenId = 'completion-screen';
-        else if (this.uiState === 'DLC') screenId = 'dlc-screen';
-        else if (this.uiState === 'OPTIONS') screenId = 'options-screen';
-        else if (this.uiState === 'INFO_DIALOGUE') screenId = 'info-dialogue-screen';
-        else if (this.uiState === 'ONLINE_LOBBY')  screenId = 'online-lobby-screen';
-        else if (this.uiState === 'SIGN_IN') screenId = 'cloud-login-modal';
-        else if (this.uiState === 'CHANGE_SERVER') screenId = 'server-config-modal';
-        else if (this.uiState === 'GLOBAL_LOBBY_MENU') screenId = 'global-lobby-menu';
-        else if (this.uiState === 'CLOUD_CONFLICT') screenId = 'cloud-conflict-modal';
-        else if (this.uiState === 'CUSTOM_MAPS') screenId = 'custom-maps-panel';
+        const root = this.getFocusRoot();
+        if (!root) return [];
+        return Array.from(root.querySelectorAll(FOCUSABLE))
+            .filter(el => el.offsetParent !== null && !el.classList.contains('coop-disabled'));
+    }
 
-        if (!screenId) return [];
-        const screen = document.getElementById(screenId);
-        if (!screen) return [];
+    /** Moves the controller to a certain control. */
+    focusControl(el) {
+        const index = this.getFocusables().indexOf(el);
+        if (index === -1) return;
+        this.uiSelectionIndex = index;
+        this.updateUIHighlight();
+    }
 
-        // For text-entry modals and options, inputs are also navigable so the gamepad can reach them
-        const inputStates = ['SIGN_IN', 'OPTIONS', 'CHANGE_SERVER', 'ONLINE_LOBBY'];
-        const inputSelector = inputStates.includes(this.uiState)
-            ? ', input[type="text"], input[type="password"], input[type="url"]'
-            : '';
-
-        const elements = Array.from(screen.querySelectorAll(
-            'button, .upgrade-card, .shop-item, .skill-node,' +
-            '.collection-card, .coll-set,' +
-            '.switch, .altar-node, .altar-pill, .altar-rune, .altar-conv-item,' +
-            '.achievement-row, .stat-row, .summary-card, .dlc-card' + inputSelector
-        ));
-        return elements.filter(el => el.offsetParent !== null && !el.classList.contains('coop-disabled'));
+    /** The button that B on the controller presses, if there is one. */
+    getBackButton() {
+        return Array.from(this.getFocusRoot()?.querySelectorAll('[data-back]') || []).find(el => el.offsetParent !== null) || null;
     }
 
     updateUIHighlight() {
@@ -115,6 +154,7 @@ class UIManager {
         const focusables = this.getFocusables();
         // Remove selected class from all
         document.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
+        this._marked = null;
 
         // Check InputManager for lastInputType
         // We assume `window.inputManager` exists or we check `window.keys` (legacy hack)
@@ -122,23 +162,15 @@ class UIManager {
         if (typeof inputManager !== 'undefined' && inputManager.lastInputType !== 'GAMEPAD') return;
 
         if (focusables.length > 0) {
-            // Auto-select first available node in Skill Tree if at start
-            if (this.uiState === 'SKILLTREE' && this.uiSelectionIndex === 0) {
-                const firstAvailable = focusables.findIndex(el => el.classList.contains('available'));
-                if (firstAvailable !== -1) this.uiSelectionIndex = firstAvailable;
-            }
-
             // Clamp index
             if (this.uiSelectionIndex >= focusables.length) this.uiSelectionIndex = 0;
             if (this.uiSelectionIndex < 0) this.uiSelectionIndex = focusables.length - 1;
 
             const el = focusables[this.uiSelectionIndex];
             el.classList.add('selected');
+            this._marked = el;
 
-            const scrollableStates = ['MENU', 'ACHIEVEMENTS', 'SKILLTREE', 'SHOP', 'PERMSHOP', 'COLLECTION', 'HIGHSCORE', 'ALTAR', 'COMPLETION', 'STATS', 'CHAOSSHOP', 'TUTORIAL', 'DAILY_INFO', 'OPTIONS', 'DLC', 'INFO_DIALOGUE'];
-            if (scrollableStates.includes(this.uiState)) {
-                el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-            }
+            if (this.uiState !== 'LEVELUP') el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
         }
     }
 }

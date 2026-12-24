@@ -9,5 +9,7 @@ export default defineConfig({
         environment: 'node',
         globals: false,
         passWithNoTests: true,
+        // The simulation tests take 1 to 3 s alone; next to a build they went over the default 5 s.
+        testTimeout: 20000,
     },
 });

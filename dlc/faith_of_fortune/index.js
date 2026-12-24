@@ -1,5 +1,6 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { ALTAR_TREE } from '../../AltarData.js';
+import { addAch } from '../../Constants.js';
 
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
@@ -270,14 +271,14 @@ const FAITH_OF_FORTUNE = {
             ALTAR_TREE['spirit'] = [
                 { id: 's1', req: 1, type: 'stat', stat: 'regen', val: 1.0, desc: 'Inner Peace: HP Regen +1/s' },
                 { id: 's2', req: 3, type: 'stat', stat: 'radius', val: 1.2, desc: 'Aura of Light: Buff Radius +20%' },
-                { id: 's3', req: 5, type: 'unique', desc: 'Nirvana: Prevents death once per run' }
+                { id: 's3', req: 5, type: 'unique', desc: 'Nirvana: Once per run you survive with 30% HP' }
             ];
 
             // Chance Altar
             ALTAR_TREE['chance'] = [
                 { id: 'ch1', req: 1, type: 'stat', stat: 'luck', val: 10, desc: 'Lucky Charm: Luck +10' },
                 { id: 'ch2', req: 3, type: 'stat', stat: 'crit', val: 0.1, desc: 'Loaded Dice: Crit Chance +10%' },
-                { id: 'ch3', req: 5, type: 'unique', desc: 'Jackpot: 1% Chance to deal 777x Damage' }
+                { id: 'ch3', req: 5, type: 'unique', desc: 'Jackpot: 1% Chance to deal 777x Damage (bosses take 7,777 at most)' }
             ];
 
             // Convergences (Spirit & Chance)
@@ -317,17 +318,15 @@ const FAITH_OF_FORTUNE = {
     },
 
     injectAchievements: function () {
-        if (typeof addAch === 'function') {
-            // Spirit Hero — gameplay-based achievements
-            addAch('faith_spirit_story', 'Serenity Achieved', 'Complete Story Mode with the Spirit Hero.', 1, 'story_spirit', 'health', 0.05, '+5% HP', true);
-            addAch('faith_spirit_prestige', 'Enlightened Mind', 'Reach Prestige 5 with the Spirit Hero.', 5, 'spirit_prestige', 'cooldown', 0.05, '-5% CD');
-            addAch('faith_spirit_transcend', 'Perfect Harmony', 'Activate TRANSCEND 50 times across all runs.', 50, 'spirit_transcend_count', 'damage', 0.05, '+5% Dmg');
+        // Spirit Hero — gameplay-based achievements
+        addAch('faith_spirit_story', 'Serenity Achieved', 'Complete Story Mode with the Spirit Hero.', 1, 'story_spirit', 'health', 0.05, '+5% HP', true);
+        addAch('faith_spirit_prestige', 'Enlightened Mind', 'Reach Prestige 5 with the Spirit Hero.', 5, 'spirit_prestige', 'cooldown', 0.05, '-5% CD');
+        addAch('faith_spirit_transcend', 'Perfect Harmony', 'Activate TRANSCEND 50 times across all runs.', 50, 'spirit_transcend_count', 'damage', 0.05, '+5% Dmg');
 
-            // Chance Hero — gameplay-based achievements
-            addAch('faith_chance_story', 'Lady Luck', 'Complete Story Mode with the Chance Hero.', 1, 'story_chance', 'gold', 0.05, '+5% Gold', true);
-            addAch('faith_chance_jackpot', 'Jackpot!', 'Win the SLOTS jackpot 10 times across all runs.', 10, 'chance_jackpots', 'gold', 0.10, '+10% Gold');
-            addAch('faith_luck_max', "Fortune's Favorite", 'Accumulate 1000 Luck points across all runs.', 1000, 'chance_total_luck', 'gold', 0.05, '+5% Gold');
-        }
+        // Chance Hero — gameplay-based achievements
+        addAch('faith_chance_story', 'Lady Luck', 'Complete Story Mode with the Chance Hero.', 1, 'story_chance', 'gold', 0.05, '+5% Gold', true);
+        addAch('faith_chance_jackpot', 'Jackpot!', 'Win the SLOTS jackpot 10 times across all runs.', 10, 'chance_jackpots', 'gold', 0.10, '+10% Gold');
+        addAch('faith_luck_max', "Fortune's Favorite", 'Accumulate 1000 Luck points across all runs.', 1000, 'chance_total_luck', 'gold', 0.05, '+5% Gold');
     },
 
     injectMemories: function () {

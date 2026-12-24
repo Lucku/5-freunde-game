@@ -15,6 +15,7 @@
 //   POWERUP_TYPES, MAX_POWERUPS   — re-exported for consumers
 
 import { POWERUP_TYPES } from '../../Constants.js';
+import { mulberry32 } from '../../Utils.js';
 
 export { POWERUP_TYPES };
 export const MAX_POWERUPS = 16;
@@ -48,21 +49,21 @@ export function spawnPowerUp(rs) {
     // Find a non-obstacle position. Original PowerUp.js loops until safe;
     // we keep the same semantics but cap attempts to avoid infinite loop
     // on a fully-blocked arena.
-    // Placement stays on Math.random: the retry count depends on arena.checkCollision,
-    // and arena layout/obstacles aren't seeded yet (client builds obstacles, server
-    // is flat), so seeding this loop would diverge the RNG stream server-vs-client.
-    // Tracked with the arena-determinism pass. Type IS seeded — it's the gameplay-
-    // relevant part (which power-up you get) and is a single deterministic draw.
+    // The run's random numbers are drawn exactly once, for the type. The retry count
+    // depends on the obstacles, so the place comes from numbers of its own that start
+    // from that draw: same run, same places, and nothing after it shifts.
+    const roll = rs.rng();
+    const place = mulberry32(roll * 0x100000000);
     let x = 0, y = 0;
     for (let attempt = 0; attempt < 20; attempt++) {
-        x = Math.random() * (arena.width - 100) + 50;
-        y = Math.random() * (arena.height - 100) + 50;
+        x = place() * (arena.width - 100) + 50;
+        y = place() * (arena.height - 100) + 50;
         if (!arena.checkCollision(x, y, POWERUP_RADIUS)) break;
     }
 
     rs.powerUpX[i]        = x;
     rs.powerUpY[i]        = y;
-    rs.powerUpType[i]     = Math.floor(rs.rng() * POWERUP_TYPES.length);
+    rs.powerUpType[i]     = Math.floor(roll * POWERUP_TYPES.length);
     rs.powerUpTimer[i]    = POWERUP_TIMER_INIT;
     rs.powerUpOscill[i]   = Math.random() * Math.PI;
     rs.powerUpId[i]       = rs.powerUpNextId++;

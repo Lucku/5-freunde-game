@@ -3,6 +3,31 @@ import { Boss } from '../../Boss.js';
 import { FloatingText } from '../../Entities/FloatingText.js';
 
 import { cachedRadial } from '../../Utils.js';
+import { viewNow } from '../../core/viewClock.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { applyDrowsy, hasRune, heroInPlay, isBleeding, isRevealed, refundLucidity, runeHolder, weaken } from '../../core/systems/statusEffects.js';
+
+// What the shots and fields look like (core/systems/projectileLooks.js)
+registerLooks({
+    BLACK_HOLE: {
+        draw(p, ctx) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+
+            // Black Hole Effect
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+            ctx.fillStyle = "#000";
+            ctx.fill();
+
+            ctx.strokeStyle = "#8e44ad"; // Purple rim
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.restore();
+        },
+    },
+});
 
 // Gravity (The Void) Hero Logic
 
@@ -129,6 +154,7 @@ window.HERO_LOGIC['gravity'] = {
         // Base Stats overrides
         player.damageMultiplier = 1.0;
         player.speedMultiplier = 1.1;
+        if (hasRune(player, 'g1')) player.specialMaxCooldown *= 0.9;
 
         // Custom Hook: Gain Mass on Kill
         const originalOnKill = player.onKill ? player.onKill.bind(player) : () => { };
@@ -234,26 +260,9 @@ window.HERO_LOGIC['gravity'] = {
                 // Get the new projectile(s)
                 for (let i = initialLen; i < finalLen; i++) {
                     const p = projectiles[i];
+                    p.type = 'BLACK_HOLE'; // its look
                     p.color = "#000"; // Black hole color
                     p.radius = 8;     // Bigger size
-                    p.draw = function () {
-                        const ctx = window.ctx;
-                        if (!ctx) return;
-                        ctx.save();
-                        ctx.translate(this.x, this.y);
-
-                        // Black Hole Effect
-                        ctx.beginPath();
-                        ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-                        ctx.fillStyle = "#000";
-                        ctx.fill();
-
-                        ctx.strokeStyle = "#8e44ad"; // Purple rim
-                        ctx.lineWidth = 2;
-                        ctx.stroke();
-
-                        ctx.restore();
-                    }
                 }
             }
         };
@@ -263,14 +272,15 @@ window.HERO_LOGIC['gravity'] = {
             return false; // Return false to let default movement run
         };
 
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = { activeBlackHole: ['x', 'y', '~radius', 'belt', 'active'] };
+        player.ownView = { gravityMass: true };
         // Draw-pass hook: the active black hole lives only on player.activeBlackHole
         // (no entity array), so the draw pass must render it here or it's invisible.
         // customDraw replaces the whole draw, so we draw the hole (world space,
         // behind the player) and then the normal figure.
         player.customDraw = (ctx) => {
-            if (player.activeBlackHole && player.activeBlackHole.active) {
-                player.activeBlackHole.draw(ctx);
-            }
+            if (player.activeBlackHole?.active) BlackHole.draw(ctx, player.activeBlackHole);
             if (player.transformActive && player.currentForm === 'DARK STAR') this.drawDarkStar(player, ctx);
             player.drawBody();
         };
@@ -409,7 +419,7 @@ window.HERO_LOGIC['gravity'] = {
                     }
                     // Annihilation zone: close-range DoT
                     if (dist < 80) {
-                        const dotDmg = 15 * (player.damageMultiplier || 1);
+                        const dotDmg = 15 * player.damageMultiplier * player.stats.ultModifiers.damage;
                         e.hp -= dotDmg;
                         if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
                         if ((frame ?? window.frame ?? 0) % 15 === 0 && typeof createExplosion === 'function') {
@@ -429,24 +439,32 @@ class BlackHole {
         this.y = y;
         this.owner = owner;
         this.life = 600; // 10 seconds max duration
-        this.radius = 10;
-        this.maxRadius = 150;
+        this.size = hasRune(owner, 'g2') ? 1.2 : 1; // Event Horizon Radius
+        this.radius = 10 * this.size;
+        this.maxRadius = 150 * this.size;
+        this.shreds = hasRune(owner, 'g3'); // Spaghettification
+        this.belt = hasRune(owner, 'c31'); // Asteroid Belt
         this.eaten = 0;
         this.active = true;
         this.rotation = 0;
+        this.lulled = new Set(); // enemies that already refunded Lucidity (Gravity Lull)
     }
 
     update() {
         if (!this.active) return;
 
         // Grow
-        if (this.radius < this.maxRadius) this.radius += 0.5;
+        if (this.radius < this.maxRadius) this.radius += 0.5 * this.size;
         this.rotation += 0.1;
         this.life--;
 
         // Altar Checks
         const active = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
         const has = (id) => active.includes(id);
+
+        const glow = runeHolder('cv_ror_lit_gravity');  // Singular Glow
+        const grave = runeHolder('cv_ror_thr_gravity'); // Gravewell
+        const lull = runeHolder('cv_ror_drm_gravity');  // Gravity Lull
 
         // Suck Enemies
         if (typeof enemies !== 'undefined') {
@@ -457,6 +475,7 @@ class BlackHole {
 
                 // Pull Range: 3x current radius
                 if (dist < this.radius * 3) {
+                    if (this.shreds) weaken(e, 0.5, 6);
                     const angle = Math.atan2(dy, dx);
                     let force = (1000 / (dist + 10)) * 2; // Stronger as you get closer
 
@@ -466,6 +485,10 @@ class BlackHole {
                     }
                     if (e instanceof Boss || e.subType === 'BRUTE' || e.subType === 'VOID_WALKER') {
                         force *= 0.1; // Extra resistance for bosses/elites
+                    }
+                    // Twice the pull, but not out the other side of the hole
+                    if ((glow && isRevealed(e)) || (grave && isBleeding(e))) {
+                        force = Math.min(force * 2, Math.max(force, dist));
                     }
 
                     e.x += Math.cos(angle) * force;
@@ -494,6 +517,13 @@ class BlackHole {
 
                     // Eat
                     if (dist < 20) {
+                        if (lull) {
+                            applyDrowsy(e, heroInPlay('dream') || this.owner);
+                            if (!this.lulled.has(e._id ?? e)) {
+                                this.lulled.add(e._id ?? e);
+                                refundLucidity(5);
+                            }
+                        }
                         // Boss & Elite Protection: Don't check HP threshold, just deal DoT damage
                         if ((typeof Boss !== 'undefined' && e instanceof Boss) || (e.subType === 'BRUTE') || (e.maxHp > 2000)) {
                             // Deal DOT instead of instant kill
@@ -511,7 +541,7 @@ class BlackHole {
                                 // e.dead is not standard, checks hp usually
                                 // Just ensure we count it once
                                 this.eaten++;
-                                this.radius = Math.min(300, this.radius + 2); // Grow on eat
+                                this.radius = Math.min(300 * this.size, this.radius + 2); // Grow on eat
                                 if (typeof createExplosion === 'function') createExplosion(this.x, this.y, "#8e44ad", 5);
                                 // Visual: shrink enemy? can't easily.
                             }
@@ -576,14 +606,16 @@ class BlackHole {
         }
     }
 
-    draw(ctx) {
+    // Also for a partner's hole, of which online only the netView fields are known.
+    static draw(ctx, { x, y, radius, belt }) {
+        const rotation = viewNow() * 0.006; // 0.1 per frame
         ctx.save();
-        ctx.translate(this.x, this.y);
-        ctx.rotate(this.rotation);
+        ctx.translate(x, y);
+        ctx.rotate(rotation);
 
         // Event Horizon
         ctx.beginPath();
-        ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
         ctx.fillStyle = "#000";
         ctx.fill();
         ctx.strokeStyle = "#8e44ad";
@@ -594,28 +626,24 @@ class BlackHole {
         ctx.beginPath();
         ctx.shadowBlur = 20;
         ctx.shadowColor = "#8e44ad";
-        ctx.arc(0, 0, this.radius * 1.2, 0, Math.PI * 2, false);
+        ctx.arc(0, 0, radius * 1.2, 0, Math.PI * 2, false);
         ctx.strokeStyle = "rgba(142, 68, 173, 0.5)";
         ctx.stroke();
 
         // Particles sucking in (Visual effect)
         for (let i = 0; i < 3; i++) {
-            const r = this.radius + Math.random() * 50;
+            const r = radius + Math.random() * 50;
             const a = Math.random() * Math.PI * 2;
             ctx.fillStyle = "#fff";
             ctx.fillRect(Math.cos(a) * r, Math.sin(a) * r, 2, 2);
         }
 
         // c31: Asteroid Belt Visuals
-        const active = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-        if (active.includes('c31')) {
+        if (belt) {
             const numRocks = 5;
             for (let i = 0; i < numRocks; i++) {
-                // Counter-rotate or sync-rotate check?
-                // Using 'i' for distribute
-                // Use this.rotation for spin
-                const angle = this.rotation + (i * ((Math.PI * 2) / numRocks));
-                const rockDist = this.radius * 2;
+                const angle = rotation + (i * ((Math.PI * 2) / numRocks));
+                const rockDist = radius * 2;
                 ctx.beginPath();
                 ctx.arc(Math.cos(angle) * rockDist, Math.sin(angle) * rockDist, 5 + (i % 2) * 2, 0, Math.PI * 2);
                 ctx.fillStyle = "#795548"; // Earth Brown

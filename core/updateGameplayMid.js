@@ -30,6 +30,12 @@ import { killMemoryShard, getMemoryShardColor, MEMORYSHARD_RADIUS } from './syst
 import { updateGoldDrops, spawnGoldDrop, killGoldDrop } from './systems/goldDropSystem.js';
 import { updateHolyMasks, spawnHolyMask, killHolyMask, HOLYMASK_RADIUS } from './systems/holyMaskSystem.js';
 import { updateCompanions } from './systems/companionSystem.js';
+import { tickOwnView, tickView } from './systems/netView.js';
+import { tickLook } from './systems/projectileLooks.js';
+import {
+    updateStatusEffects, updateEnemy, dealt, cheatsDeath, evades, tookHit, hasRune, runeHolder, freeze, fireMult, isBleeding,
+    touchDamage,
+} from './systems/statusEffects.js';
 
 // Versus: beat between the opponent's KO and the victory screen (2 s). A
 // frame count, not a setTimeout: the server's gameOver is only bound to its
@@ -41,7 +47,7 @@ const VERSUS_WIN_FRAMES = 120;
 // partner ghost never falls locally: the server decides, snapshots tell.
 function _player2Fell() {
     const p2 = runState.player2;
-    if (!p2 || p2.isDead || p2._ghost) return;
+    if (!p2 || p2.isDead || p2._ghost || cheatsDeath(p2)) return;
     p2.isDead = true; p2.hp = 0;
     if (runState.isVersusMode) {
         createExplosion(p2.x, p2.y, '#fff');
@@ -56,6 +62,34 @@ function _player2Fell() {
     createExplosion(p2.x, p2.y, '#3b82f6');
     if (typeof audioManager !== 'undefined') audioManager.playHeroExclamation(p2.type, 'failure');
     showNotification(runState.isAICompanionMode ? 'Ally down! Stand on marker to revive.' : 'P2 down! Stand on marker to revive.');
+}
+
+// Thornmail (Altar p3): whoever touches the player takes damage back. Through
+// applyDamage, so that it respects isInvincible and customOnDamage.
+function _thornmail(player, enemy, ownsEnemy) {
+    if (!(player.thornmailTimer > 0)) return;
+    if (ownsEnemy) applyDamage(enemy, 20, { label: 'Thornmail', color: '#2ecc71', noFloatText: true, sfx: null });
+    createExplosion(player.x, player.y, '#2ecc71');
+    floatingTexts.push(FloatingText.acquire(player.x, player.y - 40, "REFLECT", "#2ecc71", 16));
+}
+
+// An enemy runs into a player who is invincible (Iron Will and others): the
+// enemy takes the damage. Same for P1 and P2.
+function _touchInvincible(player, enemy, ownsEnemy) {
+    // Frostbite Armor (Altar c2)
+    if (player.hasFrostbiteArmor) {
+        freeze(enemy, 180); // 3s Freeze
+        floatingTexts.push(FloatingText.acquire(enemy.x, enemy.y - 40, "FROZEN", "#aaddff", 16));
+    }
+    createExplosion(player.x, player.y, '#95a5a6');
+    if (!ownsEnemy) return;
+    // Iron Thorn: Iron Will heals 1 HP per Bleed stack on whoever touches it
+    if (player.type === 'metal' && isBleeding(enemy) && runeHolder('cv_ror_thr_metal')) {
+        player.hp = Math.min(player.maxHp, player.hp + enemy._thornBleedStacks);
+    }
+    enemy.hp -= 5;
+    const angle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+    enemy.x += Math.cos(angle) * 20; enemy.y += Math.sin(angle) * 20;
 }
 
 // True Golden Mask (story wave 90): the run-long stat boost.
@@ -257,6 +291,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     }
                 }
             } else if (runState.player2._snapshotAt) {
+                tickView(runState.player2);
                 const _p2buf = runState.player2._snapBuf;
                 if (_p2buf && _p2buf.length >= 2) {
                     // Past the newest snapshot → extrapolate (≤100 ms) instead of
@@ -284,6 +319,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
         }
         updateRevivalMarkers();
     }
+    if (runState.isOnlineGuest) tickOwnView(runState.player);
 
     // Online: interpolate ghost entities between buffered snapshots; reconcile own player; flush input
     if (runState.isOnlineMode && runState.gameRunning && !runState.gamePaused) {
@@ -333,6 +369,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 p.x = _last.x + (p.velocity?.x || 0) * _dt;
                 p.y = _last.y + (p.velocity?.y || 0) * _dt;
             }
+            if (!p._netTwin) tickLook(p, p._mine ? runState.player : runState.player2);
         });
         // Drop orphan projectiles once render time has passed their last buffered
         // server position — they've finished their visible flight to impact.
@@ -765,7 +802,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
         // server arena is flat, so running local life / arena-obstacle / arena-bounds
         // kills here would clip them early at client-only obstacles. Render only.
         if (proj._ghost) continue;
-        if (proj.life !== null && proj.life <= 0) {
+        if (proj.dead || (proj.life !== null && proj.life <= 0)) {
             Projectile.release(proj);
             projectiles.splice(index, 1);
             continue;
@@ -780,6 +817,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
 
                 if (Math.hypot(p2.x - proj.x, p2.y - proj.y) < p2.radius + proj.radius) {
                     p2.hp -= proj.damage;
+                    tookHit(p2, proj.damage);
                     floatingTexts.push(FloatingText.acquire(p2.x, p2.y - 40, proj.damage.toFixed(0), "#ff0000", 25));
                     proj.dead = true; // Mark dead
                     createExplosion(proj.x, proj.y, proj.color);
@@ -841,6 +879,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     if (!runState.player2._ghost) {
                         const dmg = proj.damage * (1 - runState.player2.damageReduction);
                         runState.player2.hp -= dmg;
+                        tookHit(runState.player2, dmg);
                         floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 40, Math.ceil(dmg), "#ff4444", 25));
                         if (runState.player2.hp <= 0) _player2Fell();
                     }
@@ -856,7 +895,10 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             if (proj.dead) { Projectile.release(proj); projectiles.splice(index, 1); continue; }
         }
 
-        if (arena.checkCollision(proj.x, proj.y, proj.radius)) {
+        // A player's field that stands still (Miasma, frost zone, the CRESCENDO
+        // ring) is no shot: a wall or the arena's edge inside it does not end it.
+        const isField = !proj.isEnemy && proj.velocity.x === 0 && proj.velocity.y === 0;
+        if (!isField && arena.checkCollision(proj.x, proj.y, proj.radius)) {
             if (proj.isExplosive) {
                 const _cands = queryEnemiesNear(proj.x, proj.y, 100);
                 for (let _ci = 0; _ci < _cands.length; _ci++) {
@@ -898,6 +940,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     if (Math.abs(diff) < Math.PI / 3) {
                         if (p2.hp > 0) {
                             p2.hp -= att.damage;
+                            tookHit(p2, att.damage);
                             att.hitList.push(pid);
                             createExplosion(p2.x, p2.y, att.color);
                             floatingTexts.push(FloatingText.acquire(p2.x, p2.y - 40, att.damage.toFixed(0), "#ff0000", 25));
@@ -945,6 +988,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     if (!runState.player2._ghost) { // online: the server deals it
                         const dmg = att.damage * (1 - runState.player2.damageReduction);
                         runState.player2.hp -= dmg;
+                        tookHit(runState.player2, dmg);
                         floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 40, Math.ceil(dmg), "#ff4444", 25));
                         if (runState.player2.hp <= 0) _player2Fell();
                     }
@@ -1025,6 +1069,8 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
         });
     }
 
+    if (!_isHitStopped) updateStatusEffects();
+
     // Lift enemy-projectile vs player(s) collision OUT of the
     // per-enemy inner sweep. Each enemy projectile collides with the
     // player exactly once regardless of how many enemies are on screen,
@@ -1052,8 +1098,9 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             const _finalDmg = _proj.damage * _bonuses.defenseMult;
             const _dmgTaken = _finalDmg * (1 - runState.player.damageReduction);
 
-            if (!runState.player.isInvincible) {
+            if (!runState.player.isInvincible && !evades(runState.player, _dmgTaken)) {
                 runState.player.hp -= _dmgTaken;
+                tookHit(runState.player, _dmgTaken);
                 recordPlayerDamage(runState.player, _proj.shooterType || 'PROJECTILE', _dmgTaken);
                 audioManager.play('damage');
                 floatingTexts.push(FloatingText.acquire(runState.player.x, runState.player.y - 20, Math.ceil(_dmgTaken), '#e74c3c', 20));
@@ -1079,8 +1126,11 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             const _pDistP2 = Math.hypot(_proj.x - runState.player2.x, _proj.y - runState.player2.y);
             if (_pDistP2 < runState.player2.radius + _proj.radius) {
                 const _p2Dmg = _proj.damage * (1 - runState.player2.damageReduction);
-                runState.player2.hp -= _p2Dmg;
-                floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 20, Math.ceil(_p2Dmg), '#e74c3c', 20));
+                if (!evades(runState.player2, _p2Dmg)) {
+                    runState.player2.hp -= _p2Dmg;
+                    tookHit(runState.player2, _p2Dmg);
+                    floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 20, Math.ceil(_p2Dmg), '#e74c3c', 20));
+                }
                 createExplosion(runState.player2.x, runState.player2.y, _proj.color);
                 Projectile.release(_proj);
                 projectiles.splice(_pi, 1);
@@ -1134,7 +1184,8 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             enemy._zoneRefreshAt = runState.frame + 4;
         }
 
-        if (!_isHitStopped && !enemy._ghost) enemy.update();
+
+        if (!_isHitStopped && !enemy._ghost) updateEnemy(enemy);
         // enemy.draw + hit-flash overlay moved to dedicated draw pass after
         // this loop. The hit-flash decrement stays here since
         // it's state mutation; the visual is drawn below at the new flash value.
@@ -1148,19 +1199,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
         if (dist - enemy.radius - runState.player.radius < 0 && !runState.player.isDashing) {
             // Invincibility Check
             if (runState.player.invincibleTimer > 0) {
-                // Frostbite Armor (Altar c2)
-                if (runState.player.hasFrostbiteArmor) {
-                    enemy.frozenTimer = 180; // 3s Freeze
-                    floatingTexts.push(FloatingText.acquire(enemy.x, enemy.y - 40, "FROZEN", "#aaddff", 16));
-                }
-
-                // Reflect damage?
-                createExplosion(runState.player.x, runState.player.y, '#95a5a6');
-                if (_ownsEnemy) {
-                    enemy.hp -= 5;
-                    const angle = Math.atan2(enemy.y - runState.player.y, enemy.x - runState.player.x);
-                    enemy.x += Math.cos(angle) * 20; enemy.y += Math.sin(angle) * 20;
-                }
+                _touchInvincible(runState.player, enemy, _ownsEnemy);
                 continue; // Skip damage
             }
 
@@ -1181,7 +1220,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 continue; // No collision damage
             }
 
-            let dmgTaken = 1 * (1 - runState.player.damageReduction);
+            let dmgTaken = touchDamage(enemy) * (1 - runState.player.damageReduction);
 
             // Speedster Explosion
             if (enemy.subType === 'SPEEDSTER') {
@@ -1194,14 +1233,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 if (_ownsEnemy) enemy.hp = 0; // Suicide
             }
 
-            // Thornmail (Altar p3) — : route reflect damage through
-            // applyDamage so it respects isInvincible + customOnDamage on
-            // the enemy. Keeps the original "REFLECT" pop + explosion.
-            if (runState.player.thornmailTimer > 0) {
-                if (_ownsEnemy) applyDamage(enemy, 20, { label: 'Thornmail', color: '#2ecc71', noFloatText: true, sfx: null });
-                createExplosion(runState.player.x, runState.player.y, '#2ecc71');
-                floatingTexts.push(FloatingText.acquire(runState.player.x, runState.player.y - 40, "REFLECT", "#2ecc71", 16));
-            }
+            _thornmail(runState.player, enemy, _ownsEnemy);
 
             if (!runState.player.isInvincible) {
                 // Hook: Custom pre-damage check (for Shields etc)
@@ -1209,9 +1241,11 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 if (runState.player.customOnDamage) {
                     damagePrevented = runState.player.customOnDamage(dmgTaken);
                 }
+                damagePrevented ||= evades(runState.player, dmgTaken);
 
                 if (!damagePrevented) {
                     runState.player.hp -= dmgTaken;
+                    tookHit(runState.player, dmgTaken);
                     recordPlayerDamage(runState.player, enemy.subType || 'ENEMY', dmgTaken);
                     audioManager.play('damage');
                     if (runState.isChaosShuffleMode) checkChaosEvent('HIT');
@@ -1238,11 +1272,17 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
         // ghost — its own client + the server own its HP / death state.
         if ((runState.isCoopMode || runState.isAICompanionMode) && runState.player2 && !runState.player2._ghost && !runState.player2.isDead && !runState.player2.isInvincible) {
             const distP2 = Math.hypot(runState.player2.x - enemy.x, runState.player2.y - enemy.y);
-            if (distP2 - enemy.radius - runState.player2.radius < 0 && !runState.player2.isDashing) {
-                let p2Dmg = 1 * (1 - runState.player2.damageReduction);
+            if (distP2 - enemy.radius - runState.player2.radius < 0 && !runState.player2.isDashing && runState.player2.invincibleTimer > 0) {
+                _touchInvincible(runState.player2, enemy, _ownsEnemy);
+            } else if (distP2 - enemy.radius - runState.player2.radius < 0 && !runState.player2.isDashing && !runState.player2.inRealmShift) {
+                let p2Dmg = touchDamage(enemy) * (1 - runState.player2.damageReduction);
                 if (enemy.subType === 'SPEEDSTER') { p2Dmg = 20 * (1 - runState.player2.damageReduction); enemy.hp = 0; }
-                runState.player2.hp -= p2Dmg;
-                floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 20, Math.ceil(p2Dmg), '#e74c3c', 20));
+                _thornmail(runState.player2, enemy, _ownsEnemy);
+                if (!runState.player2.customOnDamage?.(p2Dmg) && !evades(runState.player2, p2Dmg)) {
+                    runState.player2.hp -= p2Dmg;
+                    tookHit(runState.player2, p2Dmg);
+                    floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 20, Math.ceil(p2Dmg), '#e74c3c', 20));
+                }
                 if (runState.player2.transformActive) { runState.player2.transformActive = false; runState.player2.currentForm = 'NONE'; }
                 const a2 = Math.atan2(enemy.y - runState.player2.y, enemy.x - runState.player2.x);
                 if (!(enemy instanceof Boss)) { enemy.x += Math.cos(a2) * 20; enemy.y += Math.sin(a2) * 20; }
@@ -1345,10 +1385,14 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 floatingTexts.push(FloatingText.acquire(enemy.x, enemy.y - 40, "FROZEN", "#aaddff", 16));
             }
 
+            if (_shooter.type === 'fire') finalDamage *= fireMult(enemy);
+
+            const _hpBefore = enemy.hp;
             enemy.hp -= finalDamage;
+            finalDamage = dealt(enemy, _hpBefore, finalDamage);
             enemy.hitFlashTimer = 6;
             audioManager.play('enemy_damage');
-            if (enemy.hp <= 0 && enemy.hp + finalDamage > 0) {
+            if (enemy.hp <= 0 && _hpBefore > 0) {
                 enemy.lastHitBy = 'PROJECTILE';
                 enemy.killer = proj.owner || runState.player;
             }
@@ -1376,8 +1420,9 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 for (let _si = 0; _si < _splashCands.length; _si++) {
                     const nearby = _splashCands[_si];
                     if (Math.hypot(nearby.x - proj.x, nearby.y - proj.y) < 100) {
+                        const _nearBefore = nearby.hp;
                         nearby.hp -= proj.damage;
-                        if (nearby.hp <= 0 && nearby.hp + proj.damage > 0) {
+                        if (nearby.hp <= 0 && _nearBefore > 0) {
                             nearby.lastHitBy = 'PROJECTILE';
                             nearby.killer = proj.owner || runState.player;
                         }
@@ -1428,12 +1473,15 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 let diff = angleToEnemy - att.angle;
                 while (diff < -Math.PI) diff += Math.PI * 2; while (diff > Math.PI) diff -= Math.PI * 2;
                 if (Math.abs(diff) < Math.PI / 3) {
+                    const _hpBefore = enemy.hp;
                     if (_ownsEnemy) enemy.hp -= att.damage;
+                    const _dealt = dealt(enemy, _hpBefore, att.damage);
                     enemy.hitFlashTimer = 6;
-                    if (enemy.hp <= 0 && enemy.hp + att.damage > 0) {
+                    if (enemy.hp <= 0 && _hpBefore > 0) {
                         enemy.lastHitBy = 'MELEE';
                         enemy.killer = att.owner || runState.player;
                     }
+                    if (_ownsEnemy) att.owner?.onMeleeHit?.(enemy); // Void: executions
                     if (runState.isTutorialMode) TutorialMode.onMelee();
 
                     // Melee impact — heavier thud
@@ -1445,14 +1493,14 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     floatingTexts.push(FloatingText.acquire(
                         enemy.x,
                         enemy.y - 20,
-                        Math.floor(att.damage) + (isCrit ? '!' : ''),
+                        Math.floor(_dealt) + (isCrit ? '!' : ''),
                         isCrit ? '#f1c40f' : '#fff',
                         isCrit ? 35 : 20
                     ));
 
-                    runState.currentRunStats.damageDealt += att.damage; // Track Damage
-                    saveData.global.totalDamage += att.damage;
-                    bumpDamageSource('melee', att.damage);
+                    runState.currentRunStats.damageDealt += _dealt; // Track Damage
+                    saveData.global.totalDamage += _dealt;
+                    bumpDamageSource('melee', _dealt);
                     createExplosion(enemy.x, enemy.y, att.color); att.hitList.push(enemy._id);
                     if (_ownsEnemy && !(enemy instanceof Boss)) { enemy.x += Math.cos(angleToEnemy) * 50; enemy.y += Math.sin(angleToEnemy) * 50; }
                 }
@@ -1477,7 +1525,9 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             // P2's / the online guest's kills fed the host's combo.
             const _killer = (runState.isCoopMode && enemy.killer) ? enemy.killer : runState.player;
             if (_killer.addCombo) _killer.addCombo();
-            if (_killer.onKill) _killer.onKill();
+            if (_killer.onKill) _killer.onKill(enemy);
+            // The AI companion earns no XP, but its own on-kill effect (Lifebloom …) works
+            if (runState.isAICompanionMode && enemy.killer && enemy.killer !== _killer) enemy.killer.onKill?.(enemy);
             // Save-side rewards (achievements, kill stats, card + mask drops).
             // Online they are per player: each client grants its own from the
             // server's `kill` event (killListener) instead.
@@ -1571,7 +1621,11 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 // Mutator: No Regen suppresses the gold drop (the only run-drop we have).
                 const noRegenActive = (runState.isDailyMode || runState.isWeeklyMode)
                     && runState.activeMutators.some(m => m.id === 'NO_REGEN');
-                if (!noRegenActive && runState.rng() < 0.3) spawnGoldDrop(runState, enemy.x, enemy.y);
+                if (!noRegenActive && runState.rng() < 0.3) {
+                    spawnGoldDrop(runState, enemy.x, enemy.y);
+                    // Cold Hard Cash: frozen enemies drop twice as much
+                    if (enemy.frozenTimer > 0 && hasRune(_killer, 'cv_ch_i')) spawnGoldDrop(runState, enemy.x, enemy.y);
+                }
 
                 enemies.splice(eIndex, 1);
                 if (!runState.bossActive) runState.enemiesKilledInWave++;
@@ -1592,7 +1646,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
     // + screen shake lives in _drawGameplayPost (driven by isPlayerDying +
     // playerDeathTimer). Photo mode skips this entirely (caller-side gate)
     // so the death sequence pauses with the rest of the world.
-    if (runState.player.hp <= 0 && !runState.player.isDead) {
+    if (runState.player.hp <= 0 && !runState.player.isDead && !cheatsDeath(runState.player)) {
         if (!runState.isVersusMode && (runState.isCoopMode || runState.isAICompanionMode) && runState.player2 && !runState.player2.isDead) {
             // Co-op / AI companion: P1 dies but P2 is alive — drop revival marker.
             runState.player.isDead = true;

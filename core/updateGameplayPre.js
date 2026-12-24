@@ -12,6 +12,7 @@
 import { runState, hazardTargets } from '../RunState.js';
 import { isPhotoMode } from '../Camera.js';
 import { spawnPowerUp } from './systems/powerUpSystem.js';
+import { cheatsDeath } from './systems/statusEffects.js';
 // Explicit import replaces the retired `window.FloatingText`
 // shim. Binding is identical to the former global (named export === shim value).
 import { FloatingText } from '../Entities/FloatingText.js';
@@ -163,7 +164,7 @@ function _updateGameplayPre(deltaTime) {
                         runState.currentRunStats.damageTaken += 5;
                         floatingTexts.push(FloatingText.acquire(runState.player.x, runState.player.y - 20, "STORM!", "#3498db", 20));
                     }
-                    if (runState.player.hp <= 0) gameOver();
+                    if (runState.player.hp <= 0 && !cheatsDeath(runState.player)) gameOver();
                 }
             }
 
@@ -189,7 +190,7 @@ function _updateGameplayPre(deltaTime) {
                     runState.player.hp -= 2; // Lose 2 HP per second
                     audioManager.play('damage');
                 }
-                if (runState.player.hp <= 0) {
+                if (runState.player.hp <= 0 && !cheatsDeath(runState.player)) {
                     runState.currentObjective.state = 'FAILED';
                     gameOver();
                 }

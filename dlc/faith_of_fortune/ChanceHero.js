@@ -4,7 +4,58 @@ import { Projectile } from '../../Entities/Projectile.js';
 // GoldDrop class removed in — replaced by spawnGoldDrop ECS helper.
 import { runState } from '../../RunState.js';
 import { spawnGoldDrop } from '../../core/systems/goldDropSystem.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
 import { viewNow } from '../../core/viewClock.js';
+import { lightFire } from '../../core/systems/burningGround.js';
+import { harm, hasRune, insideDreamscape, revelationAt, runeHolder } from '../../core/systems/statusEffects.js';
+import { karmaHeal, luckFromRegen, regenFromLuck } from './karma.js';
+
+const TIERS = ['BAD', 'MEH', 'GOOD', 'DIAMOND', 'JACKPOT']; // slot results, worst first
+
+/** A die rolls as fast as it flies. */
+function spin(die) {
+    const v = die.velocity;
+    die._rotation = (die._rotation || 0) + Math.hypot(v.x, v.y) * 0.05 + (die._spinSpeed || 0.1) * 0.5;
+}
+
+// What the shots look like (core/systems/projectileLooks.js)
+const DIE = {
+    sent: ['_face', '_spinSpeed'],
+    step: spin,
+    draw(p, ctx) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p._rotation || 0);
+        const size = p.radius * 2;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = p.color;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(-p.radius, -p.radius, size, size);
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-p.radius, -p.radius, size, size);
+        ctx.fillStyle = (p.color === '#ffffff' || p.color === '#fff') ? '#000000' : p.color;
+        const dotSize = size / 5;
+        const q = size / 4;
+        const face = p._face || 1;
+        if (face % 2 === 1) ctx.fillRect(-dotSize / 2, -dotSize / 2, dotSize, dotSize);
+        if (face > 1) {
+            ctx.fillRect(-q - dotSize / 2, -q - dotSize / 2, dotSize, dotSize);
+            ctx.fillRect(q - dotSize / 2, q - dotSize / 2, dotSize, dotSize);
+        }
+        if (face > 3) {
+            ctx.fillRect(q - dotSize / 2, -q - dotSize / 2, dotSize, dotSize);
+            ctx.fillRect(-q - dotSize / 2, q - dotSize / 2, dotSize, dotSize);
+        }
+        if (face === 6) {
+            ctx.fillRect(-q - dotSize / 2, -dotSize / 2, dotSize, dotSize);
+            ctx.fillRect(q - dotSize / 2, -dotSize / 2, dotSize, dotSize);
+        }
+        ctx.restore();
+    },
+};
+registerLooks({ DICE: DIE, EXPLOSIVE_DICE: DIE });
 
 // Chance (Magenta) Hero Logic
 // Playstyle: High Risk, RNG, Luck Manipulation
@@ -17,8 +68,8 @@ class ChanceHero {
         player.damageMultiplier = 1.0;
 
         // Unique Attribute: Luck (0 to 100 scale)
-        player.luck = 10;
-        player.critChance = 0.1; // Base 10%
+        player.luck = 10 + (player.stats.luck || 0) + (hasRune(player, 'ch1') ? 10 : 0);
+        player.critChance = 0.1 + (player.stats.critChance || 0) + (hasRune(player, 'ch2') ? 0.1 : 0);
         player.critMultiplier = 2.0; // Big crits
 
         // Resource: Tokens (for Special?) or just Cooldown
@@ -32,6 +83,8 @@ class ChanceHero {
 
         // Form Name
         player.getFormName = function () { return 'JACKPOT'; };
+
+
 
         // Slots State
         player.slotMachine = {
@@ -47,34 +100,35 @@ class ChanceHero {
     }
 
     static checkConvergence(player, id) {
-        if (typeof has === 'function') return has(id);
-        if (window.player && window.player.upgradeList) return window.player.upgradeList.includes(id);
-        return false;
+        return hasRune(player, id);
     }
+
+    // Karma: what Luck gives in regeneration comes back as Luck.
+    static luckOf(player) {
+        return player.luck + (hasRune(player, 'cv_s_ch') ? luckFromRegen(regenFromLuck(player.luck)) : 0);
+    }
+
+    // Lucky Ray: one tier better while Revelation is active.
+    static slotResult(outcome) {
+        if (!runeHolder('cv_ror_lit_chance') || !revelationAt()) return outcome;
+        return TIERS[Math.min(TIERS.length - 1, TIERS.indexOf(outcome) + 1)];
+    }
+
 
     static getSkillTreeWeights() {
         return { CHANCE_LUCK: 0.30, CRIT: 0.20, DAMAGE: 0.15, SPEED: 0.15, COOLDOWN: 0.10, PROJECTILE: 0.10 };
     }
 
     static getSkillNodeDetails(type, val, desc) {
-        if (type === 'CHANCE_LUCK') return { val: 10, desc: "+10 Luck" };
+        if (type === 'CHANCE_LUCK') return { val: 1, desc: "+1 Luck" };
         if (type === 'PROJECTILE') return { val: 1, desc: "+1 Projectile" };
         return { val, desc };
     }
 
     // SKILL TREE: Permanent Meta-Progression
     static applySkillNode(base, node) {
-        if (node.type === 'CHANCE_LUCK') base.luck = (base.luck || 10) + (node.value || 10);
-        if (node.type === 'PROJECTILE') base.extraProjectiles = (base.extraProjectiles || 0) + (node.value || 1);
-
-        // Standard Stats
-        if (node.type === 'CRIT') base.critChance = (base.critChance || 0) + 0.1;
-        if (node.type === 'DAMAGE') base.damageMultiplier = (base.damageMultiplier || 1) + 0.2;
-        if (node.type === 'SPEED') base.speedMultiplier = (base.speedMultiplier || 1) + 0.1;
-        if (node.type === 'COOLDOWN') base.cooldownMultiplier = (base.cooldownMultiplier || 1) - 0.1;
-
-        // Ensure values are numbers
-        if (typeof base.extraProjectiles !== 'number') base.extraProjectiles = 0;
+        if (node.type === 'CHANCE_LUCK') base.luck = (base.luck || 0) + node.value;
+        if (node.type === 'PROJECTILE') base.extraProjectiles += node.value;
     }
 
     // LEVEL UP: Per-Run Upgrades
@@ -146,6 +200,8 @@ class ChanceHero {
         const _w = world ?? window._world;
         const { frame, wave, showNotification, createExplosion, audioManager, goldDrops } = _w ?? {};
         // Convergence Updates
+
+        if ((frame ?? window.frame) % 60 === 0) karmaHeal(player, ChanceHero.luckOf(player));
 
         // Golden Magnet (cv_ch_m)
         const hasMagnet = ChanceHero.checkConvergence(player, 'cv_ch_m');
@@ -345,9 +401,7 @@ class ChanceHero {
         else if (outcome === 'GOOD') {
             // Heal Full + Gold
             player.hp = player.maxHp;
-            if (typeof goldDrops !== 'undefined') {
-                for (let i = 0; i < 50; i++) spawnGoldDrop(runState, player.x, player.y);
-            }
+            for (let i = 0; i < 50; i++) spawnGoldDrop(runState, player.x, player.y);
         }
         else if (outcome === 'DIAMOND') {
             // 60s Invincibility
@@ -389,9 +443,8 @@ class ChanceHero {
         if (outcome === 'JACKPOT') {
             // Screen Wipe Damage
             if (typeof enemies !== 'undefined') enemies.forEach(e => {
-                e.hp -= 7777;
+                harm(e, 7777, player);
                 createExplosion(e.x, e.y, "#ff00ff", 20);
-                if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
             });
             if (typeof saveData !== 'undefined') {
                 saveData.global.chance_jackpots = (saveData.global.chance_jackpots || 0) + 1;
@@ -410,9 +463,7 @@ class ChanceHero {
             // Heal
             player.hp = Math.min(player.maxHp, player.hp + 50);
             // Drop Gold
-            if (typeof goldDrops !== 'undefined') {
-                for (let i = 0; i < 10; i++) spawnGoldDrop(runState, player.x, player.y);
-            }
+            for (let i = 0; i < 10; i++) spawnGoldDrop(runState, player.x, player.y);
         }
         else if (outcome === 'DIAMOND') {
             // Invincibility + Damage Buff
@@ -439,19 +490,20 @@ class ChanceHero {
 
         // RNG Damage logic
         const minDmg = 1;
-        const maxDmg = 500 * (1 + (player.luck / 100));
-        let baseDmg = ChanceHero.roll(maxDmg, player.luck, minDmg);
+        const luck = ChanceHero.luckOf(player);
+        const maxDmg = 500 * (1 + (luck / 100));
+        // Skill tree, shop, hard mode and level-ups raise what the dice roll
+        const power = player.stats.rangeDmg / BASE_HERO_STATS.chance.rangeDmg * player.damageMultiplier;
+        let baseDmg = ChanceHero.roll(maxDmg, luck, minDmg) * power;
+        const jackpotDice = hasRune(player, 'ch3');
 
         const hasHotStreak = ChanceHero.checkConvergence(player, 'cv_ch_f');
 
         // Crit Logic
         let isCrit = false;
-        if (Math.random() < player.critChance + (player.luck / 200)) {
+        if (Math.random() < player.critChance + (luck / 200)) {
             baseDmg *= player.critMultiplier;
             isCrit = true;
-            if (hasHotStreak) {
-                // Leave fire trail or create explosion
-            }
         }
 
         const radius = Math.max(5, Math.min(15, baseDmg / 20)); // Size based on damage
@@ -497,7 +549,10 @@ class ChanceHero {
                 proj._spinSpeed = (Math.random() - 0.5) * 0.4;
                 proj._isExplosive = isExplosive;
                 proj._isJackpotForm = isJackpotForm;
+                proj._hotStreak = isCrit && hasHotStreak;
+                const lucky777 = jackpotDice && Math.random() < 0.01;
                 proj.onHit = function (enemy) {
+                    if (lucky777) ChanceHero.hit777(player, enemy, dieDmg);
                     if (this._isExplosive) {
                         if (typeof createExplosion !== 'undefined') createExplosion(this.x, this.y, '#ff0000', 60);
                         if (typeof enemies !== 'undefined') {
@@ -524,49 +579,23 @@ class ChanceHero {
                     v.y *= 0.94;
                     this.x += v.x;
                     this.y += v.y;
-                    const currentSpeed = Math.hypot(v.x, v.y);
-                    this._rotation = (this._rotation || 0) + currentSpeed * 0.05 + ((this._spinSpeed || 0.1) * 0.5);
+                    if (this._hotStreak && this.life % 3 === 0) lightFire(player, this.x, this.y, 30, 90);
+                    spin(this);
                     const l = this.life;
                     if (l !== null) this.life = l - 1;
-                };
-                proj.draw = function () {
-                    const ctx = window.ctx;
-                    if (!ctx) return;
-                    ctx.save();
-                    ctx.translate(this.x, this.y);
-                    ctx.rotate(this._rotation || 0);
-                    const size = this.radius * 2;
-                    ctx.shadowBlur = 10;
-                    ctx.shadowColor = this.color;
-                    ctx.fillStyle = '#fff';
-                    ctx.fillRect(-this.radius, -this.radius, size, size);
-                    ctx.shadowBlur = 0;
-                    ctx.strokeStyle = this.color;
-                    ctx.lineWidth = 2;
-                    ctx.strokeRect(-this.radius, -this.radius, size, size);
-                    ctx.fillStyle = (this.color === '#ffffff' || this.color === '#fff') ? '#000000' : this.color;
-                    const dotSize = size / 5;
-                    const q = size / 4;
-                    const face = this._face || 1;
-                    if (face % 2 === 1) ctx.fillRect(-dotSize / 2, -dotSize / 2, dotSize, dotSize);
-                    if (face > 1) {
-                        ctx.fillRect(-q - dotSize / 2, -q - dotSize / 2, dotSize, dotSize);
-                        ctx.fillRect(q - dotSize / 2, q - dotSize / 2, dotSize, dotSize);
-                    }
-                    if (face > 3) {
-                        ctx.fillRect(q - dotSize / 2, -q - dotSize / 2, dotSize, dotSize);
-                        ctx.fillRect(-q - dotSize / 2, q - dotSize / 2, dotSize, dotSize);
-                    }
-                    if (face === 6) {
-                        ctx.fillRect(-q - dotSize / 2, -dotSize / 2, dotSize, dotSize);
-                        ctx.fillRect(q - dotSize / 2, -dotSize / 2, dotSize, dotSize);
-                    }
-                    ctx.restore();
                 };
             }
         }
 
         player.rangeCooldown = player.stats.rangeCd * player.cooldownMultiplier;
+    }
+
+    // Jackpot rune: 777 times the damage, on a boss at most what the slot machine's jackpot does.
+    static hit777(player, enemy, dmg) {
+        enemy.hp -= Math.min(dmg * 777, enemy.isBoss ? 7777 : Infinity) - dmg; // the die itself still hits
+        if (enemy.hp <= 0) { enemy.killer = player; enemy.lastHitBy = 'PROJECTILE'; }
+        createExplosion(enemy.x, enemy.y, '#ff00ff', 40);
+        floatingTexts.push(FloatingText.acquire(enemy.x, enemy.y - 45, '777', '#ff00ff', 32));
     }
 
     static useSpecial(player, world) {
@@ -591,11 +620,11 @@ class ChanceHero {
         // Luck 0: Standard
         // Luck 100: Bad 0%, Meh 30%, Good 40%, Diamond 20%, Jackpot 10%
 
-        const pBad = 0.20 - (player.luck * 0.002);
-        const pMeh = 0.50 - (player.luck * 0.002);
-        const pGood = 0.20 + (player.luck * 0.002);
-        const pDiamond = 0.09 + (player.luck * 0.001);
-        const pJackpot = 0.01 + (player.luck * 0.001);
+        const luck = ChanceHero.luckOf(player);
+        const pMeh = 0.50 - (luck * 0.002);
+        const pGood = 0.20 + (luck * 0.002);
+        const pDiamond = 0.09 + (luck * 0.001);
+        const pJackpot = 0.01 + (luck * 0.001);
 
         // Normalize if needed, but simple cumulative check is easier
         const roll = Math.random();
@@ -625,14 +654,16 @@ class ChanceHero {
             if (Math.random() < 0.5) outcome = 'JACKPOT';
         }
 
-        player.slotMachine.outcome = outcome;
+        player.slotMachine.outcome = ChanceHero.slotResult(outcome);
 
-        // Trigger Cooldown
-        player.specialCooldown = player.specialMaxCooldown;
+        // Trigger Cooldown. Lucky Dream: half of it inside a Dreamscape
+        const dreamt = runeHolder('cv_ror_drm_chance') && insideDreamscape(player.x, player.y);
+        player.specialCooldown = player.specialMaxCooldown * (dreamt ? 0.5 : 1);
     }
 
     // Draw pass (camera transform active): lucky symbols orbiting in JACKPOT form.
     static draw(player, ctx) {
+
         if (!player.transformActive || player.currentForm !== 'JACKPOT') return;
         const symbols = ['7', '💎', '🔔', '🍒'];
         ctx.save();
@@ -768,7 +799,7 @@ window.HERO_LOGIC['chance'].onGainGold = function (player, amount) {
         if (typeof enemies !== 'undefined') {
             enemies.forEach(e => {
                 if (Math.hypot(e.x - player.x, e.y - player.y) < 300) {
-                    e.stunTimer = 60; // 1s stun
+                    e.frozenTimer = Math.max(e.frozenTimer || 0, 60); // 1s stun
                     if (typeof createExplosion !== 'undefined') createExplosion(e.x, e.y, "#ffff00", 5);
                 }
             });

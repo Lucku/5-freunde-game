@@ -791,10 +791,8 @@ function testProjectileExplosiveParity() {
 // Tests 17-19 — Phase 3c — Per-feature melee parity (bridge path).
 //   Gates against leaf-module regressions before retiring
 //   `_processMeleeAttacks` from the legacy `_tick` path under phase 3h.
-//   Melee swipes live in `runState.meleeAttacks` / `_world.meleeAttacks`
-//   / `global.meleeAttacks` (shared plain array — Enemy.js installs no
-//   sentinel for melee). Bridge path reads via bare-name global lookup
-//   inside `core/updateGameplayMid.js:1201`.
+//   Melee swipes live in `_world.meleeAttacks`; the bridge aliases it to the
+//   bare name `meleeAttacks` that `core/updateGameplayMid.js` reads.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function _injectMeleeSwipe(gs, opts = {}) {
@@ -822,11 +820,9 @@ function _injectMeleeSwipe(gs, opts = {}) {
         false,                             // isCrit
         p1,                                // owner = P1 (swipe follows)
     );
-    // Wire swipe into every reference path the leaf module consults.
-    gs._world.meleeAttacks = gs._world.meleeAttacks || [];
+    // Where Player.melee() puts it. The bridge must hand this list to the shared
+    // code; this test used to wire the globals itself and hid that it did not.
     gs._world.meleeAttacks.push(swipe);
-    global.meleeAttacks = gs._world.meleeAttacks;
-    if (global.runState) global.runState.meleeAttacks = gs._world.meleeAttacks;
     return { e, swipe };
 }
 

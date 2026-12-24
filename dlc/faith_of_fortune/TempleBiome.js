@@ -1,3 +1,4 @@
+import { FloatingText } from '../../Entities/FloatingText.js';
 import { runState } from '../../RunState.js';
 // Temple of Balance Biome Logic
 // Associated with Spirit Hero
@@ -80,7 +81,7 @@ class TempleBiome {
             if (dist >= s.r) continue;
             if (player.hp < player.maxHp) {
                 player.hp += 5;
-                if (typeof createTextEffect !== 'undefined') createTextEffect(player.x, player.y - 20, "+5 HP", "#00ff00");
+                floatingTexts.push(FloatingText.acquire(player.x, player.y - 20, '+5 HP', '#00ff00', 16));
             }
             // Spirit Hero Synergy
             if (player.innerPeace !== undefined && player.innerPeace < player.maxInnerPeace) {

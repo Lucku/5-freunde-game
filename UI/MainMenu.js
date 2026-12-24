@@ -2,8 +2,9 @@
 // buttons. Layout and colours are in main-menu.css, the markup is in game.html.
 
 import { drawHeroSprite } from '../Utils.js';
-import { getMenuHeroes, countHeroesInOtherDLCs, getHeroProfile, rosterColumns, readableColor, luminance } from './heroRoster.js';
-import { menuIcon, hasMenuIcon } from './menuIcons.js';
+import { getMenuHeroes, countHeroesInOtherDLCs, getHeroProfile, rosterColumns } from './heroRoster.js';
+import { fillIcons } from './menuIcons.js';
+import { heroSymbol, heroColor, setMenuHero } from './menuKit.js';
 
 // Base values of the chosen hero: [label, stat, value that fills the bar].
 const STATS = [['Health', 'hp', 120], ['Speed', 'speed', 5.5], ['Ranged', 'rangeDmg', 45], ['Melee', 'meleeDmg', 150]];
@@ -13,17 +14,12 @@ const $ = id => document.getElementById(id);
 const saveOf = hero => window.saveData?.[hero];
 const selectedHero = () => window.selectedHeroType || 'fire';
 
-function heroSymbol(hero) {
-    const emoji = BASE_HERO_STATS[hero]?.icon;
-    return !hasMenuIcon(hero) && emoji ? `<span class="mm-icon">${emoji}</span>` : menuIcon(hero);
-}
-
 class MainMenuUI {
     constructor() {
         this._tiles = new Map(); // hero → its button
         this._shownHero = null;
         if (typeof document === 'undefined') return;
-        document.querySelectorAll('#start-screen [data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', menuIcon(el.dataset.icon)));
+        fillIcons(document);
         document.fonts?.load('1em Archivo').catch(() => {}); // ready before the loading screen ends
     }
 
@@ -62,7 +58,7 @@ class MainMenuUI {
             tile.type = 'button';
             tile.className = 'hero-tile';
             tile.dataset.hero = h;
-            tile.style.setProperty('--tile', readableColor(BASE_HERO_STATS[h].color));
+            tile.style.setProperty('--tile', heroColor(h));
             tile.innerHTML = `${heroSymbol(h)}<span class="hero-tile-name">${getHeroProfile(h).name}</span><span class="hero-tile-marks"></span>`;
             tile.onclick = () => this.selectHero(h);
             // Start loading the hero's DLC while the pointer is still on the way.
@@ -99,11 +95,7 @@ class MainMenuUI {
 
     _renderHero(hero) {
         const stats = BASE_HERO_STATS[hero], profile = getHeroProfile(hero), save = saveOf(hero) || {};
-        const color = readableColor(stats.color);
-        const menu = $('start-screen');
-        menu.style.setProperty('--hero', color);
-        // White and yellow would flood the text with light.
-        menu.style.setProperty('--glow', `${Math.round(Math.max(0.15, 0.42 - 0.32 * luminance(color)) * 100)}%`);
+        setMenuHero(hero);
 
         $('menu-hero-name').textContent = profile.name;
         $('menu-hero-origin').textContent = [this._storyDLC(hero)?.name || 'One of the five friends', profile.difficulty].filter(Boolean).join(', ');

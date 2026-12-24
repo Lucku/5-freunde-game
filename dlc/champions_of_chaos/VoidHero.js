@@ -1,6 +1,35 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { runState } from '../../RunState.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { freeze, harm, hasRune } from '../../core/systems/statusEffects.js';
+
+// Echoes repeat a slash in front of Void: the first after 200 ms, each further
+// one 100 ms later, with part of its damage.
+const ECHO_DELAY = 12, ECHO_GAP = 6, ECHO_REACH = 70, ECHO_RADIUS = 80, ECHO_DAMAGE = 0.25, ECHO_FADE = 12;
+const RING_FRAMES = 50; // a corruption ring grows and fades
+const SLASH_STEP = 30;
+
+// What the shots and fields look like (core/systems/projectileLooks.js)
+registerLooks({
+    GLITCH_BOLT: {
+        draw(p, ctx) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            const s = p.radius;
+            ctx.fillStyle = p.color;
+            ctx.shadowColor = p.color;
+            ctx.shadowBlur = 10;
+            ctx.fillRect(-s / 2, -s / 2, s, s);
+            if (Math.random() < 0.3) {
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(-s, -s / 2, s * 0.5, s);
+            }
+            ctx.restore();
+        },
+    },
+});
 
 // Void Reaver (Entropy) Hero Logic
 // Name: VOID
@@ -15,10 +44,9 @@ if (typeof BASE_HERO_STATS !== 'undefined') {
             speed: 4.5,
             rangeDmg: 15,
             meleeDmg: 120,
-            rangeCd: 180, // Much slower (3s)
+            rangeCd: 120, // Much slower (2s)
             meleeCd: 30, // Very fast melee
-            meleeRadiusMult: 1.5, // Base large swipe
-            projectileSpeed: 5, // Very Slow
+            projectileSpeed: 3, // Very Slow
             projectileSize: 5,
             knockback: 5
         };
@@ -67,7 +95,7 @@ window.HERO_LOGIC['void'] = {
     },
 
     getSkillNodeDetails: function (type, value, desc) {
-        if (type === 'BIG_DASH') return { val: 0.10, desc: "+10% Dash Speed" };
+        if (type === 'BIG_DASH') return { val: 0.03, desc: "+3% Dash Speed" };
         if (type === 'RIFT_SIZE') return { val: 0.05, desc: "+5% Rift Size" };
         return { val: value, desc: desc };
     },
@@ -108,16 +136,12 @@ window.HERO_LOGIC['void'] = {
         // Base Stats
         player.damageMultiplier = 1.2;
         player.speedMultiplier = 1.2;
-        player.stats.meleeCd = 0.5; // Fast attacks
-        player.stats.meleeRadiusMult = player.stats.meleeRadiusMult || 1.5; // Big swipes (allow tree growth)
-        player.meleeRadius = 150; // Explicit Base, overrides default connection to Mult until Level Up scales it
-
-        // Enforce Decoy Pacing
-        player.stats.rangeCd = 120;
-        player.stats.projectileSpeed = 3;
+        player.meleeRadius = 150 * (player.stats.meleeRadiusMult || 1) * (hasRune(player, 'v2') ? 1.25 : 1);
+        if (hasRune(player, 'v1')) player.meleeMaxCooldown *= 0.9;
+        player.dashSpeedMult = player.stats.dashSpeedMult || 1;
 
         // Custom Properties
-        player.echoes = []; // Stored clones
+        player.echoes = []; // Slashes about to repeat: { angle, delay, x, y, life }
         player.inRealmShift = false;
         player.realmShiftTimer = 0;
         player.riftColor = "#00bcd4"; // Cyan/Glitch Blue
@@ -150,13 +174,21 @@ window.HERO_LOGIC['void'] = {
         };
 
         // Hooks
-        player.customMelee = () => this.meleeAttack(player);
+        player.customMelee = (angle) => this.riftSlash(player, angle);
+        player.onMeleeHit = (e) => {
+            if (!this.execute(player, e) && runState.rng() < 0.3) freeze(e, 30); // glitch stun
+        };
         player.customSpecial = () => this.useSpecial(player);
         player.getAIInput = (p, c, t) => this.getAIInput(p, c, t);
 
         // Passive Projectile Override
         player.shoot = () => this.shootBolt(player);
 
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            echoes: [['x', 'y', 'angle', '-delay', '-life']],
+            _corruptionRings: [['x', 'y', '+age']],
+        };
         player.customDraw = (ctx) => { this.draw(player, ctx); player.drawBody(); };
         player.customUpdate = (dx, dy) => {
             this.update(player, dx, dy);
@@ -175,7 +207,7 @@ window.HERO_LOGIC['void'] = {
         // Use standard find nearest logic or random
         const angle = player.aimAngle;
         const speed = player.stats.projectileSpeed;
-        const dmg = player.stats.rangeDmg * player.damageMultiplier;
+        const dmg = player.stats.rangeDmg * player.damageMultiplier * (player.transformActive ? player.stats.ultModifiers.damage : 1);
         const size = player.stats.projectileSize;
 
         // Projectile Count
@@ -204,155 +236,87 @@ window.HERO_LOGIC['void'] = {
                     const l = this.life;
                     if (l !== null) this.life = l - 1;
                 };
-                proj.draw = function () {
-                    const ctx = window.ctx;
-                    if (!ctx) return;
-                    ctx.save();
-                    ctx.translate(this.x, this.y);
-                    const s = this.radius;
-                    ctx.fillStyle = this.color;
-                    ctx.shadowColor = this.color;
-                    ctx.shadowBlur = 10;
-                    ctx.fillRect(-s / 2, -s / 2, s, s);
-                    if (Math.random() < 0.3) {
-                        ctx.fillStyle = '#fff';
-                        ctx.fillRect(-s, -s / 2, s * 0.5, s);
-                    }
-                    ctx.restore();
-                };
             }
             player.rangeCooldown = player.stats.rangeCd * player.cooldownMultiplier;
         }
     },
 
-    meleeAttack: function (player, world) {
-        const _w = world ?? window._world;
-        const { enemies, projectiles, floatingTexts, audioManager, saveData, createExplosion } = _w ?? {};
-        // 1. Main Attack: Dimensional Slash
-        // Visual: Dash forward slightly + Screen Cut effect
-        const mx = player.lastMoveX || 1;
-        const my = player.lastMoveY || 0;
-        const angle = Math.atan2(my, mx);
+    // Kernel Panic (v3) below 15 % HP, Null Freeze (c32) below 25 % if frozen.
+    // Glitch (c34): an execution throws lightning. Returns true if it killed.
+    execute: function (player, e) {
+        let threshold = 0;
+        if (hasRune(player, 'v3')) threshold = 0.15;
+        if (hasRune(player, 'c32') && e.frozenTimer > 0) threshold = 0.25;
+        if (e.isBoss || e.hp <= 0 || e.hp >= e.maxHp * threshold) return false;
 
-        // Dash
-        player.x += Math.cos(angle) * 30;
-        player.y += Math.sin(angle) * 30;
-
-        if (audioManager) audioManager.play('melee_void');
-
-        // Altar Checks
-        const active = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-        const has = (id) => active.includes(id);
-
-        // Damage Area
-        if (typeof enemies !== 'undefined') {
-            enemies.forEach(e => {
-                const dist = Math.hypot(e.x - player.x, e.y - player.y);
-                const radius = player.meleeRadius || 150;
-                if (dist < radius) { // Large area
-                    // Directional check (180 degree cone)
-                    const angToEnemy = Math.atan2(e.y - player.y, e.x - player.x);
-                    let diff = angToEnemy - angle;
-                    while (diff < -Math.PI) diff += Math.PI * 2;
-                    while (diff > Math.PI) diff -= Math.PI * 2;
-
-                    if (Math.abs(diff) < Math.PI / 1.5) { // Cone
-                        const dmg = 50 * player.damageMultiplier;
-
-                        // EXECUTE LOGIC (v3 + c32)
-                        let executeThreshold = 0;
-                        if (has('v3')) executeThreshold = 0.15; // 15% Default Execute
-                        // c32: Null Freeze (Ice + Void)
-                        if (has('c32') && e.frozenTimer > 0) executeThreshold = 0.25; // 25% if Frozen
-
-                        let executed = false;
-                        if (!e.isBoss && e.hp < e.maxHp * executeThreshold) {
-                            e.hp = -9999;
-                            executed = true;
-                            if (typeof saveData !== 'undefined') {
-                                saveData.global.void_execute_count = (saveData.global.void_execute_count || 0) + 1;
-                            }
-                            if (typeof FloatingText !== 'undefined') floatingTexts.push(FloatingText.acquire(e.x, e.y - 60, "DELETE", "#ff0000", 30));
-                        } else {
-                            e.hp -= dmg;
-                        }
-
-                        // c34: Glitch (Lightning + Void) - Chain Lightning on Execute
-                        if (executed && has('c34')) {
-                            if (typeof projectiles !== 'undefined') {
-                                for (let k = 0; k < 3; k++) {
-                                    const a = Math.random() * Math.PI * 2;
-                                    projectiles.push(Projectile.acquire(
-                                        e.x, e.y,
-                                        { x: Math.cos(a) * 10, y: Math.sin(a) * 10 },
-                                        30, '#ffff00', 4, 'friend', 0
-                                    ));
-                                }
-                            }
-                        }
-
-                        // Digital Glitch Stun
-                        if (Math.random() < 0.3) e.frozenTimer = 30;
-
-                        if (typeof floatingTexts !== 'undefined' && !executed) {
-                            floatingTexts.push(FloatingText.acquire(e.x, e.y - 40, dmg.toFixed(0), "#00bcd4", 25));
-                        }
-
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                    }
-                }
-            });
+        harm(e, e.hp, player);
+        e.lastHitBy = 'MELEE';
+        if (typeof saveData !== 'undefined') {
+            saveData.global.void_execute_count = (saveData.global.void_execute_count || 0) + 1;
         }
-
-        // VFX
-        if (typeof createExplosion !== 'undefined') {
-            // Slash effect
-            for (let i = 0; i < 10; i++) {
-                const px = player.x + Math.cos(angle) * (i * 10);
-                const py = player.y + Math.sin(angle) * (i * 10);
-                createExplosion(px, py, "#00bcd4", 2);
+        floatingTexts.push(FloatingText.acquire(e.x, e.y - 60, "DELETE", "#ff0000", 30));
+        if (hasRune(player, 'c34')) {
+            for (let k = 0; k < 3; k++) {
+                const a = runState.rng() * Math.PI * 2;
+                const spark = Projectile.acquire(e.x, e.y, { x: Math.cos(a) * 10, y: Math.sin(a) * 10 }, 30, '#ffff00', 4, 'friend', 0);
+                spark.owner = player;
+                projectiles.push(spark);
             }
         }
-
-        // 2. PASSIVE HOOK: Echoes
-        // "Projectile Count" = Number of Echoes
-        const count = 1 + (player.extraProjectiles || 0);
-
-        for (let i = 0; i < count; i++) {
-            // Create an Echo that delayed attacks
-            setTimeout(() => {
-                this.spawnEcho(player, angle, i);
-            }, 200 + (i * 100));
-        }
-
-        return true; // We handled melee
+        return true;
     },
 
-    spawnEcho: function (player, angle, index, world) {
-        const _w = world ?? window._world;
-        const { enemies, floatingTexts, createExplosion } = _w ?? {};
-        // Visual: Ghostly slash at random offset
-        const offsetX = (Math.random() - 0.5) * 100;
-        const offsetY = (Math.random() - 0.5) * 100;
-        const x = player.x + offsetX;
-        const y = player.y + offsetY;
+    // Rift Slash: every swing steps forward and leaves Echoes behind, one more
+    // per extra projectile.
+    riftSlash: function (player, angle) {
+        const x = player.x + Math.cos(angle) * SLASH_STEP;
+        const y = player.y + Math.sin(angle) * SLASH_STEP;
+        if (!arena.checkCollision(x, y, player.radius)) { player.x = x; player.y = y; }
 
-        // VFX
-        if (typeof createExplosion !== 'undefined') createExplosion(x, y, "rgba(255, 255, 255, 0.5)", 5);
+        for (let i = 0; i <= (player.extraProjectiles || 0); i++) {
+            player.echoes.push({ angle, delay: ECHO_DELAY + i * ECHO_GAP, life: ECHO_FADE });
+        }
+    },
 
-        // Damage
-        if (typeof enemies !== 'undefined') {
-            enemies.forEach(e => {
-                const dist = Math.hypot(e.x - x, e.y - y);
-                if (dist < 80) {
-                    const dmg = 30 * player.damageMultiplier;
-                    e.hp -= dmg;
-                    if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                    if (typeof floatingTexts !== 'undefined') {
-                        floatingTexts.push(FloatingText.acquire(e.x, e.y - 40, "ECHO " + dmg.toFixed(0), "#ccc", 20));
-                    }
-                }
-            });
+    tickEchoes: function (player) {
+        for (let i = player.echoes.length - 1; i >= 0; i--) {
+            const echo = player.echoes[i];
+            if (echo.delay > 0) {
+                if (--echo.delay === 0) this.strikeEcho(player, echo);
+            } else if (--echo.life <= 0) {
+                player.echoes.splice(i, 1);
+            }
+        }
+    },
+
+    strikeEcho: function (player, echo) {
+        const offset = () => (runState.rng() - 0.5) * 60;
+        echo.x = player.x + Math.cos(echo.angle) * ECHO_REACH + offset();
+        echo.y = player.y + Math.sin(echo.angle) * ECHO_REACH + offset();
+        createExplosion(echo.x, echo.y, 'rgba(255, 255, 255, 0.5)', 5);
+
+        const dmg = player.stats.meleeDmg * player.damageMultiplier * ECHO_DAMAGE;
+        enemies.forEach(e => {
+            if (e.hp <= 0 || Math.hypot(e.x - echo.x, e.y - echo.y) >= ECHO_RADIUS + (e.radius || 0)) return;
+            harm(e, dmg, player);
+            floatingTexts.push(FloatingText.acquire(e.x, e.y - 40, `ECHO ${dmg.toFixed(0)}`, '#ccc', 20));
+        });
+    },
+
+    drawEchoes: function (player, ctx) {
+        for (const echo of player.echoes) {
+            if (echo.delay > 0) continue;
+            const fade = echo.life / ECHO_FADE;
+            ctx.save();
+            ctx.translate(echo.x, echo.y);
+            ctx.rotate(echo.angle);
+            ctx.globalAlpha = fade * 0.8;
+            ctx.strokeStyle = '#00bcd4';
+            ctx.lineWidth = 6 * fade;
+            ctx.beginPath();
+            ctx.arc(0, 0, ECHO_RADIUS * (1.1 - fade * 0.3), -Math.PI / 3, Math.PI / 3);
+            ctx.stroke();
+            ctx.restore();
         }
     },
 
@@ -379,26 +343,30 @@ window.HERO_LOGIC['void'] = {
         return true;
     },
 
-    // Draw pass (camera transform active): ENTROPY corruption rings.
+    // Draw pass (camera transform active): Echoes, ENTROPY corruption rings.
     draw: function (player, ctx) {
+        this.drawEchoes(player, ctx);
         if (!player.transformActive || !player._corruptionRings) return;
         ctx.save();
         ctx.lineWidth = 3; ctx.shadowBlur = 10; ctx.shadowColor = '#00bcd4';
-        player._corruptionRings.forEach(r => {
-            if (r.alpha <= 0) return;
-            ctx.strokeStyle = `rgba(0,188,212,${r.alpha})`;
-            ctx.beginPath(); ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2); ctx.stroke();
-        });
+        for (const { x, y, age } of player._corruptionRings) {
+            if (age >= RING_FRAMES) continue;
+            ctx.strokeStyle = `rgba(0,188,212,${1 - age / RING_FRAMES})`;
+            ctx.beginPath(); ctx.arc(x, y, 20 + age * 8, 0, Math.PI * 2); ctx.stroke();
+        }
         ctx.restore();
     },
 
     update: function (player, dx, dy, world) {
         const _w = world ?? window._world;
         const { enemies, frame, createExplosion, showNotification } = _w ?? {};
+        this.tickEchoes(player);
+
         // 1. ENTROPY Form Logic (Level 10 Transformation)
         if (player.transformActive) {
             if (player.currentForm !== 'ENTROPY') player.currentForm = 'ENTROPY';
             player.entropyTimer = (player.entropyTimer || 0) - 1;
+            const power = player.damageMultiplier * player.stats.ultModifiers.damage;
 
             // Glitch particles
             if (Math.random() < 0.2 && typeof createExplosion !== 'undefined') {
@@ -408,9 +376,9 @@ window.HERO_LOGIC['void'] = {
             // Corruption wave ring every 2s
             if ((frame ?? window.frame) % 120 === 0) {
                 player._corruptionRings = player._corruptionRings || [];
-                player._corruptionRings.push({ x: player.x, y: player.y, radius: 20, alpha: 1.0 });
+                player._corruptionRings.push({ x: player.x, y: player.y, age: 0 });
                 if (enemies) {
-                    const waveDmg = 40 * (player.damageMultiplier || 1);
+                    const waveDmg = 40 * power;
                     enemies.forEach(e => {
                         if (e.hp > 0 && Math.hypot(e.x - player.x, e.y - player.y) < 300) {
                             e.hp -= waveDmg;
@@ -423,8 +391,7 @@ window.HERO_LOGIC['void'] = {
 
             // Corruption rings: drawn in draw(), aged here.
             if (player._corruptionRings) {
-                player._corruptionRings = player._corruptionRings.filter(r => r.alpha > 0);
-                player._corruptionRings.forEach(r => { r.radius += 8; r.alpha -= 0.02; });
+                player._corruptionRings = player._corruptionRings.filter(r => ++r.age < RING_FRAMES);
             }
 
             // System Corruption AoE (boosted: every 8 frames, 20% instant-delete < 50% HP)
@@ -432,8 +399,7 @@ window.HERO_LOGIC['void'] = {
                 enemies.forEach(e => {
                     const dist = Math.hypot(e.x - player.x, e.y - player.y);
                     if (dist < 200) {
-                        const dmg = 20 * (player.damageMultiplier || 1);
-                        e.hp -= dmg;
+                        e.hp -= 20 * power;
                         if (typeof FloatingText !== 'undefined' && Math.random() < 0.3) {
                             floatingTexts.push(FloatingText.acquire(e.x, e.y - 30, "CORRUPT", "#ff0000", 16));
                         }
@@ -453,7 +419,7 @@ window.HERO_LOGIC['void'] = {
                 if (enemies) {
                     enemies.forEach(e => {
                         if (e.glitched && e.hp > 0) {
-                            e.hp -= 200 * (player.damageMultiplier || 1);
+                            e.hp -= 200 * power;
                             if (typeof createExplosion !== 'undefined') createExplosion(e.x, e.y, '#fff', 25);
                             e.glitched = false;
                             if (e.hp <= 0) { if (typeof player.onKill === 'function') player.onKill(e); killCount++; }

@@ -1,4 +1,7 @@
 import { computeCollectionBonuses } from '../core/collectionBonuses.js';
+import { openPage, sentence } from './menuKit.js';
+
+const TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum'];
 
 class CollectionUI {
     getCollectionBonuses(targetType) {
@@ -6,8 +9,7 @@ class CollectionUI {
     }
 
     openCollection() {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('collection-screen').style.display = 'flex';
+        openPage('collection-screen');
         this.renderCollection();
         if (window.setUIState) window.setUIState('COLLECTION');
     }
@@ -21,79 +23,23 @@ class CollectionUI {
         const container = document.getElementById('collection-grid');
         if (!container || typeof COLLECTOR_CARDS === 'undefined') return;
 
-        container.innerHTML = '';
-
-        // Helper: hex color → "r,g,b" string for CSS custom properties
-        const hexRgb = hex => {
-            const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-            return m ? `${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)}` : '180,180,180';
-        };
-
-        const TIER_LABELS = ['BRONZE', 'SILVER', 'GOLD', 'PLAT'];
-        const TIER_NUMS   = ['I', 'II', 'III', 'IV'];
-
-        // Overall progress
         const allKeys = Object.keys(COLLECTOR_CARDS);
-        const owned   = allKeys.filter(k => saveData.collection.includes(k)).length;
-        const fillPct = allKeys.length ? (owned / allKeys.length * 100) : 0;
+        const has = key => saveData.collection.includes(key);
+        document.getElementById('coll-progress-label').textContent = `${allKeys.filter(has).length} / ${allKeys.length}`;
 
-        const fillEl  = document.getElementById('coll-progress-fill');
-        const labelEl = document.getElementById('coll-progress-label');
-        if (fillEl)  fillEl.style.width  = fillPct + '%';
-        if (labelEl) labelEl.textContent = `${owned} of ${allKeys.length} cards discovered`;
-
-        // Discover unique enemy types preserving insertion order
-        const types = [...new Set(
-            allKeys
-                .map(k => { const m = k.match(/^(.*)_\d+$/); return m?.[1]; })
-                .filter(Boolean)
-        )];
-
-        types.forEach(type => {
-            if (!COLLECTOR_CARDS[`${type}_1`]) return;
-
-            const tiers      = [1, 2, 3, 4].filter(i => !!COLLECTOR_CARDS[`${type}_${i}`]);
-            const setOwned   = tiers.filter(i => saveData.collection.includes(`${type}_${i}`)).length;
-            const isComplete = setOwned === tiers.length;
-
-            const setEl = document.createElement('div');
-            setEl.className = 'coll-set' + (isComplete ? ' set-complete' : '');
-            setEl.innerHTML = `
-                <div class="coll-set-header">
-                    <span class="coll-set-name">${type.replace(/_/g, ' ')}</span>
-                    <span class="coll-set-progress${isComplete ? ' prog-complete' : ''}">${setOwned}&thinsp;/&thinsp;${tiers.length}</span>
-                </div>
-                <div class="coll-set-cards"></div>
-            `;
-
-            const cardsRow = setEl.querySelector('.coll-set-cards');
-
-            tiers.forEach(i => {
-                const key      = `${type}_${i}`;
-                const card     = COLLECTOR_CARDS[key];
-                const unlocked = saveData.collection.includes(key);
-                const rgb      = hexRgb(card.color);
-
-                const cardEl = document.createElement('div');
-                cardEl.className = `coll-card card-tier-${i} ${unlocked ? 'unlocked' : 'locked'}`;
-                cardEl.style.setProperty('--card-rgb', rgb);
-
-                cardEl.innerHTML = `
-                    <div class="coll-card-top">
-                        <span class="coll-card-tier-label">${TIER_LABELS[i - 1]}</span>
-                        <span class="coll-card-tier-num">${TIER_NUMS[i - 1]}</span>
-                    </div>
-                    <div class="coll-card-body">
-                        <div class="coll-card-icon">${unlocked ? TIER_NUMS[i - 1] : '?'}</div>
-                        <div class="coll-card-name">${unlocked ? card.name : '???'}</div>
-                        <div class="coll-card-desc">${unlocked ? card.desc : (card.chance * 100).toFixed(2) + '% drop'}</div>
-                    </div>
-                `;
-                cardsRow.appendChild(cardEl);
-            });
-
-            container.appendChild(setEl);
-        });
+        // One panel per enemy type, in the order of the data.
+        const types = [...new Set(allKeys.map(k => k.match(/^(.*)_\d+$/)?.[1]).filter(Boolean))];
+        container.innerHTML = types.filter(type => COLLECTOR_CARDS[`${type}_1`]).map(type => {
+            const keys = [1, 2, 3, 4].map(i => `${type}_${i}`).filter(key => COLLECTOR_CARDS[key]);
+            const found = keys.filter(has).length;
+            return `<section class="coll-set m-card">
+                <h2 class="m-h2">${sentence(type)}<small class="${found === keys.length ? 'is-gold' : ''}">${found} / ${keys.length}</small></h2>
+                ${keys.map(key => {
+                    const card = COLLECTOR_CARDS[key], tier = Number(key.at(-1));
+                    return `<p class="coll-card${has(key) ? ' unlocked' : ''}" style="--tier: ${card.color}"><b>${TIERS[tier - 1]}</b><span>${has(key) ? card.desc : `Drop chance ${(card.chance * 100).toFixed(2)}%`}</span></p>`;
+                }).join('')}
+            </section>`;
+        }).join('');
     }
 }
 

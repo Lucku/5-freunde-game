@@ -1,6 +1,11 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { Projectile } from '../../Entities/Projectile.js';
 import { viewNow } from '../../core/viewClock.js';
+import {
+    applyBleed, arcFrom, harm, hasRune, heroInPlay, holdReduction, markReflected, reveal, runeHolder,
+} from '../../core/systems/statusEffects.js';
+
+const FRAGMENT_TURN = 0.15; // radians per frame, Echo Chamber
 
 // Mirror Hero Logic
 // Color: Marine Blue (#1a5276)
@@ -117,8 +122,9 @@ window.HERO_LOGIC['mirror'] = {
 
         player.shieldActive    = false;
         player.shieldTimer     = 0;
-        player.shieldDuration  = player.stats.shieldDuration || 180;
-        player.reflectDmgMult  = 1.5;
+        player.shieldDuration  = (player.stats.shieldDuration || 180) * (hasRune(player, 'mr3') ? 1.5 : 1);
+        player.reflectDmgMult  = (player.stats.reflectDmgMult || 1.5) + (hasRune(player, 'mr2') ? 0.25 : 0);
+        if (hasRune(player, 'mr1')) player.cooldownMultiplier *= 0.9;
         player.shatterFragments = player.stats.shatterFragments || 6;
 
         player.damageMultiplier = 1.0;
@@ -139,32 +145,18 @@ window.HERO_LOGIC['mirror'] = {
 
         player.getFormName = function () { return 'REFRACTION'; };
 
-        // REFRACTION breaks if you take damage (consistent with "lasts until you take a hit")
-        // Plate Glass convergence (cv_dod_mir_metal): -30% damage taken while shield active.
-        const origTakeDamage = player.takeDamage ? player.takeDamage.bind(player) : null;
-        if (origTakeDamage) {
-            player.takeDamage = function (amount, ...args) {
-                let amt = amount;
-                if (typeof amt === 'number' && player.shieldActive) {
-                    const _alt = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-                    if (_alt.includes('cv_dod_mir_metal')) amt = amt * 0.7;
-                }
-                const wasRefracting = player.transformActive && player.currentForm === 'REFRACTION';
-                const result = origTakeDamage(amt, ...args);
-                if (wasRefracting && typeof amount === 'number' && amount > 0) {
-                    player.transformActive = false;
-                    player.currentForm = 'NONE';
-                    player.shieldActive = false;
-                    player.shieldTimer = 0;
-                    if (typeof showNotification === 'function') showNotification("REFRACTION SHATTERED", "#888");
-                    if (typeof createExplosion === 'function') createExplosion(player.x, player.y, '#aed6f1', 40);
-                }
-                return result;
-            };
-        }
+        // REFRACTION breaks on any hit; update() ends its shield with it
+        player.onDamaged = function () {
+            if (player.transformActive && player.currentForm === 'REFRACTION') {
+                player.transformActive = false;
+                player.currentForm = 'NONE';
+            }
+        };
 
         player.customSpecial = () => _self.useSpecial(player);
         player.customUpdate = (dx, dy) => { _self.update(player, dx, dy); return false; };
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = { shieldActive: true };
         // Draw-pass hook: the Mirror Shield aura + REFRACTION orbiting panels were
         // drawn from update() via window.ctx, so the draw-phase canvas clear wiped
         // them — activating the special showed no shield visual. customDraw runs in
@@ -228,7 +220,7 @@ window.HERO_LOGIC['mirror'] = {
             // Fire Shatter shard
             this._fireShatterShard(player);
 
-            player.specialCooldown = 720; // 12s base
+            player.specialCooldown = 720 * player.cooldownMultiplier; // 12s base
             player.setupSpecial();
             return false; // don't apply default cooldown logic again
         }
@@ -247,9 +239,10 @@ window.HERO_LOGIC['mirror'] = {
             { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed },
             dmg, '#aed6f1', 9, 'mirror', 0, false
         );
-        shard._isShatterShard = true;
-        shard._shatterFragments = player.shatterFragments || 6;
-        shard._owner = player;
+        shard.owner = player;
+        // Splits where it hits. (Looking for the hit in update() came too late:
+        // the hit itself had already used the shard up, so it never split.)
+        shard.onHit = () => this._spawnShatterFragments(shard, player);
         projectiles.push(shard);
         if (typeof audioManager !== 'undefined') audioManager.play('special_mirror');
     },
@@ -319,6 +312,16 @@ window.HERO_LOGIC['mirror'] = {
             player._lastAimAngle = player.aimAngle;
         }
 
+        // The form's shield ends with the form, whatever broke it
+        const refracting = player.transformActive && player.currentForm === 'REFRACTION';
+        if (player._refracting && !refracting) {
+            player.shieldActive = false;
+            player.shieldTimer = 0;
+            if (typeof showNotification === 'function') showNotification("REFRACTION SHATTERED", "#888");
+            if (typeof createExplosion === 'function') createExplosion(player.x, player.y, '#aed6f1', 40);
+        }
+        player._refracting = refracting;
+
         // Shield tick
         if (player.shieldActive) {
             player.shieldTimer--;
@@ -339,9 +342,14 @@ window.HERO_LOGIC['mirror'] = {
                         p.damage = (p.damage || 10) * (player.reflectDmgMult || 1.5) * (player.damageMultiplier || 1);
                         p.color = '#aed6f1';
                         p.type = 'mirror';
+                        p.owner = player;
+                        const dmg = p.damage; // `p` is a pool slot: it may hold another shot by then
+                        p.onHit = (e) => this._reflectedHit(player, e, dmg);
                         // Hydroflect convergence: reflected projectiles inherit Water's full knockback
-                        const _altR = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-                        if (_altR.includes('cv_dod_mir_water')) p.knockback = 20;
+                        if (hasRune(player, 'cv_dod_mir_water')) p.knockback = 20;
+                        // Mirror Sleep: +5 Lucidity for Dream
+                        const dreamer = runeHolder('cv_ror_drm_mirror') && heroInPlay('dream');
+                        if (dreamer) dreamer.lucidity = Math.min(dreamer.maxLucidity, dreamer.lucidity + 5);
 
                         // Heal small amount per reflect
                         if (typeof player.hp === 'number' && typeof player.maxHp === 'number') {
@@ -361,12 +369,11 @@ window.HERO_LOGIC['mirror'] = {
                     if (d < contactDist && !e._mirrorBurstTick) {
                         e._mirrorBurstTick = 30; // throttle
                         const dmg = (player.stats.meleeDmg || 140) * 0.8 * (player.damageMultiplier || 1);
-                        e.hp -= dmg;
+                        harm(e, dmg, player);
                         const ang = Math.atan2(e.y - player.y, e.x - player.x);
                         e.x += Math.cos(ang) * 30;
                         e.y += Math.sin(ang) * 30;
                         if (typeof createExplosion === 'function') createExplosion(e.x, e.y, '#aed6f1', 12);
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
                     }
                 });
             }
@@ -379,6 +386,9 @@ window.HERO_LOGIC['mirror'] = {
             }
         }
 
+        // Plate Glass: 30 % less damage behind the shield
+        holdReduction(player, '_plateGlassBonus', 0.3, player.shieldActive && hasRune(player, 'cv_dod_mir_metal'));
+
         // Tick mirror burst throttle
         if (enemies) {
             enemies.forEach(e => {
@@ -386,42 +396,53 @@ window.HERO_LOGIC['mirror'] = {
             });
         }
 
-        // Process Shatter shard impacts
+        // Echo Chamber: fragments that still curve
         if (typeof projectiles !== 'undefined' && enemies) {
-            for (let i = projectiles.length - 1; i >= 0; i--) {
-                const p = projectiles[i];
-                if (!p._isShatterShard || p._isEnemy) continue;
-                let exploded = false;
-                // Check enemy hit
-                for (const e of enemies) {
-                    if (e.hp <= 0) continue;
-                    if (Math.hypot(e.x - p.x, e.y - p.y) < (e.radius || 20) + p.radius) {
-                        exploded = true; break;
-                    }
-                }
-                if (exploded) {
-                    this._spawnShatterFragments(p);
-                    if (typeof Projectile !== 'undefined') Projectile.release(p);
-                    projectiles.splice(i, 1);
-                }
-            }
+            projectiles.forEach(p => {
+                if (p._homingFrames > 0) { p._homingFrames--; this._steerFragment(p, enemies); }
+            });
         }
 
         // Shield aura + REFRACTION panels now drawn in draw() (draw pass) — see
         // init(). Drawing here (update phase) was wiped by the draw-phase clear.
     },
 
-    _spawnShatterFragments: function (shard) {
-        if (typeof projectiles === 'undefined') return;
-        const count = shard._shatterFragments || 6;
-        const baseDmg = shard.damage * 0.6;
+    // What a reflected shot does besides its damage.
+    _reflectedHit: function (player, e, dmg) {
+        markReflected(e, 30);
+        if (hasRune(player, 'cv_ror_lit_mirror')) reveal(e, 180);          // Refracted Aurum
+        if (hasRune(player, 'cv_ror_thr_mirror')) applyBleed(e, player);   // Reflected Wound
+        if (hasRune(player, 'cv_dod_mir_lightning')) arcFrom(e, dmg * 0.5, player, 2, 200); // Capacitor
+    },
+
+    // Echo Chamber: turn towards the nearest enemy.
+    _steerFragment: function (p, enemies) {
+        let best = null, bestDist = Infinity;
+        enemies.forEach(e => {
+            const d = Math.hypot(e.x - p.x, e.y - p.y);
+            if (e.hp > 0 && d < bestDist) { best = e; bestDist = d; }
+        });
+        if (!best) return;
+        const v = p.velocity, a = Math.atan2(v.y, v.x), speed = Math.hypot(v.x, v.y);
+        const diff = Math.atan2(best.y - p.y, best.x - p.x) - a;
+        const turn = Math.atan2(Math.sin(diff), Math.cos(diff)); // shortest way round
+        const next = a + Math.max(-FRAGMENT_TURN, Math.min(FRAGMENT_TURN, turn));
+        v.x = Math.cos(next) * speed;
+        v.y = Math.sin(next) * speed;
+    },
+
+    _spawnShatterFragments: function (shard, player) {
+        const count = player.shatterFragments || 6;
+        const homing = hasRune(player, 'cv_dod_mir_air') ? 30 : 0;
         for (let i = 0; i < count; i++) {
             const a = (Math.PI * 2 / count) * i;
             const v = 8;
             const frag = Projectile.acquire(shard.x, shard.y,
                 { x: Math.cos(a) * v, y: Math.sin(a) * v },
-                baseDmg, '#aed6f1', 5, 'mirror', shard.knockback || 0, false);
+                shard.damage * 0.6, '#aed6f1', 5, 'mirror', shard.knockback || 0, false);
             frag.life = 60;
+            frag.owner = player;
+            frag._homingFrames = homing;
             projectiles.push(frag);
         }
         if (typeof createExplosion === 'function') {

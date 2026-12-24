@@ -10,6 +10,11 @@ import { HumanController } from './Entities/PlayerController.js'; // Was window.
 import { runState } from './RunState.js'; // Seeded RNG for deterministic crit/spread
 import { TutorialMode } from './TutorialMode.js';
 import { viewNow } from './core/viewClock.js';
+import { drawFires, lightFire, tickFires } from './core/systems/burningGround.js';
+import {
+    applyBleed, applyDrowsy, applyPoison, burn, drowsyStacks, evades, fireMult, hasRune, isRevealed, refreshDrowsy, reveal, slow,
+    tookHit,
+} from './core/systems/statusEffects.js';
 
 // Uniform Fisher–Yates over the seeded RNG. Replaces the biased
 // `sort(() => 0.5 - Math.random())` shuffle used for level-up options, which
@@ -74,7 +79,7 @@ class Player {
         this.biomeSpeedMod = 1;
 
         // Crit Stats
-        this.critChance = 0.05; // 5% base
+        this.critChance = 0.05 + (this.stats.critChance || 0); // 5% base + skill tree
         this.critMultiplier = 1.5; // 150% damage
 
         // Run Buff Tracking
@@ -126,6 +131,12 @@ class Player {
             }
         }
 
+        // Ability buff for everyone in play (The Unveiling)
+        this.empowerTimer = 0;
+        this.empowerMult = 1;
+
+        this.fires = []; // burning ground this player left behind
+
         // Physics State for Slippery
         this.vx = 0;
         this.vy = 0;
@@ -138,6 +149,7 @@ class Player {
         if (window.HERO_LOGIC && window.HERO_LOGIC[this.type]) {
             window.HERO_LOGIC[this.type].init(this);
         }
+        this.baseCritChance = this.critChance; // hero, skill tree and runes, without what the run adds
 
         // Input Controller
         if (this.isCPU) {
@@ -146,6 +158,15 @@ class Player {
         } else {
             this.controller = new HumanController(0); // Default to P1 Human
         }
+    }
+
+    /** `mult` times the damage for `frames`, on top of whatever else raises it. */
+    empower(mult, frames) {
+        if (this.empowerTimer <= 0) {
+            this.empowerMult = mult;
+            this.damageMultiplier *= mult;
+        }
+        this.empowerTimer = Math.max(this.empowerTimer, frames);
     }
 
     gainGold(amount) {
@@ -193,7 +214,6 @@ class Player {
 
         this.level++;
         this.maxXp = Math.floor(this.maxXp * 1.2);
-        const wasAlreadyLeveling = isLevelingUp;
         isLevelingUp = true;
 
         this.playLevelUpFx();
@@ -231,16 +251,6 @@ class Player {
             options = pool.slice(0, 2);
         }
 
-        // Co-op: if this is P2 and P1 is ALREADY showing a level-up screen, queue P2's
-        if (typeof isCoopMode !== 'undefined' && isCoopMode && this === window.player2 && wasAlreadyLeveling) {
-            isLevelingUp = false; // Undo — P2 will show after P1 closes
-            if (typeof p2LevelUpPending !== 'undefined') {
-                p2LevelUpPending = true;
-                p2LevelUpOptions = options;
-            }
-            return;
-        }
-
         // Online host: intercept level-up routing
         if (typeof isOnlineHost !== 'undefined' && isOnlineHost) {
             if (this === window.player2) {
@@ -256,7 +266,6 @@ class Player {
             }
         }
 
-        window.levelingUpPlayer = this; // Track which player is choosing
         if (typeof window._syncSoundBiomeMusic === 'function') window._syncSoundBiomeMusic();
         if (window.levelUpUI) {
             window.levelUpUI.showLevelUp(this, options);
@@ -405,13 +414,14 @@ class Player {
     takeDamage(amount) {
         const _w = this._world ?? window._world;
         const { audioManager, floatingTexts } = _w ?? {};
-        if (this.isInvincible) return;
+        if (this.isInvincible || evades(this, amount)) return;
 
         // Apply Defense
         let actualDamage = amount * (1 - this.damageReduction);
         if (actualDamage < 0) actualDamage = 0;
 
         this.hp -= actualDamage;
+        tookHit(this, actualDamage);
 
         if (actualDamage > 0) audioManager?.play('damage');
         floatingTexts?.push(FloatingText.acquire(this.x, this.y - 40, actualDamage.toFixed(0), "#ff0000", 25));
@@ -484,14 +494,11 @@ class Player {
                         const ep = Particle.acquire(ex, ey, j % 2 === 0 ? '#ff4500' : '#ffd700');
                         ep.life = 0.03; particles.push(ep);
                     }
-                    // Lingering Flame (f3)
-                    if (has('f3')) {
-                        setTimeout(() => createExplosion(ex, ey, '#e67e22'), 500);
-                    }
+                    if (has('f3')) lightFire(this, ex, ey, 60, 300); // Lingering Flame, 5 seconds
 
                     enemies.forEach(e => {
                         if (Math.hypot(e.x - ex, e.y - ey) < 80) {
-                            e.hp -= 50 * this.damageMultiplier;
+                            e.hp -= 50 * this.damageMultiplier * fireMult(e);
                             floatingTexts?.push(FloatingText.acquire(e.x, e.y - 20, "50", "#e74c3c", 20));
 
                             if (isThermal) {
@@ -505,7 +512,7 @@ class Player {
                             }
                             if (isPlasma) {
                                 createExplosion(e.x, e.y, '#ffff00');
-                                e.hp -= 20 * this.damageMultiplier;
+                                e.hp -= 20 * this.damageMultiplier * fireMult(e);
                             }
                         }
                     });
@@ -536,58 +543,14 @@ class Player {
                     createExplosion(this.x + Math.cos(wave * 1.1) * r * 0.4, this.y + Math.sin(wave * 1.1) * r * 0.4, '#3498db');
                 }, wave * 80);
             });
-            let pushForce = 200;
-            if (has('w2')) pushForce *= 1.3; // +30% Pushback
-
-            // Tsunami (w3) - Wider effect?
-            // Convergence: Boiling Wave (c1)
-            const isBoiling = has('c1');
-            // Convergence: Algae Bloom (c7)
-            const isAlgae = has('c7');
-            // Convergence: Muddy Waters (c12)
-            const isMuddy = has('c12');
             // Convergence: Hydro-Shield (c8)
             if (has('c8')) {
                 if (typeof isChaosActive === 'function' && !isChaosActive('NO_REGEN')) this.hp = Math.min(this.maxHp, this.hp + 20); // Temp HP / Heal
                 floatingTexts?.push(FloatingText.acquire(this.x, this.y - 40, "SHIELD", "#3498db", 20));
             }
 
-            // Convergence: Storm Surge (c19)
-            const isStormSurge = has('c19');
-            // Convergence: Acid Rain (cv_po_w) — Tidal Wave applies poison stacks
-            const isAcidRain = has('cv_po_w');
-
-            enemies.forEach(e => {
-                const angle = Math.atan2(e.y - this.y, e.x - this.x);
-                e.x += Math.cos(angle) * pushForce;
-                e.y += Math.sin(angle) * pushForce;
-                e.hp -= 20 * this.damageMultiplier;
-
-                if (isStormSurge) {
-                    e.hp -= 25 * this.damageMultiplier;
-                    if (Math.random() < 0.5) {
-                        floatingTexts?.push(FloatingText.acquire(e.x, e.y - 40, "ZAP", "#ffff00", 16));
-                        // Check if createExplosion supports color
-                        createExplosion(e.x, e.y, '#ffff00');
-                    }
-                }
-
-                if (isBoiling) {
-                    e.hp -= 10 * this.damageMultiplier; // Fire DoT instant burst
-                    floatingTexts?.push(FloatingText.acquire(e.x, e.y - 40, "BOIL", "#e74c3c", 16));
-                }
-                if (isAlgae) {
-                    if (typeof isChaosActive === 'function' && !isChaosActive('NO_REGEN')) this.hp = Math.min(this.maxHp, this.hp + 1);
-                }
-                if (isMuddy) {
-                    e.speedMult = (e.speedMult || 1) * 0.5;
-                    floatingTexts?.push(FloatingText.acquire(e.x, e.y - 60, "SLOW", "#8d6e63", 16));
-                }
-                if (isAcidRain) {
-                    e.poisonStacks = Math.min((e.poisonStacks || 0) + 30, 100);
-                    floatingTexts?.push(FloatingText.acquire(e.x, e.y - 80, "TOXIC", "#76ff03", 16));
-                }
-            });
+            this.tidalWave(1);
+            if (has('w3')) this.tsunamiTimer = 60; // Tsunami: a second wave after 1 s
         } else if (this.type === 'ice') {
             audioManager?.play('special_ice');
             // Frost shockwave: central burst + two expanding rings + 8 crystal spikes
@@ -623,18 +586,14 @@ class Player {
             let duration = 180;
             if (has('i2')) duration *= 1.5; // +50% Duration
 
-            // Shatter (i3)
-            const canShatter = has('i3');
+
             // Convergence: Permafrost (c6)
             const isPermafrost = has('c6');
             // Convergence: Glacial Shatter (c13)
             const isGlacial = has('c13');
 
             enemies.forEach(e => {
-                if (canShatter && e.frozenTimer > 0) {
-                    e.hp -= 50 * this.damageMultiplier; // Shatter Damage
-                    floatingTexts?.push(FloatingText.acquire(e.x, e.y - 20, "SHATTER", "#aaddff", 20));
-                }
+
                 e.frozenTimer = duration;
                 floatingTexts?.push(FloatingText.acquire(e.x, e.y - 40, "FROZEN", "#aaddff", 16));
 
@@ -714,6 +673,12 @@ class Player {
             const isWildfire = has('c4');
             // Convergence: Cryo-Flora (c9)
             const isCryo = has('c9');
+            const isBlessed = has('cv_ror_lit_plant'); // Sanctified Grove
+            const isSleepy = has('cv_ror_drm_plant');  // Slumberbloom
+            const thornHit = !isBlessed && !isSleepy ? null : function (e) {
+                if (isSleepy) applyDrowsy(e, this.owner);
+                if (isBlessed && isRevealed(e)) this.damage *= 1.3; // these shots hit only once
+            };
 
             // Burst of thorns
             for (let i = 0; i < 20; i++) {
@@ -728,6 +693,7 @@ class Player {
                 // Let's hack it by adding properties after creation
                 if (isWildfire) p.isWildfire = true;
                 if (isCryo) p.isCryo = true;
+                p.onHit = thornHit;
 
                 projectiles.push(p);
             }
@@ -856,6 +822,56 @@ class Player {
         }
     }
 
+    /** One wave of Water's special, across the whole arena. */
+    tidalWave(strength) {
+        const _w = this._world ?? window._world;
+        const { enemies, floatingTexts, createExplosion } = _w ?? {};
+        const has = (id) => hasRune(this, id);
+        const pushForce = 200 * (has('w2') ? 1.3 : 1) * strength; // +30% Pushback
+        const damage = this.damageMultiplier * strength;
+        const isBoiling    = has('c1');      // Boiling Wave
+        const isAlgae      = has('c7') && typeof isChaosActive === 'function' && !isChaosActive('NO_REGEN'); // Algae Bloom
+        const isMuddy      = has('c12');     // Muddy Waters
+        const isStormSurge = has('c19');     // Storm Surge
+        const isAcidRain   = has('cv_po_w'); // Acid Rain
+        const reveals = has('cv_ror_lit_water'); // Tidewash
+        const bleeds  = has('cv_ror_thr_water'); // Blood Tide
+        const lulls   = has('cv_ror_drm_water'); // Tidedream
+
+        enemies.forEach(e => {
+            const angle = Math.atan2(e.y - this.y, e.x - this.x);
+            e.x += Math.cos(angle) * pushForce;
+            e.y += Math.sin(angle) * pushForce;
+            e.hp -= 20 * damage;
+
+            if (isStormSurge) {
+                e.hp -= 25 * damage;
+                if (Math.random() < 0.5) {
+                    floatingTexts?.push(FloatingText.acquire(e.x, e.y - 40, "ZAP", "#ffff00", 16));
+                    // Check if createExplosion supports color
+                    createExplosion(e.x, e.y, '#ffff00');
+                }
+            }
+
+            if (isBoiling) {
+                burn(e, 180, this); // 3 seconds
+                floatingTexts?.push(FloatingText.acquire(e.x, e.y - 40, "BOIL", "#e74c3c", 16));
+            }
+            if (isAlgae) this.hp = Math.min(this.maxHp, this.hp + strength);
+            if (isMuddy) {
+                slow(e, 0.5, 180);
+                floatingTexts?.push(FloatingText.acquire(e.x, e.y - 60, "SLOW", "#8d6e63", 16));
+            }
+            if (isAcidRain) {
+                applyPoison(e, this, 30 * strength);
+                floatingTexts?.push(FloatingText.acquire(e.x, e.y - 80, "TOXIC", "#76ff03", 16));
+            }
+            if (reveals) reveal(e, 300);
+            if (bleeds) applyBleed(e, this, 2 * strength);
+            if (lulls) applyDrowsy(e, this, 2 * strength);
+        });
+    }
+
     onKill() {
         const _w = this._world ?? window._world;
         const { floatingTexts } = _w ?? {};
@@ -887,7 +903,26 @@ class Player {
             this.invincibleTimer--;
             if (this.invincibleTimer <= 0) this.hasFrostbiteArmor = false;
         }
+        // Iron Lullaby: Iron Will keeps enemies nearby Drowsy
+        if (this.type === 'metal' && this.invincibleTimer > 0 && hasRune(this, 'cv_ror_drm_metal')) {
+            enemies.forEach(e => {
+                if (Math.hypot(e.x - this.x, e.y - this.y) >= 200) return;
+                if (drowsyStacks(e) > 0) refreshDrowsy(e, 60);
+                else applyDrowsy(e, this);
+            });
+        }
+        if (this.empowerTimer > 0 && --this.empowerTimer === 0) {
+            this.damageMultiplier /= this.empowerMult;
+            this.empowerMult = 1;
+        }
+        if (this.tsunamiTimer > 0 && --this.tsunamiTimer === 0) {
+            createExplosion(this.x, this.y, '#3498db');
+            createExplosion(this.x, this.y, '#74b9ff');
+            this.tidalWave(0.5);
+        }
+        tickFires(this);
         if (this.thornmailTimer > 0) this.thornmailTimer--;
+        if (this.dreamSpeedTimer > 0) this.dreamSpeedTimer--;
         // Ironbark (c10): frame-based expiry. Removes exactly the bonus it added
         // (a delta, not an absolute snapshot) so DR gained mid-window survives.
         if (this.ironbarkTimer > 0) {
@@ -986,7 +1021,7 @@ class Player {
             this.aimAngle = input.aimAngle;
             this.usingGamepad = input.usingGamepad;
 
-            if (input.shoot) this.shoot(Math.cos(this.aimAngle), Math.sin(this.aimAngle), _w);
+            if (input.shoot) this.fire(_w);
             if (input.melee) this.melee(_w);
             if (input.dash && !this.isDashing) this.dash(_w);
             if (input.special) this.useSpecial(_w);
@@ -1092,6 +1127,8 @@ class Player {
 
         let currentSpeed = this.stats.speed * this.speedMultiplier * _trapSpeedMod;
         if (this.buffs.speed > 0) currentSpeed *= 1.5;
+        if (this.buffs.tempSpeed) currentSpeed *= 1 + this.buffs.tempSpeed; // Chance: Windfall
+        if (this.dreamSpeedTimer > 0) currentSpeed *= 1.25; // Dream: Sky Walker
 
         // Apply Biome Modifier
         currentSpeed *= this.biomeSpeedMod;
@@ -1184,6 +1221,7 @@ class Player {
     }
 
     draw() {
+        drawFires(ctx, this.fires);
         // DLC hook: customDraw replaces the whole draw. Heroes that only add
         // effects around the normal figure call player.drawBody() themselves.
         if (this.customDraw) this.customDraw(ctx);
@@ -1298,19 +1336,28 @@ class Player {
         }
     }
 
+    /**
+     * The attack key. Online the own shots are shown at once: tagged as
+     * predicted they stay until the server's copies have caught up
+     * (_onlineApplySnapshot). Around `shoot`, which most heroes replace.
+     */
+    fire(world) {
+        const before = projectiles.length;
+        this.shoot(Math.cos(this.aimAngle), Math.sin(this.aimAngle), world);
+        if (!runState.isOnlineGuest || this !== runState.player) return;
+        for (let i = before; i < projectiles.length; i++) {
+            const p = projectiles[i];
+            p._predicted = true;
+            p._predictedAt = Date.now();
+            p._firedSpeed = Math.hypot(p.velocity.x, p.velocity.y);
+        }
+    }
+
     shoot() {
         const _w = this._world ?? window._world;
         const { enemies, projectiles, currentRunStats, audioManager, HERO_LOGIC,
                 isEvilMode } = _w ?? {};
         if (this.rangeCooldown > 0) return;
-        // Tier 1d — snapshot projectile count BEFORE the shot so we can tag
-        // any projectiles added by this call (base + extras + DLC customShoot)
-        // as "predicted" in online mode. Without the tag, _onlineApplySnapshot
-        // wipes them next snapshot and the firing client sees no projectile
-        // until the server one appears ~100ms later through interp delay.
-        const _projectilesLenBefore = (typeof window !== 'undefined' && projectiles)
-            ? projectiles.length : -1;
-
         // Evil Mode villain heroes: delegate to HERO_LOGIC customShoot
         if (isEvilMode && HERO_LOGIC && HERO_LOGIC[this.type] &&
             typeof HERO_LOGIC[this.type].customShoot === 'function') {
@@ -1443,19 +1490,6 @@ class Player {
         });
 
         this.rangeCooldown = cooldown;
-
-        // Tier 1d — tag any projectiles this call added as predicted so
-        // _onlineApplySnapshot preserves them across the next wipe.
-        if (_projectilesLenBefore >= 0 && typeof window !== 'undefined'
-                && window.runState?.isOnlineMode && this === window.runState.player) {
-            const _now = Date.now();
-            for (let i = _projectilesLenBefore; i < projectiles.length; i++) {
-                const p = projectiles[i];
-                if (!p) continue;
-                p._predicted   = true;
-                p._predictedAt = _now;
-            }
-        }
     }
 
     melee() {
@@ -1474,6 +1508,7 @@ class Player {
 
         meleeAttacks.push(MeleeSwipe.acquire(this.x, this.y, angle, finalDmg, this.stats.color, this.meleeRadius, isCrit, this));
         this.meleeCooldown = this.meleeMaxCooldown * this.cooldownMultiplier;
+        this.customMelee?.(angle); // Void: Rift Slash
     }
 }
 
@@ -1538,6 +1573,7 @@ window.getHeroStats = function (type) {
     base.extraProjectiles = 0;
     base.meleeRadiusMult = 1;
     base.explodeChance = 0;
+    base.critChance = 0; // on top of the hero's own
     base.goldMultiplier = 1; // Initialize gold multiplier
     base.xpMultiplier = 1 + (saveData.metaUpgrades.wisdom || 0) * 0.02; // Apply Void Mind
 
@@ -1579,6 +1615,7 @@ window.getHeroStats = function (type) {
         }
         if (node.type === 'ARMOR') { base.defense += node.value; base.breakdown.defense.tree += node.value; }
         if (node.type === 'MELEE') base.meleeRadiusMult += node.value;
+        if (node.type === 'CRIT') base.critChance += node.value;
 
         // DLC Hook: Apply Node
         if (window.HERO_LOGIC && window.HERO_LOGIC[type] && window.HERO_LOGIC[type].applySkillNode) {
@@ -1594,6 +1631,8 @@ window.getHeroStats = function (type) {
                 if (ach.bonus.type === 'damage') { base.rangeDmg *= (1 + ach.bonus.val); base.breakdown.damage.ach += ach.bonus.val; }
                 if (ach.bonus.type === 'health') { base.hp *= (1 + ach.bonus.val); base.breakdown.health.ach += ach.bonus.val; }
                 if (ach.bonus.type === 'gold') { base.goldMultiplier += ach.bonus.val; } // Note: Gold isn't in breakdown yet, but works
+                if (ach.bonus.type === 'xp') base.xpMultiplier += ach.bonus.val;
+                if (ach.bonus.type === 'knockback') base.knockbackMult += ach.bonus.val;
                 if (ach.bonus.type === 'defense') { base.defense += ach.bonus.val; base.breakdown.defense.ach += ach.bonus.val; }
 
                 // NEW TYPES

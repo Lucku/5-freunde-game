@@ -3,18 +3,108 @@ import { Boss } from '../../Boss.js';
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { viewNow } from '../../core/viewClock.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { applyBleed, blind, burn, hasRune, reveal, slow } from '../../core/systems/statusEffects.js';
+import { createGarden, drawGarden, tickGarden } from '../../core/systems/crimsonGarden.js';
+
+const trail = (p) => { if (Math.random() < 0.3) createExplosion(p.x, p.y, '#e0f7fa', 2); };
+
+// What the shots look like (core/systems/projectileLooks.js)
+registerLooks({
+    WIND_BURST: {
+        step: trail,
+        sent: ['_windStyle'],
+        draw(p, ctx) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            const v = p.velocity;
+            const rot = Math.atan2(v.y, v.x);
+            ctx.rotate(rot);
+            if (p._windStyle === 'SCATTER') {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = 0.8;
+                ctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                    const a = (i / 6) * Math.PI * 2;
+                    const r = p.radius * (0.6 + Math.random() * 0.4);
+                    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                }
+                ctx.fill();
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(0, 0, p.radius * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (p._windStyle === 'LANCE') {
+                ctx.fillStyle = '#fff';
+                ctx.shadowColor = p.color;
+                ctx.shadowBlur = 10;
+                ctx.beginPath();
+                ctx.moveTo(p.radius * 2, 0);
+                ctx.lineTo(-p.radius, -p.radius * 0.4);
+                ctx.lineTo(-p.radius * 0.5, 0);
+                ctx.lineTo(-p.radius, p.radius * 0.4);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.strokeStyle = p.color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-p.radius * 2, 0);
+                ctx.lineTo(-p.radius, 0);
+                ctx.stroke();
+            } else if (p._windStyle === 'BLADE') {
+                ctx.strokeStyle = p.color;
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.arc(-p.radius, 0, p.radius * 1.5, -Math.PI / 3, Math.PI / 3);
+                ctx.stroke();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(-p.radius, 0, p.radius * 1.5, -Math.PI / 4, Math.PI / 4);
+                ctx.stroke();
+            } else if (p._windStyle === 'ORB') {
+                const spin = (viewNow() / 100) % (Math.PI * 2);
+                ctx.rotate(-rot);
+                ctx.rotate(spin);
+                ctx.fillStyle = 'rgba(64, 224, 208, 0.4)';
+                ctx.beginPath();
+                ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = p.color;
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 3; i++) {
+                    ctx.rotate((Math.PI * 2) / 3);
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.quadraticCurveTo(p.radius, p.radius, p.radius * 1.2, 0);
+                    ctx.stroke();
+                }
+            } else {
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        },
+    },
+});
 
 // Air Hero Logic
 // Name: AIR (Turquoise)
 // Concept: Movement-based Controller. Projectiles that curve/return. 
-// Unique mechanic: "Flow". "The Weather Vane" story mechanic.
+// Unique mechanic: "Flow", up while moving and down while standing, worth
+// +0.1 % damage per point. "The Weather Vane" story mechanic.
+const FLOW_PER_STEP = 0.5;
+const DAMAGE_PER_FLOW = 0.001;
+const HEADWIND_RANGE = 250;
 
 class AirHero {
     static init(player) {
         // Unique Resource: Flow
         player.flow = 0;
-        player.maxFlow = 100;
-        player.flowDecay = 0.5;
+        player.maxFlow = 100 + (player.stats.flowCap || 0);
 
         // Base Stats Override (Weak body, Strong movement)
         player.damageMultiplier = 0.85; // Adjusted: Nerfed damage (was 1.0)
@@ -22,6 +112,14 @@ class AirHero {
 
         // Hooks
         player.customUpdate = (dx, dy) => AirHero.update(player, dx, dy);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            flow: 1, maxFlow: 1, hurricaneActive: true, wingsVisual: ['-timer', 'angle'],
+            activeTornado: ['~x', '~y'], activeEffect: ['x', 'y', 'type'], weatherVane: ['direction'],
+            stormGardens: [['x', 'y', 'radius', '-life']],
+            windArtifacts: [['x', 'y', '+timer']],
+        };
+        player.ownView = { windArtifacts: player.netView.windArtifacts };
         player.customDraw = (ctx) => { player.drawBody(); AirHero.draw(player, ctx); };
         player.shoot = (dx, dy, world) => AirHero.shoot(player, dx, dy, world);
         player.customSpecial = (world) => AirHero.useSpecial(player, world);
@@ -36,6 +134,7 @@ class AirHero {
         // Ultimate: TORNADO FORM
         player.specialName = "TORNADO";
         player.specialMaxCooldown = 1200; // Adjusted: 20 seconds (was 18000/5mins)
+        if (hasRune(player, 'a1')) player.specialMaxCooldown *= 0.9;
 
         // Override Form Name
         player.getFormName = function () {
@@ -48,6 +147,7 @@ class AirHero {
 
         // Custom Projectile Storage
         player.activeChakrams = [];
+        player.stormGardens = []; // Thornstorm
         player.windArtifacts = []; // For collection objectives
 
         // --- THE WEATHER VANE (Story Mechanic) ---
@@ -69,35 +169,37 @@ class AirHero {
             completed: false
         };
 
-        // Hook Damage to track Hits
-        const originalTakeDamage = player.takeDamage.bind(player);
-        player.takeDamage = (amount) => {
+        player.onDamaged = () => {
             player.weatherVane.hitsTakenThisWave++;
-            // Reset "No Hit" objective if failed? Or just fail it.
             if (player.currentObjective.type === 'SURVIVE' && player.currentObjective.subtype === 'NO_HIT') {
                 player.currentObjective.failed = true;
             }
-            return originalTakeDamage(amount);
         };
     }
 
+    /** Damage multiplier of the current Flow. */
+    static flowMult(player) {
+        return 1 + player.flow * DAMAGE_PER_FLOW;
+    }
+
     static getSkillTreeWeights() {
-        return { SPEED: 0.3, FLOW_CAP: 0.25, KNOCKBACK: 0.25, DMG: 0.2 };
+        return { SPEED: 0.3, FLOW_CAP: 0.25, KNOCK: 0.25, DMG: 0.2 };
     }
 
     static getSkillNodeDetails(type, val, desc) {
-        if (type === 'SPEED') { val = 0.05; desc = "+5% Movement Speed"; }
         if (type === 'FLOW_CAP') { val = 10; desc = "+10 Max Flow"; }
-        if (type === 'KNOCKBACK') { val = 1; desc = "+1 Knockback"; }
         if (type === 'DMG') { val = 0.1; desc = "+10% Damage"; }
         return { val, desc };
     }
 
     static applySkillNode(base, node) {
-        if (node.type === 'SPEED') base.speedMultiplier = (base.speedMultiplier || 1.2) + node.value;
-        if (node.type === 'FLOW_CAP') base.maxFlow = (base.maxFlow || 100) + node.value;
-        if (node.type === 'KNOCKBACK') base.stats.knockback = (base.stats.knockback || 4) + node.value;
-        if (node.type === 'DMG') base.damageMultiplier = (base.damageMultiplier || 1) + node.value;
+        if (node.type === 'FLOW_CAP') base.flowCap = (base.flowCap || 0) + node.value;
+        // These add up instead of multiplying: +10 % of the base damage each.
+        if (node.type === 'DMG') {
+            const tree = base.breakdown.damage;
+            base.rangeDmg *= (1 + tree.tree + node.value) / (1 + tree.tree);
+            tree.tree += node.value;
+        }
     }
 
     static applyWindShift(player, world) {
@@ -202,6 +304,20 @@ class AirHero {
             }
         }
 
+        player.flow = Math.max(0, Math.min(player.maxFlow,
+            player.flow + (dx || dy ? FLOW_PER_STEP : -FLOW_PER_STEP)));
+
+        // Headwind
+        if (enemies && hasRune(player, 'a3')) {
+            enemies.forEach(e => {
+                const x = player.x - e.x, y = player.y - e.y;
+                const closing = (e.x - (e._windX ?? e.x)) * x + (e.y - (e._windY ?? e.y)) * y > 0;
+                e._windX = e.x;
+                e._windY = e.y;
+                if (closing && Math.hypot(x, y) < HEADWIND_RANGE) slow(e, 0.75, 6);
+            });
+        }
+
         // --- CHECK OBJECTIVE PROGRESS VS BOSS ---
         const _isOnlineGuest = !!(_w && _w.isOnlineGuest);
         if (!_isOnlineGuest) AirHero.checkObjective(player, world);
@@ -288,7 +404,7 @@ class AirHero {
             enemies.forEach(e => {
                 if (Math.hypot(e.x - player.x, e.y - player.y) < 220) {
                     const hurricaneDmg = (player.transformActive && player.currentForm === 'ZEPHYR') ? 15 : 2;
-                    const dmg = hurricaneDmg * player.damageMultiplier;
+                    const dmg = hurricaneDmg * player.damageMultiplier * AirHero.flowMult(player);
                     if (ad) ad(e, dmg, { label: 'Hurricane', color: '#80d0ff', noFloatText: true, sfx: null });
                     else e.hp -= dmg;
                     // Suck them into the "Wall" of the storm (radius 200)
@@ -308,11 +424,21 @@ class AirHero {
             const t = player.activeTornado;
             t.timer--;
 
+            // Thornstorm: the tornado wanders off in the aimed direction and
+            // leaves small Crimson Gardens behind.
+            if (t.thorny) {
+                t.x = Math.max(60, Math.min(arena.width - 60, t.x + Math.cos(t.angle) * 2.5));
+                t.y = Math.max(60, Math.min(arena.height - 60, t.y + Math.sin(t.angle) * 2.5));
+                if (t.timer % 40 === 0) player.stormGardens.push(createGarden(t.x, t.y, 100, 180));
+            }
+            const reveals = hasRune(player, 'cv_ror_lit_air'); // Solar Gale
+
             // Suction & Damage
             if (enemies) {
                 enemies.forEach(e => {
                     const dist = Math.hypot(e.x - t.x, e.y - t.y);
                     if (dist < 200) { // Suction range
+                        if (reveals) reveal(e, 180);
                         const angle = Math.atan2(t.y - e.y, t.x - e.x);
                         e.x += Math.cos(angle) * 5; // Pull in
                         e.y += Math.sin(angle) * 5;
@@ -320,7 +446,7 @@ class AirHero {
                         if (dist < 80) { // Damage range
                             // Damage every 10 frames
                             if (frame % 10 === 0) {
-                                const dmg = (player.stats.rangeDmg || 10) * 0.5 * player.damageMultiplier;
+                                const dmg = (player.stats.rangeDmg || 10) * 0.5 * player.damageMultiplier * AirHero.flowMult(player);
                                 e.hp -= dmg;
                                 if (createExplosion) createExplosion(e.x, e.y, '#40e0d0', 2);
                                 if (typeof FloatingText !== 'undefined') FloatingText.acquire(e.x, e.y - 20, Math.floor(dmg), '#40e0d0', 14);
@@ -342,6 +468,8 @@ class AirHero {
                 player.activeTornado = null;
             }
         }
+
+        player.stormGardens = player.stormGardens.filter(g => tickGarden(player, g));
 
         // 4. Update Chakrams
         if (player.activeChakrams) {
@@ -394,7 +522,7 @@ class AirHero {
                             const a = Math.atan2(eff.y - e.y, eff.x - e.x);
                             e.x += Math.cos(a) * 3;
                             e.y += Math.sin(a) * 3;
-                            const dmg = 0.5 * player.damageMultiplier;
+                            const dmg = 0.5 * player.damageMultiplier * AirHero.flowMult(player);
                             if (ad) ad(e, dmg, { label: 'Tempest Aura', color: '#a0e0ff', noFloatText: true, sfx: null });
                             else e.hp -= dmg;
                         }
@@ -407,13 +535,15 @@ class AirHero {
             }
         }
 
-        AirHero.updateArtifacts(player);
+        if (!_isOnlineGuest) AirHero.updateArtifacts(player); // the server's are shown: player.ownView
     }
 
     // Draw pass (camera transform active): storm ring, wings, tornado, placed
     // effects, artifacts and the flow meter under the hero.
     static draw(player, ctx) {
         const frame = window.frame || 0;
+
+        for (const g of player.stormGardens) drawGarden(ctx, g);
 
         // The Hurricane
         if (player.hurricaneActive) {
@@ -797,7 +927,7 @@ class AirHero {
                 enemies.forEach(e => {
                     const d = Math.hypot(e.x - oldX, e.y - oldY);
                     if (d < dist) {
-                        e.hp -= 20 * player.damageMultiplier;
+                        e.hp -= 20 * player.damageMultiplier * AirHero.flowMult(player);
                         if (_createExplosion) _createExplosion(e.x, e.y, '#f1c40f', 5);
                     }
                 });
@@ -817,6 +947,8 @@ class AirHero {
             player.activeTornado = {
                 x: player.x,
                 y: player.y,
+                angle: player.aimAngle || 0,
+                thorny: hasRune(player, 'cv_ror_thr_air'), // Thornstorm
                 timer: 400 // Longer duration for Tornado
             };
             if (typeof saveData !== 'undefined') {
@@ -853,13 +985,21 @@ class AirHero {
         }
     }
 
+    /** How far a gust throws an enemy back. */
+    static knockback(player) {
+        let force = 4 * (player.stats.knockbackMult || 1);
+        if (hasRune(player, 'a2')) force *= 1.3;
+        if (hasRune(player, 'c23')) force *= 1.5; // Typhoon
+        return force;
+    }
+
     static fireZephyrStorm(player, world) {
         const _w = world ?? window._world;
         const { projectiles } = _w ?? {};
         if (!projectiles) return;
         const angle = player.aimAngle || 0;
         const speed = player.stats.projectileSpeed * 2.0;
-        const dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier;
+        const dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier * AirHero.flowMult(player);
         const baseRadius = player.stats.projectileSize * 1.5;
 
         const push = (props) => {
@@ -868,7 +1008,7 @@ class AirHero {
             const p = Projectile.acquire(
                 player.x, player.y,
                 { x: Math.cos(props.angle) * props.speed, y: Math.sin(props.angle) * props.speed },
-                props.damage, projColor, projRadius, 'WIND_BURST', 4, false
+                props.damage, projColor, projRadius, 'WIND_BURST', AirHero.knockback(player), false
             );
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) return;
             p.life = props.life || 60;
@@ -881,32 +1021,7 @@ class AirHero {
                 this.x += v.x; this.y += v.y;
                 const l = this.life;
                 if (l !== null) this.life = l - 1;
-                if (typeof createExplosion !== 'undefined' && Math.random() < 0.3) createExplosion(this.x, this.y, '#e0f7fa', 2);
-            };
-            p.draw = function () {
-                const ctx = window.ctx; if (!ctx) return;
-                ctx.save(); ctx.translate(this.x, this.y);
-                const v = this.velocity;
-                const rot = Math.atan2(v.y, v.x); ctx.rotate(rot);
-                if (this._windStyle === 'SCATTER') {
-                    ctx.fillStyle = this.color; ctx.globalAlpha = 0.8; ctx.beginPath();
-                    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ctx.lineTo(Math.cos(a) * this.radius, Math.sin(a) * this.radius); }
-                    ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, this.radius * 0.4, 0, Math.PI * 2); ctx.fill();
-                } else if (this._windStyle === 'LANCE') {
-                    ctx.fillStyle = '#fff'; ctx.shadowColor = this.color; ctx.shadowBlur = 10; ctx.beginPath();
-                    ctx.moveTo(this.radius * 2, 0); ctx.lineTo(-this.radius, -this.radius * 0.4); ctx.lineTo(-this.radius * 0.5, 0); ctx.lineTo(-this.radius, this.radius * 0.4); ctx.fill();
-                } else if (this._windStyle === 'BLADE') {
-                    ctx.strokeStyle = this.color; ctx.lineWidth = 3; ctx.lineCap = 'round';
-                    ctx.beginPath(); ctx.arc(-this.radius, 0, this.radius * 1.5, -Math.PI / 3, Math.PI / 3); ctx.stroke();
-                } else if (this._windStyle === 'ORB') {
-                    const spin = (viewNow() / 100) % (Math.PI * 2); ctx.rotate(-rot + spin);
-                    ctx.fillStyle = 'rgba(64,224,208,0.4)'; ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fill();
-                    ctx.strokeStyle = this.color; ctx.lineWidth = 2;
-                    for (let i = 0; i < 3; i++) { ctx.rotate(Math.PI * 2 / 3); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(this.radius, this.radius, this.radius * 1.2, 0); ctx.stroke(); }
-                } else {
-                    ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fill();
-                }
-                ctx.restore();
+                trail(this);
             };
         };
 
@@ -974,22 +1089,18 @@ class AirHero {
 
         const angle = player.aimAngle;
         const speed = player.stats.projectileSpeed * 2.0;
-        const dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier;
+        const dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier * AirHero.flowMult(player);
 
         // --- COMPASS ATTACK LOGIC ---
         // Spawns through ECS via Projectile.acquire — plain `.push({})` is a
         // no-op on the slot-proxy sentinel and silently drops the shot.
         const spawnProj = (props) => {
-            // ALTAR: Typhoon (c23) - Increased Knockback
-            let finalKnockback = props.knockback || 4;
-            if (has('c23')) finalKnockback *= 1.5;
-
             const projColor = props.color || '#e0f7fa';
             const projRadius = props.radius || (player.stats.projectileSize * 1.5);
             const p = Projectile.acquire(
                 player.x, player.y,
                 { x: Math.cos(props.angle) * props.speed, y: Math.sin(props.angle) * props.speed },
-                props.damage, projColor, projRadius, 'WIND_BURST', finalKnockback, false
+                props.damage, projColor, projRadius, 'WIND_BURST', AirHero.knockback(player), false
             );
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) return;
             p.life = props.life || 60;
@@ -999,7 +1110,7 @@ class AirHero {
             p.onHit = function (enemy) {
                     // C22: Firestorm (Burn)
                     if (has('c22')) {
-                        enemy.hp -= 5;
+                        burn(enemy, 180, player);
                         if (typeof createExplosion !== 'undefined') createExplosion(enemy.x, enemy.y, '#e74c3c', 1);
                     }
                     // C24: Blizzard (Shatter Frozen)
@@ -1015,10 +1126,11 @@ class AirHero {
                     }
                     // C26: Shrapnel (Bleed)
                     if (has('c26')) {
-                        enemy.hp -= 3; // Bleed damage
+                        applyBleed(enemy, player, 1);
                         if (typeof createExplosion !== 'undefined') createExplosion(enemy.x, enemy.y, '#95a5a6', 2);
                     }
-                    // C27: Sandstorm (Blind/Stun)
+                    // C27: Sandstorm (shots go astray; 30 % are stunned too)
+                    if (has('c27')) blind(enemy, 120);
                     if (has('c27') && Math.random() < 0.3) {
                         enemy.frozenTimer = 30; // 0.5s stun
                         if (typeof FloatingText !== 'undefined') FloatingText.acquire(enemy.x, enemy.y - 25, "BLIND", '#e67e22', 12);
@@ -1037,85 +1149,7 @@ class AirHero {
                 this.y += v.y;
                 const l = this.life;
                 if (l !== null) this.life = l - 1;
-                if (typeof createExplosion !== 'undefined' && Math.random() < 0.3) {
-                    createExplosion(this.x, this.y, '#e0f7fa', 2);
-                }
-            };
-            p.draw = function () {
-                const ctx = window.ctx;
-                if (!ctx) return;
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                const v = this.velocity;
-                const rot = Math.atan2(v.y, v.x);
-                ctx.rotate(rot);
-                if (this._windStyle === 'SCATTER') {
-                    ctx.fillStyle = this.color;
-                    ctx.globalAlpha = 0.8;
-                    ctx.beginPath();
-                    for (let i = 0; i < 6; i++) {
-                        const a = (i / 6) * Math.PI * 2;
-                        const r = this.radius * (0.6 + Math.random() * 0.4);
-                        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-                    }
-                    ctx.fill();
-                    ctx.fillStyle = '#fff';
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius * 0.4, 0, Math.PI * 2);
-                    ctx.fill();
-                } else if (this._windStyle === 'LANCE') {
-                    ctx.fillStyle = '#fff';
-                    ctx.shadowColor = this.color;
-                    ctx.shadowBlur = 10;
-                    ctx.beginPath();
-                    ctx.moveTo(this.radius * 2, 0);
-                    ctx.lineTo(-this.radius, -this.radius * 0.4);
-                    ctx.lineTo(-this.radius * 0.5, 0);
-                    ctx.lineTo(-this.radius, this.radius * 0.4);
-                    ctx.fill();
-                    ctx.shadowBlur = 0;
-                    ctx.strokeStyle = this.color;
-                    ctx.lineWidth = 2;
-                    ctx.beginPath();
-                    ctx.moveTo(-this.radius * 2, 0);
-                    ctx.lineTo(-this.radius, 0);
-                    ctx.stroke();
-                } else if (this._windStyle === 'BLADE') {
-                    ctx.strokeStyle = this.color;
-                    ctx.lineWidth = 3;
-                    ctx.lineCap = 'round';
-                    ctx.beginPath();
-                    ctx.arc(-this.radius, 0, this.radius * 1.5, -Math.PI / 3, Math.PI / 3);
-                    ctx.stroke();
-                    ctx.strokeStyle = '#fff';
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.arc(-this.radius, 0, this.radius * 1.5, -Math.PI / 4, Math.PI / 4);
-                    ctx.stroke();
-                } else if (this._windStyle === 'ORB') {
-                    const spin = (viewNow() / 100) % (Math.PI * 2);
-                    ctx.rotate(-rot);
-                    ctx.rotate(spin);
-                    ctx.fillStyle = 'rgba(64, 224, 208, 0.4)';
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.strokeStyle = this.color;
-                    ctx.lineWidth = 2;
-                    for (let i = 0; i < 3; i++) {
-                        ctx.rotate((Math.PI * 2) / 3);
-                        ctx.beginPath();
-                        ctx.moveTo(0, 0);
-                        ctx.quadraticCurveTo(this.radius, this.radius, this.radius * 1.2, 0);
-                        ctx.stroke();
-                    }
-                } else {
-                    ctx.fillStyle = this.color;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-                ctx.restore();
+                trail(this);
             };
         };
 

@@ -10,24 +10,24 @@
   },
   "fingerprint": {
     "wave": 1,
-    "score": 30,
+    "score": 50,
     "frame": 721,
     "enemies": 10,
-    "projectiles": 7,
+    "projectiles": 4,
     "host": {
       "hp": 60,
-      "x": 2302.97,
-      "y": 840,
+      "x": 1848.09,
+      "y": 276.62,
       "level": 1,
       "xp": 20,
       "dead": false
     },
     "guest": {
-      "hp": 67,
-      "x": 2198.27,
-      "y": 696.24,
+      "hp": 75,
+      "x": 1804.69,
+      "y": 65.82,
       "level": 1,
-      "xp": 40,
+      "xp": 80,
       "dead": false
     }
   }

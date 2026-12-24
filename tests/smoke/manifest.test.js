@@ -16,15 +16,14 @@
 //   3. Every `.src = 'PATH'` literal where PATH looks like a
 //      relative asset (`audio/`, `images/`, or `dlc/`) points to
 //      a real file on disk.
-//   4. Server vs browser `BASE_HERO_STATS` drift — report the
-//      diff (the 6 disciples_of_deception + radiance_of_ruin DLC
-//      heroes that the server constants table doesn't enumerate)
-//      as a documented finding, not a test failure.
+//   4. The server's hero table: the running server knows every pack's
+//      hero, with the stats of the pack.
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', '..');
@@ -166,51 +165,31 @@ describe('manifest — every relative `.src = PATH` literal points to a real fil
     }
 });
 
-// ─── 4. Server vs browser hero table drift ────────────────────────────────────
+// ─── 4. The server's hero table ───────────────────────────────────────────────
 
-describe('manifest — server vs browser BASE_HERO_STATS drift', () => {
-    // Read both tables from source so the test never depends on runtime
-    // module load order.
-    const browserSrc = readAll(join(ROOT, 'Constants.js'));
-    const serverSrc  = readAll(join(ROOT, 'server', 'simulation', 'constants.js'));
+describe('manifest — the server plays with the heroes of the game and its packs', () => {
+    const require = createRequire(import.meta.url);
+    const { log, warn } = console;
+    console.log = console.warn = () => {}; // the loader reports what it loads
+    require('../../server/simulation/loader');
+    const { BASE_HERO_STATS } = require('../../server/simulation/constants.js');
+    const GameSession = require('../../server/simulation/GameSession');
+    Object.assign(console, { log, warn });
 
-    function keysFromObjectLiteral(src, varName) {
-        // Find `const VARNAME = { ... }` and pull keys.
-        const re = new RegExp(`const\\s+${varName}\\s*=\\s*\\{([\\s\\S]*?)\\n\\}`, 'm');
-        const m = re.exec(src);
-        if (!m) return new Set();
-        const body = m[1];
-        return new Set([...body.matchAll(/^\s*([a-z_][a-z0-9_]*)\s*:/gm)].map(x => x[1]));
-    }
-
-    // Browser keys: `const BASE_HERO_STATS = { ... }` in Constants.js (8 keys
-    // including evil mode). DLC heroes self-register via DLC files at runtime
-    // — we collect those by grepping for `BASE_HERO_STATS['key'] = {`.
-    const browserKeysBase = keysFromObjectLiteral(browserSrc, 'BASE_HERO_STATS');
-    const browserKeysDlc  = new Set(DLC_HERO_KEYS.keys());
-    const browserKeys     = new Set([...browserKeysBase, ...browserKeysDlc]);
-
-    // Server keys: `const _dlcHeroStats = { ... }` + browser-imported base.
-    const serverDlcKeys = keysFromObjectLiteral(serverSrc, '_dlcHeroStats');
-    const serverKeys    = new Set([...browserKeysBase, ...serverDlcKeys]);
-
-    it('every server-enumerated hero exists in the browser', () => {
-        const orphans = [...serverKeys].filter(k => !browserKeys.has(k));
-        expect(orphans, `Server has heroes not in browser: ${orphans.join(', ')}`).toEqual([]);
+    it('one table: the game\'s own', () => {
+        expect(BASE_HERO_STATS).toBe(require('../../Constants.js').BASE_HERO_STATS);
     });
 
-    it('reports browser-only heroes (server does not enumerate)', () => {
-        const browserOnly = [...browserKeys].filter(k => !serverKeys.has(k));
-        // This is documentation, not a hard failure — the missing entries
-        // are real and intentional until the server table catches up. Snapshot
-        // the current set so a NEW orphan triggers a review.
-        const expected = new Set(['smoke', 'psycho', 'mirror', 'thorn', 'dream', 'light']);
-        const unexpected = browserOnly.filter(k => !expected.has(k));
-        const missing    = [...expected].filter(k => !browserOnly.includes(k));
-        expect(
-            { unexpected, missing },
-            `Browser-only hero set drifted from the documented baseline. ` +
-            `Either update server/simulation/constants.js _dlcHeroStats or update the baseline.`,
-        ).toEqual({ unexpected: [], missing: [] });
+    it.each([...DLC_HERO_KEYS.keys()])('%s starts with the stats of its pack', (key) => {
+        const stats = BASE_HERO_STATS[key];
+        expect(stats, `the server does not know ${key}`).toBeTruthy();
+        console.log = console.warn = () => {};
+        const gs = new GameSession({ host: { ws: 'H' }, guest: { ws: 'G' } }, () => {});
+        try { gs.init(key, 'fire'); } finally { gs.stop(); Object.assign(console, { log, warn }); }
+        expect(gs.players[0].stats).toMatchObject({ meleeDmg: stats.meleeDmg, hp: stats.hp, color: stats.color });
+    });
+
+    it('Spirit hits as hard as in singleplayer (the server had 5 and 20)', () => {
+        expect(BASE_HERO_STATS.spirit).toMatchObject({ rangeDmg: 12, meleeDmg: 42 });
     });
 });

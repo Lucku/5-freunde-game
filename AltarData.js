@@ -8,7 +8,7 @@ const ALTAR_TREE = {
     water: [
         { id: 'w1', req: 1, type: 'stat', stat: 'cooldown', val: 0.9, desc: 'Tidal Wave Cooldown -10%' },
         { id: 'w2', req: 3, type: 'stat', stat: 'pushback', val: 1.3, desc: 'Tidal Wave Pushback +30%' },
-        { id: 'w3', req: 5, type: 'unique', desc: 'Tsunami: Tidal Wave width increased by 50%' }
+        { id: 'w3', req: 5, type: 'unique', desc: 'Tsunami: A second Tidal Wave at half strength follows after 1s' }
     ],
     ice: [
         { id: 'i1', req: 1, type: 'stat', stat: 'cooldown', val: 0.9, desc: 'Deep Freeze Cooldown -10%' },

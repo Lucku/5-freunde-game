@@ -153,9 +153,9 @@ const WAKER_OF_WINDS = {
         if (typeof ALTAR_TREE !== 'undefined') {
             // AIR HERO SKILLS
             ALTAR_TREE['air'] = [
-                { id: 'a1', req: 1, type: 'stat', stat: 'cooldown', val: 0.9, desc: 'Wind Shear Cooldown -10%' },
+                { id: 'a1', req: 1, type: 'stat', stat: 'cooldown', val: 0.9, desc: 'Tornado Cooldown -10%' },
                 { id: 'a2', req: 3, type: 'stat', stat: 'knockback', val: 1.3, desc: 'Gust: Pushback +30%' },
-                { id: 'a3', req: 5, type: 'unique', desc: 'Headwind: Enemies moving towards you are slowed' }
+                { id: 'a3', req: 5, type: 'unique', desc: 'Headwind: Enemies closing in on you are 25% slower' }
             ];
 
             // CROSS CONVERGENCE SKILLS

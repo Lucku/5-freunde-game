@@ -87,6 +87,8 @@ Cross-module access to game.js state goes through:
 
 A CI lint step (`.github/workflows/test.yml`) verifies every `let/var/const` tagged `// Exposed for DLC` in game.js has a corresponding window binding. Prevents the gray-enemies regression class.
 
+`tests/undefinedNames.test.js` goes further: it fails for every name in a shipped module that is neither declared, imported, a browser or Node global, nor put on `window` somewhere. It also looks behind `typeof X !== 'undefined'`, where a missing import silently switches a feature off.
+
 ### `GameContext` (#4)
 
 [`GameContext.js`](GameContext.js) — single source of truth for the ~15 cross-cutting globals (`canvas`, `ctx`, `gameConfig`, `saveData`, `defaultSaveData`, `wave`, `arena`, `enemies`, `projectiles`, `world`, `player`, `player2`, `enemiesPerWave`, `biomeObstacleDensity`, `platform`, plus `registries.{biomes,heroes,enemies,dlcs}`).
@@ -132,6 +134,27 @@ One file per game-object kind. Each is an ES module exporting a class plus a `wi
 
 Pools: `Particle` and `FloatingText` have static `acquire()` / `release()` pools to cut GC churn on long runs. Other entity types still allocate per use.
 
+### Status effects
+
+[`core/systems/statusEffects.js`](core/systems/statusEffects.js) owns everything an enemy can suffer from (Bleed, Drowsy, Revealed, Confused, blind, slowed, stunned, silenced, weakened). Heroes and altar runes only call its functions (`applyBleed`, `reveal`, `slow`, `weaken`, …) and never count a status down themselves, so a status works no matter which hero is played.
+
+- **One ticker per step:** `updateStatusEffects()`, called from `core/updateGameplayMid.js`.
+- **Extra damage taken** is applied in the `hp` setter of enemies ([`core/systems/enemySystem.js`](core/systems/enemySystem.js)) and of `Boss`, because every hit in the game is a plain `e.hp -= x`. There is no `Enemy.takeDamage`. Bonuses add up; without a status the value is untouched.
+- **Slows** scale the distance an enemy covered in its own `update()` (`updateEnemy`), which also covers DLC enemies and bosses. Writing `vx`, `speedMultiplier` or similar on an enemy has no effect.
+- **Player hooks:** `player.onDamaged(dmg)` runs for every way a player loses health to an enemy (contact at most once per half second); never wrap `takeDamage` for this. `player.onHurt(dmg)` returning true dodges a hit, `player.onLethal()` returning true prevents a death, `player.onKill(enemy)` gets the enemy, `player.onMeleeHit(enemy)` runs per melee hit.
+- **Runes:** `hasRune(player, id)` reads that player's own list. `runeHolder(id)` finds whoever carries a rune for two heroes; such runes have `team: true` in their definition, which adds "Needs both heroes in play" to the altar card.
+- **Online:** the server calculates, `statusBits(e)` travels as `fx` in the snapshot, and clients only draw the marks.
+
+[`core/systems/crimsonGarden.js`](core/systems/crimsonGarden.js) is the garden that Thorn's special and some runes plant.
+
+[`core/systems/burningGround.js`](core/systems/burningGround.js) is the ground set on fire by Fire's Rune III and Hot Streak.
+
+[`core/systems/ritual.js`](core/systems/ritual.js) turns the arena into Sound's or Poison's biome. Its state is `runState.ritual`, so every match on a server has its own. The turned biome is saved with the run.
+
+[`core/systems/projectileLooks.js`](core/systems/projectileLooks.js) knows how the packs' projectiles look, by projectile type. **Never set `draw` on a single projectile:** online each one is a copy made from the snapshot, and it would be a plain disc. Register a look instead (`registerLooks({ TYPE: { draw, sent, step, onPlayer } })`).
+
+**A new rune needs a scenario.** Convergence runes: in [`tests/support/runeScenarios.js`](tests/support/runeScenarios.js), or `tests/convergenceRunes.test.js` fails. Hero runes: [`heroRuneScenarios.js`](tests/support/heroRuneScenarios.js). Types of skill nodes: [`skillNodeScenarios.js`](tests/support/skillNodeScenarios.js). A scenario plays the same seeded situation on a real `GameSession` ([`tests/support/simArena.js`](tests/support/simArena.js)) with and without the rune and measures the outcome.
+
 ### `Managers/`
 
 Cross-cutting subsystems, one file per concern:
@@ -141,7 +164,7 @@ Cross-cutting subsystems, one file per concern:
 | `SaveManager` | HMAC-signed save envelope, schema versioning, 5-slot ring-buffer backups (#140), localStorage + Electron disk paths. |
 | `AudioManager` | ~60 `Audio` elements, per-category volume sliders (music / SFX / voice / UI), pause low-pass filter (Web Audio `BiquadFilter`), subtitle pipe-through, hero-exclamation text bank. |
 | `InputManager` | Keyboard + mouse + gamepad polling, remappable key/button bindings, hold-to-fire toggle, focus-loss / gamepad-disconnect auto-pause. |
-| `UIManager` | `setUIState(state)` drives which screen is "focused" for gamepad nav. Announces transitions to the ARIA live region. |
+| `UIManager` | `setUIState(state)` says which screen is open. `getFocusRoot()` gives the controller the topmost open dialog or else that screen. `getBackButton()` finds what B presses. Announces transitions to the ARIA live region. |
 | `StoryManager` | Story-mode chapter unlock + boss reveal flow. |
 | `IntroManager` | First-launch intro screens. |
 | `NetworkManager` | WebSocket client to `server/server.js`. Snapshot interpolation (cubic Hermite), dead-socket detection (10 s silence → reconnect). |
@@ -156,16 +179,31 @@ Per-screen menu/modal logic. Each file owns its `<div id="…-screen">` in `game
 
 - `MainMenu`, `Options`, `Shop`, `LevelUp`, `Completion`, `Achievements`, `Collection`, `Statistics`, `SkillTree`, `HeroDetails`, `OnlineLobby`, `VersusMenu`, `InfoDialogueManager`, `MenuBackground`.
 
-The main menu has its own stylesheet, `main-menu.css`. It is sized in `em`, and one `em` follows the window size and the text-size option, so it is not in the `zoom` list of `main.css`.
+`CustomMapsPanel` and `WorkshopPanel` share `MapPanel`.
 
+**Look.** `menus.css` holds everything menus share: colours, sizes, buttons, rows, cards, switches and the three layouts. `main-menu.css` and `screens.css` only hold what a single screen needs. `main.css` is for the HUD, the intro and the notifications. Menus are sized in `em`, and one `em` follows the window size and the text-size option, so they are not in the `zoom` list of `main.css`.
+
+A new screen is an element with the class `menu` and one of these:
+
+| Class | Use |
+|-------|-----|
+| `menu-page` | Opened from the main menu, with `.page-head` (Back at the top left, title, facts) |
+| `menu-run` | On top of a running or finished run |
+| `menu-dialog` | A small box above everything else |
+
+- `data-back` marks the button that B presses. `data-focus` marks where the controller starts. A list that is rendered again keeps its focus with `keepFocus()`.
+- `UI/dialog.js`: `showMessage()` and `askConfirm()` instead of `alert()` and `confirm()`. Both return a promise.
+- `UI/menuKit.js`: small helpers, such as hero symbol and colour, hero tiles, facts and progress bars.
+- `data-icon="name"` in `game.html` becomes a symbol. Scripts use `menuIcon()`, or `emojiIcon()` for game data that names its symbol by emoji.
 - `UI/heroRoster.js` decides which heroes can be picked, in which order, and holds their one-line texts. The grid and player 2's cursor in `game.js` both use `getMenuHeroes()`.
 - `UI/menuIcons.js` holds the symbols. **A new hero** needs a line in each of the two files; without one it gets a neutral symbol and its `description`. `tests/heroRoster.test.js` checks this.
-- Controller navigation in this menu uses `findNeighbour()` (`Managers/UIManager.js`); other screens use the older rule in `handleGamepadMenu()`.
+- Controller navigation uses `findNeighbour()` (`Managers/UIManager.js`), which goes by the positions on the screen. `handleGamepadMenu()` in `game.js` holds the exceptions, such as left and right for values in Options. `tests/menuDialogs.test.js` covers dialogs, focus and B.
+- `LevelUp` keeps a queue: level-ups that arrive while a choice is open wait in `levelUpUI.waiting`, and `window.levelingUpPlayer` is whoever is choosing now.
 - Notices of bundled fonts and icons go into `licenses/`, which the build copies into the game.
 
 ### `dlc/`
 
-Eight DLC packs. Each is a drop-in directory with `index.js` (entry, registers heroes/biomes/bosses) plus hero/biome/story modules. DLC files are loaded by `dlc/DLCManager.js` via native dynamic `import()` (since 2026-05-11). Server-side, they're loaded via `require()` through `server/simulation/loader.js` which transparently unwraps `__esModule` namespace objects.
+Eight DLC packs. Each is a drop-in directory with `index.js` (entry, registers heroes/biomes/bosses) plus hero/biome/story modules. DLC files are loaded by `dlc/DLCManager.js` via native dynamic `import()` (since 2026-05-11). Server-side, they're loaded via `require()` through `server/simulation/loader.js` which transparently unwraps `__esModule` namespace objects. A new hero must be added to that list, or it has no abilities online. From each pack's `index.js` the server takes the tables only (hero stats, achievements, cards, altar runes; section 8b of the loader), so hero stats must be set in `injectHero()`. The packs' bosses and enemies are not simulated online yet.
 
 ### `Constants.js`
 
@@ -179,7 +217,7 @@ Eight DLC packs. Each is a drop-in directory with `index.js` (entry, registers h
 
 ```
 saveData = {
-  version: 1,                       // SaveManager.SCHEMA_VERSION
+  version: 2,                       // SaveManager.SCHEMA_VERSION
   global: { totalKills, totalGold, totalDamage, … achievement stats … },
   <hero>: { level, prestige, unlocked, hp, … } × 19,
   metaUpgrades: { … },
@@ -212,6 +250,11 @@ saveData = {
 ## Networking
 
 - **Snapshots**: cubic-Hermite-interpolated entity positions (Catmull-Rom tangents). Delta-encoded per entity (first appearance carries full payload, subsequent frames send only changed fields).
+- **What a hero shows and leaves in the arena** ([`core/systems/netView.js`](core/systems/netView.js)): a hero's `init` lists the fields its drawing reads in `player.netView`, and the partner's screen gets them (`p1.v`), only when they change. `player.ownView` lists what only the server knows for sure about the own hero (`p2.v`); its own client counts along and is set right when it stays off for more than 20 steps. Every hero's form is in there. A new ability needs its fields in one of the lists, and `tests/netView.test.js` compares both drawings.
+- **Projectiles** of the packs carry `look` in their first snapshot (life, growth and the look's `sent` fields). The client goes on from there by itself.
+- **Own shots** appear at once: `Player.fire()` runs the hero's `shoot` and tags the shots as predicted. The server's copy then takes their place, or hands over what it rolled (`adoptLook`).
+- **Biome rituals** travel as `rit` (totems, infection count, turned biome).
+- **Input**: held state goes out with `NetworkManager.flushInput`. One-shot presses (melee, dash, special) from the keyboard, mouse and controller are kept with `latchAction` until the next flush, so a short tap is not lost.
 - **Compression**: WebSocket `permessage-deflate` (replaced the abandoned Zstd plan — same effect, zero handshake, broader support).
 - **One message per snapshot**: entity-count chunking was removed (no benefit over TCP); the client still reassembles `chunk`-tagged parts from older servers. Default-valued enemy fields are omitted and enemy `hp` ships only on change / keyframe.
 - **Arena layout**: the host generates the arena like singleplayer and uploads `Arena.serializeLayout()` as `ARENA_LAYOUT`. The server validates it (`GameSession.setArenaLayout`, holding the sim ≤ 5 s at match start until it arrives), simulates on a real `Arena` built via `generateFromMap` with a virtual 1280×800 viewport, and relays it with `Arena.layoutHash` to the guest, which adopts it if its own generation hashes differently.

@@ -5,6 +5,8 @@ import { FloatingText } from '../../Entities/FloatingText.js';
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { MEMORY_STORIES } from '../../MemoryStories.js';
+import { biomeSpawn, inBiome } from '../../core/systems/ritual.js';
+import { heroInPlay } from '../../core/systems/statusEffects.js';
 
 // Symphony of Sickness DLC Entry Point
 const DLC_ID = 'symphony_of_sickness';
@@ -51,16 +53,7 @@ const SymphonyDLC = {
         this.init();
     },
 
-    init: function () {
-        console.log("Initializing Symphony of Sickness DLC Logic...");
-
-        // 0. Ensure saveData entries exist for DLC heroes (lazy-init, matching other DLC pattern)
-        if (typeof saveData !== 'undefined') {
-            if (!saveData['sound']) saveData['sound'] = { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1 };
-            if (!saveData['poison']) saveData['poison'] = { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1 };
-        }
-
-        // 1. Inject Heroes into BASE_HERO_STATS for Main Menu
+    injectHero: function () {
         if (typeof BASE_HERO_STATS !== 'undefined') {
             BASE_HERO_STATS['sound'] = {
                 color: '#4fc3f7',
@@ -90,93 +83,25 @@ const SymphonyDLC = {
                 gasRadius: 120 // Custom Stat
             };
         }
+    },
+
+    init: function () {
+        console.log("Initializing Symphony of Sickness DLC Logic...");
+
+        // 0. Ensure saveData entries exist for DLC heroes (lazy-init, matching other DLC pattern)
+        if (typeof saveData !== 'undefined') {
+            if (!saveData['sound']) saveData['sound'] = { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1 };
+            if (!saveData['poison']) saveData['poison'] = { level: 0, unlocked: 0, highScore: 0, prestige: 0, maxWinPrestige: -1 };
+        }
+
+        // 1. Hero stats
+        this.injectHero();
 
         // Init Global State
         window.SYMPHONY_STATE = {
-            biomeTransformation: 0, // 0 to 100%
-            targetBiome: 'sound',
             bpm: 120, // Default BPM
             lastBeatTime: 0,
             onBeat: false,
-            // Sound Hero Specifics
-            totems: [],
-            totemsConquered: 0,
-            // Poison Hero Specifics
-            infectionTarget: 15, // Number of simultaneous infections needed
-            currentInfectionCount: 0,
-            originalBiome: null // To revert or track base state
-        };
-
-        // Helper to Trigger Biome Swap
-        window.SYMPHONY_STATE.triggerBiomeAssimilation = (type) => {
-            if (window.currentBiome === type) return; // Already there
-
-            console.log(`ASSIMILATING BIOME INTO: ${type.toUpperCase()}`);
-            if (typeof showNotification === 'function') {
-                const msg = type === 'sound' ? "THE RHYTHM TAKES OVER!" : "THE TOXINS CONSUME ALL!";
-                const color = type === 'sound' ? '#00e5ff' : '#76ff03';
-                showNotification(msg, color, 300);
-            }
-
-            // Save original if not set
-            if (!window.SYMPHONY_STATE.originalBiome) window.SYMPHONY_STATE.originalBiome = window.currentBiome;
-
-            // Force Biome Swap
-            window.currentBiome = type;
-            // Also update global currentBiomeType used by game.js spawning logic
-            if (typeof currentBiomeType !== 'undefined') {
-                currentBiomeType = type;
-            } else {
-                window.currentBiomeType = type;
-            }
-
-            // Visual Flair
-            if (type === 'sound') {
-                // Clear any nearby enemies with a shockwave?
-                const _soundEnemies = window._world?.enemies ?? window.enemies;
-                const _soundPlayer = window._world?.player ?? window.player;
-                if (_soundEnemies && _soundPlayer) _soundEnemies.forEach(e => {
-                    const dist = Math.hypot(e.x - _soundPlayer.x, e.y - _soundPlayer.y);
-                    if (dist < 800) e.pushbackX = (e.x - _soundPlayer.x) * 0.1;
-                });
-            } else if (type === 'poison') {
-                // SCREEN CLEAR / MASS POISON
-                const _poisonEnemies = window._world?.enemies ?? window.enemies;
-                if (_poisonEnemies) {
-                    _poisonEnemies.forEach(e => {
-                        // Apply Heavy Poison to ALL enemies
-                        if (!e.poisonStacks) e.poisonStacks = 0;
-                        e.poisonStacks += 50; // Massive dose
-
-                        // Visual Float
-                        if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y - 30, "TOXIC SURGE!", '#76ff03');
-                    });
-                }
-
-                // COOL ANIMATION: Expanding Poison Wave
-                const player = window.player;
-                if (player && typeof Projectile !== 'undefined') {
-                    // Create a purely visual expanding ring
-                    // modifying Projectile to handle 'VISUAL_RING' if needed, or just standard
-                    // Actually, let's just spawn a bunch of visual particles or a custom "Wave" object if engine supports it.
-                    // Fallback to standard explosion if no custom shader.
-                    if (typeof createExplosion !== 'undefined') {
-                        // Center burst
-                        createExplosion(player.x, player.y, '#76ff03', 100);
-
-                        // Ring effect (delayed explosions)
-                        for (let r = 100; r <= 800; r += 100) {
-                            setTimeout(() => {
-                                const count = 8 + (r / 50);
-                                for (let i = 0; i < count; i++) {
-                                    const ang = (i / count) * Math.PI * 2;
-                                    createExplosion(player.x + Math.cos(ang) * r, player.y + Math.sin(ang) * r, '#76ff03', 30);
-                                }
-                            }, r / 2); // Speed of wave
-                        }
-                    }
-                }
-            }
         };
 
         // Start Beat Loop (clear any previous interval to avoid stacking on reload)
@@ -244,8 +169,7 @@ const SymphonyDLC = {
             // Sound biome sync music takes priority over plain sound-hero music
             audioManager.registerMusicHook({
                 priority: 55,
-                check: () => (typeof currentBiomeType !== 'undefined' && currentBiomeType === 'sound') ||
-                             (typeof window.currentBiome !== 'undefined' && window.currentBiome === 'sound'),
+                check: () => inBiome('sound'),
                 play: () => 'battle_sound_sync',
             });
             audioManager.registerMusicHook({
@@ -341,7 +265,7 @@ const SymphonyDLC = {
             },
             {
                 id: 'so3', req: 5, type: 'unique',
-                desc: 'Resonance Surge: CRESCENDO ring deals double damage to already-resonating enemies'
+                desc: 'Resonance Surge: CRESCENDO makes enemies resonate for 5s. On-beat hits deal double damage to them'
             }
         ];
 
@@ -452,12 +376,13 @@ const SymphonyDLC = {
         if (window.gamePaused || window.isLevelingUp) return;
 
         // Logic runs if player is Sound Hero OR current biome is Sound Plains
-        const isSoundRelevant = (window.player.type === 'sound' || (window.currentBiome && window.currentBiome.includes('sound')));
+        const isSoundRelevant = (window.player.type === 'sound' || inBiome('sound'));
 
         if (isSoundRelevant) {
             const bpm = window.SYMPHONY_STATE.bpm || 120;
             const beatIntervalMs  = 60000 / bpm;   // e.g. 500ms at 120 BPM
             const beatIntervalSec = 60    / bpm;   // e.g. 0.5s  at 120 BPM
+            const beatWindowMs    = 150 + (heroInPlay('sound')?.stats.beatWindow || 0); // skill tree widens it
 
             // ── Primary path: derive beat phase from audio currentTime ──────────
             // This gives perfect phase-lock with the music file regardless of
@@ -474,7 +399,7 @@ const SymphonyDLC = {
                 if (prevPhase > 0.75 && phase < 0.25) {
                     window.SYMPHONY_STATE.onBeat = true;
                     window.SYMPHONY_STATE.lastBeatTime = Date.now();
-                    setTimeout(() => { if (window.SYMPHONY_STATE) window.SYMPHONY_STATE.onBeat = false; }, 150);
+                    setTimeout(() => { if (window.SYMPHONY_STATE) window.SYMPHONY_STATE.onBeat = false; }, beatWindowMs);
                 }
 
                 window.SYMPHONY_STATE._prevBeatPhase = phase;
@@ -487,7 +412,7 @@ const SymphonyDLC = {
                     window.SYMPHONY_STATE.lastBeatTime = now;
                     window.SYMPHONY_STATE.onBeat = true;
                     window.SYMPHONY_STATE.beatPhase = 0;
-                    setTimeout(() => { if (window.SYMPHONY_STATE) window.SYMPHONY_STATE.onBeat = false; }, 150);
+                    setTimeout(() => { if (window.SYMPHONY_STATE) window.SYMPHONY_STATE.onBeat = false; }, beatWindowMs);
                 } else {
                     window.SYMPHONY_STATE.beatPhase =
                         (now - window.SYMPHONY_STATE.lastBeatTime) / beatIntervalMs;
@@ -540,27 +465,8 @@ window.DLC_REGISTRY[DLC_ID] = SymphonyDLC;
 
         const originalGetBiomeEnemyType = window.getBiomeEnemyType;
         window.getBiomeEnemyType = function (wave, enemyInstance) {
-            // Check Current Biome
-            let current = null;
-            if (typeof currentBiomeType !== 'undefined') current = currentBiomeType;
-            if (window.currentBiome) current = window.currentBiome;
-
-            if (current) {
-                const c = current.toLowerCase();
-                if (c.includes('poison') || c === 'sickness') {
-                    // Poison Biome Spawns
-                    // Return types defined in PoisonEnemies (or assume standard if not loaded 3rd party classes)
-                    // Currently using standard types but modified by Biome? 
-                    // Let's use standard 'TOXIC' + chance for 'SLIME'
-                    if ((window.runState?.rng || Math.random)() < 0.3) return 'TOXIC';
-                    return null; // Fallback to standard rng
-                }
-                if (c.includes('sound') || c === 'rhythm') {
-                    // Sound Biome Spawns
-                    if ((window.runState?.rng || Math.random)() < 0.3) return 'SPEEDSTER'; // Fast tempo
-                    return null;
-                }
-            }
+            const own = biomeSpawn();
+            if (own !== undefined) return own;
 
             // Call original chain
             return originalGetBiomeEnemyType(wave, enemyInstance);

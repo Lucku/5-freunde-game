@@ -6,7 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>5 Freunde: Elemental Arena</title>
     <link rel="stylesheet" href="main.css">
+    <link rel="stylesheet" href="menus.css">
     <link rel="stylesheet" href="main-menu.css">
+    <link rel="stylesheet" href="screens.css">
 </head>
 
 <body>
@@ -655,384 +657,353 @@
         <button type="button" id="hud-edit-done" class="primary">Done (Start)</button>
     </div>
 
-    <!-- Pause Screen -->
-    <div id="pause-screen">
-        <div class="modal-panel" style="max-width: 540px;">
-            <div class="screen-header" style="margin-bottom: 10px;">
-                <div class="screen-title">PAUSED</div>
+    <!-- Pause -->
+    <div id="pause-screen" class="menu menu-run" role="dialog" aria-label="Paused">
+        <div class="run-box" style="--width: 46em;">
+            <div class="run-head">
+                <h1>Paused</h1>
             </div>
-
-            <!-- #159 — run summary surfaced on pause -->
-            <div id="pause-summary" style="margin-bottom: 16px;">
-                <div class="pause-stats-grid" id="pause-stats-grid"></div>
-                <div class="pause-section-title" id="pause-upgrades-title" style="display:none;">Upgrades</div>
-                <div class="pause-upgrades-list" id="pause-upgrades-list"></div>
-                <div class="pause-section-title" id="pause-cards-title" style="display:none;">Active Cards</div>
-                <div class="pause-cards-list" id="pause-cards-list"></div>
+            <div class="run-actions">
+                <button type="button" class="m-btn is-primary is-large" data-back data-focus onclick="togglePause()">Resume</button>
+                <button type="button" class="m-btn is-large" id="btn-quit-run" onclick="quitGame()" aria-describedby="quit-run-warning">Quit run</button>
+                <button type="button" class="m-btn is-large" id="btn-exit-desktop" style="display:none;" onclick="exitToDesktop()">Quit game</button>
+                <p id="quit-run-warning" class="m-note">If you quit, the progress of this run will be lost.</p>
             </div>
-
-            <button class="pause-resume-btn" onclick="togglePause()">▶ RESUME</button>
-            <button class="pause-quit-btn" id="btn-quit-run" onclick="quitGame()" onmouseover="showQuitWarning()"
-                onmouseout="hideQuitWarning()" onfocus="showQuitWarning()" onblur="hideQuitWarning()">Quit Run</button>
-            <div id="quit-run-warning"
-                style="color: #e74c3c; font-size: 12px; height: 18px; min-height: 18px; opacity: 0; transition: opacity 0.3s; font-weight: bold; pointer-events: none; text-align: center;">
-                Warning: Progress will be lost!</div>
-            <button id="btn-exit-desktop" class="pause-quit-btn" style="display:none;" onclick="exitToDesktop()">Quit
-                Game</button>
+            <div class="m-facts" id="pause-stats-grid"></div>
+            <section id="pause-upgrades">
+                <h2 class="m-h2">Upgrades</h2>
+                <div class="m-tags" id="pause-upgrades-list"></div>
+            </section>
+            <section id="pause-cards">
+                <h2 class="m-h2">Collection cards</h2>
+                <div class="m-tags" id="pause-cards-list"></div>
+            </section>
         </div>
     </div>
 
-    <!-- Global Lobby Menu (replaces pause in the walk-around online lobby) -->
-    <div id="global-lobby-menu"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.75); z-index:5000; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="modal-panel">
-            <div class="screen-header" style="margin-bottom: 10px;">
-                <div class="screen-title">GLOBAL LOBBY</div>
+    <!-- Menu of the walk-around online lobby -->
+    <div id="global-lobby-menu" class="menu menu-run" role="dialog" aria-label="Lobby menu">
+        <div class="run-box" style="--width: 46em;">
+            <div class="run-head">
+                <h1>Online lobby</h1>
             </div>
-            <button class="pause-resume-btn" onclick="toggleLobbyMenu()">▶ RESUME</button>
-            <button class="pause-quit-btn" onclick="quitGlobalLobby()">← QUIT LOBBY</button>
-            <div class="gamepad-hint">🎮 Navigate: D-Pad · Confirm: A · Resume: B</div>
-        </div>
-    </div>
-
-    <!-- Level Up Screen -->
-    <div id="levelup-screen">
-        <div class="screen-header" style="margin-bottom: 24px;">
-            <div class="screen-title st-gold">LEVEL UP</div>
-            <div class="screen-subtitle">Choose an Upgrade</div>
-        </div>
-        <div class="upgrade-container" id="upgrade-options">
-            <!-- Generated via JS -->
-        </div>
-    </div>
-
-    <!-- Shop Screen -->
-    <div id="shop-screen">
-        <div class="screen-header" style="margin-bottom: 20px;">
-            <div class="screen-title st-gold">MERCHANT</div>
-            <div class="screen-subtitle">Gold: <span id="shopGoldVal">0</span> &nbsp;·&nbsp; HP: <span
-                    id="shopHealthVal" style="color:#e74c3c">0</span> / <span id="shopMaxHealthVal">0</span></div>
-        </div>
-        <div class="shop-grid" id="shop-container">
-            <!-- Generated via JS -->
-        </div>
-        <button class="screen-action-btn" onclick="closeShop()" style="margin-top: 30px;">NEXT WAVE →</button>
-    </div>
-
-    <!-- Permanent Shop Screen (Void Shop) -->
-    <div id="perm-shop-screen">
-        <div class="screen-header" style="margin-bottom: 20px;">
-            <div class="screen-title st-purple">VOID MERCHANT</div>
-            <div class="screen-subtitle">Lifelong Upgrades &nbsp;·&nbsp; Available: <span id="permGoldVal">0</span>
+            <div class="run-actions">
+                <button type="button" class="m-btn is-primary is-large" data-back data-focus onclick="toggleLobbyMenu()">Resume</button>
+                <button type="button" class="m-btn is-large" onclick="quitGlobalLobby()">Leave lobby</button>
             </div>
         </div>
-        <div class="shop-grid" id="perm-shop-container">
-            <!-- Generated via JS -->
-        </div>
-        <button class="screen-back-btn" onclick="closePermShop()" style="margin-top: 30px;">← BACK</button>
     </div>
 
-    <!-- Chaos Shop Screen -->
-    <div id="chaos-shop-screen">
-        <div class="screen-header" style="margin-bottom: 20px;">
-            <div class="screen-title st-red">CHAOS SHOP</div>
-            <div class="screen-subtitle">Chaos Shards Available: <span id="chaosShardsVal">0</span></div>
-        </div>
-        <div class="shop-grid" id="chaos-shop-container">
-            <!-- Generated via JS -->
-        </div>
-        <button class="screen-back-btn" onclick="closeChaosShop()" style="margin-top: 30px;">← BACK</button>
-    </div>
-
-    <!-- Tutorial Screen -->
-    <div id="tutorial-screen">
-        <div class="screen-header" style="margin-bottom: 16px;">
-            <div class="screen-title st-blue">GAME GUIDE</div>
-        </div>
-        <div class="tutorial-container">
-            <div class="tutorial-sidebar">
-                <button class="tab-btn active" onclick="Tutorial.showTab('basics')">Basics</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('heroes')">Heroes</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('modes')">Game Modes</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('prestige')">Prestige & Hard Mode</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('progression')">Progression</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('museum')">Museum & Cards</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('chaos')">Chaos System</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('enemies')">Enemy Types</button>
-                <button class="tab-btn" onclick="Tutorial.showTab('online')">Online Multiplayer</button>
-                <button id="btn-tutorial-rock" class="tab-btn" onclick="Tutorial.showTab('rock')"
-                    style="display: none;">Rise of the Rock</button>
-                <button id="btn-tutorial-thunder" class="tab-btn" onclick="Tutorial.showTab('thunder')"
-                    style="display: none;">Tournament of Thunder</button>
-                <button id="btn-tutorial-chaos" class="tab-btn" onclick="Tutorial.showTab('champions')"
-                    style="display: none;">Champions of Chaos</button>
-                <button id="btn-tutorial-wind" class="tab-btn" onclick="Tutorial.showTab('wind')"
-                    style="display: none;">Waker of Winds</button>
-                <button id="btn-tutorial-faith" class="tab-btn" onclick="Tutorial.showTab('faith')"
-                    style="display: none;">Faith of Fortune</button>
-                <button id="btn-tutorial-sickness" class="tab-btn" onclick="Tutorial.showTab('sickness')"
-                    style="display: none;">Symphony of Sickness</button>
-                <button id="btn-tutorial-echos" class="tab-btn" onclick="Tutorial.showTab('echos')"
-                    style="display: none;">Echos of Eternity</button>
-                <button id="btn-tutorial-deception" class="tab-btn" onclick="Tutorial.showTab('deception')"
-                    style="display: none;">Disciples of Deception</button>
-                <button id="btn-tutorial-ruin" class="tab-btn" onclick="Tutorial.showTab('ruin')"
-                    style="display: none;">Radiance of Ruin</button>
+    <!-- Level up. The cards come from UI/LevelUp.js -->
+    <div id="levelup-screen" class="menu menu-run" role="dialog" aria-label="Level up">
+        <div class="run-box">
+            <div class="run-head">
+                <h1>Level up</h1>
+                <p id="levelup-prompt"></p>
             </div>
-            <div class="tutorial-content" id="tutorial-content">
-                <!-- Content injected via JS -->
-            </div>
-        </div>
-        <button class="screen-back-btn" onclick="Tutorial.close()" style="margin-top: 20px;">← BACK</button>
-    </div>
-
-    <!-- Story Screen -->
-    <div id="story-screen" style="display:none;">
-        <img id="story-bg-img" class="story-bg-img" alt="">
-        <div class="story-bg-glow"></div>
-        <div class="story-corner story-corner-tl"></div>
-        <div class="story-corner story-corner-tr"></div>
-        <div class="story-corner story-corner-bl"></div>
-        <div class="story-corner story-corner-br"></div>
-        <div class="story-inner">
-            <div class="story-arc-label" id="story-arc-label">✦ ARC I · THE AWAKENING ✦</div>
-            <div class="story-divider"></div>
-            <div class="story-hero-icon" id="story-hero-icon">✦</div>
-            <div id="story-type-badge" class="story-type-badge" style="display:none;"></div>
-            <h1 id="story-title" class="story-title-el">STORY TITLE</h1>
-            <p id="story-text" class="story-text-el">Story text goes here...</p>
-            <div class="story-divider"></div>
-            <div id="story-choices" class="story-choices-wrap"></div>
-            <button id="story-continue-btn" class="story-continue-btn" onclick="closeStory()">CONTINUE →</button>
+            <div class="choice-cards" id="upgrade-options"></div>
         </div>
     </div>
 
-    <!-- Achievements Screen -->
-    <div id="achievements-screen">
-        <div class="screen-header" style="margin-bottom: 12px;">
-            <div class="screen-title">ACHIEVEMENTS</div>
-        </div>
-        <div id="ach-counter">— / — Unlocked</div>
-        <div id="achievements-list">
-            <!-- Generated via JS -->
-        </div>
-        <button class="screen-back-btn" onclick="closeAchievements()">← BACK</button>
-    </div>
-
-    <!-- Statistics Screen -->
-    <div id="highscore-screen">
-        <div class="screen-header" style="margin-bottom: 16px;">
-            <div class="screen-title st-gold">STATISTICS</div>
-        </div>
-        <div id="highscore-content">
-            <!-- Generated via JS -->
-        </div>
-        <button class="screen-back-btn" onclick="closeStatistics()">← BACK</button>
-    </div>
-
-    <!-- Skill Tree Screen -->
-    <div id="skill-tree-screen">
-        <div class="screen-header" style="margin-bottom: 12px;">
-            <div class="screen-title" id="skill-tree-title">SKILL TREE</div>
-        </div>
-        <div id="skill-tree-meta">
-            <div id="skill-points-display">0 pts</div>
-            <div id="skill-tree-progress">
-                <div id="skill-tree-progress-fill"></div>
-            </div>
-        </div>
-        <div id="skill-tree-container">
-            <!-- Nodes generated by JS -->
-        </div>
-        <div id="prestige-container" style="margin-top: 20px; display: none;">
-            <button class="screen-action-btn gold" onclick="prestigeHero()">UNLOCK HARD MODE</button>
-            <div
-                style="color: rgba(255,255,255,0.38); font-size: 12px; max-width: 400px; text-align: center; margin-top: 8px; line-height: 1.5;">
-                Warning: This will reset your Skill Tree and Level to 0, but permanently increase your stats and unlock
-                the next difficulty level.
-            </div>
-        </div>
-        <button class="screen-back-btn" onclick="closeSkillTree()">← BACK</button>
-    </div>
-
-    <!-- Hero Details Screen -->
-    <div id="stats-screen">
-        <div class="screen-header" style="margin-bottom: 16px;">
-            <div class="screen-title">HERO DETAILS</div>
-            <div class="screen-subtitle" id="stats-hero-title"></div>
-        </div>
-
-        <div id="stats-content">
-            <!-- Section 1: Big Totals -->
-            <div class="stats-section">
-                <h3>TOTAL ACCUMULATED BONUSES</h3>
-                <div id="stats-summary-grid" class="stats-grid-summary">
-                    <!-- JS Injected -->
+    <!-- Merchant between waves. The goods come from UI/Shop.js -->
+    <div id="shop-screen" class="menu menu-run" role="dialog" aria-label="Merchant">
+        <div class="run-box">
+            <div class="run-head">
+                <h1>Merchant</h1>
+                <div class="page-facts">
+                    <div class="m-fact"><b id="shopGoldVal">0</b>Gold</div>
+                    <div class="m-fact"><b><span id="shopHealthVal">0</span> / <span id="shopMaxHealthVal">0</span></b>Health</div>
                 </div>
             </div>
-
-            <!-- Section 2: Breakdown -->
-            <div class="source-list">
-                <div class="source-col">
-                    <h3 style="color: #9b59b6;">VOID SHOP (META)</h3>
-                    <div id="stats-void-list"></div>
-                </div>
-                <div class="source-col">
-                    <h3 style="color: #f1c40f;">ACHIEVEMENTS</h3>
-                    <div id="stats-ach-list"></div>
-                </div>
-                <div class="source-col" style="grid-column: span 2;">
-                    <h3 style="color: #3498db;">SKILL TREE (CURRENT HERO)</h3>
-                    <div id="stats-tree-list"></div>
-                </div>
+            <div class="choice-cards" id="shop-container"></div>
+            <div class="run-actions">
+                <button type="button" class="m-btn is-primary is-large" data-back onclick="closeShop()">Next wave</button>
             </div>
         </div>
-        <button class="screen-back-btn" onclick="closeHeroDetails()">← BACK</button>
     </div>
 
-    <!-- Collection Screen -->
-    <div id="collection-screen" style="display:none;">
-        <div class="coll-header">
-            <div class="coll-eyebrow">✦ MONSTER COMPENDIUM ✦</div>
-            <div class="coll-title">COLLECTOR'S CODEX</div>
-            <div class="coll-subtitle">Every card is a battle remembered</div>
-            <div class="coll-progress-wrap">
-                <div id="coll-progress-fill"></div>
+    <!-- Void shop: permanent upgrades. Rows from UI/Shop.js -->
+    <div id="perm-shop-screen" class="menu menu-page" style="--page: 54em;">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closePermShop()">Back</button>
+            <div class="page-title">
+                <h1>Void shop</h1>
+                <p>Permanent upgrades for all heroes</p>
             </div>
-            <div id="coll-progress-label"></div>
+            <div class="page-facts"><div class="m-fact"><b id="permGoldVal">0</b>Total gold</div></div>
         </div>
-        <div id="collection-grid"></div>
-        <button class="screen-back-btn" style="margin-top:28px;" onclick="closeCollection()">← CLOSE</button>
+        <div class="page-body m-scroll">
+            <div class="m-rows" id="perm-shop-container"></div>
+        </div>
     </div>
 
-    <!-- Completion Screen -->
-    <div id="completion-screen"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; z-index:2000; flex-direction:column; align-items:center; padding:30px 24px 24px; overflow-y:auto;">
-        <div class="completion-screen-header">
-            <div class="completion-screen-title">COMPLETION TRACKER</div>
-            <div class="completion-screen-sub">Track your journey across all content</div>
+    <!-- Chaos shop: effects that make runs harder. Rows from UI/Shop.js -->
+    <div id="chaos-shop-screen" class="menu menu-page" style="--page: 54em;">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeChaosShop()">Back</button>
+            <div class="page-title">
+                <h1>Chaos shop</h1>
+                <p>Effects that make runs harder and pay more gold</p>
+            </div>
+            <div class="page-facts"><div class="m-fact"><b id="chaosShardsVal">0</b>Chaos shards</div></div>
         </div>
-        <button id="completion-filter-btn" class="completion-filter-btn"
-            onclick="window.completionMenu && window.completionMenu.toggleFilter()">◻ Hide Completed: OFF</button>
-        <div id="completion-grid"
-            style="width: 100%; max-width: 960px; display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 4px 4px 4px 0;">
-            <!-- Generated via JS -->
+        <div class="page-body m-scroll">
+            <div class="m-rows" id="chaos-shop-container"></div>
         </div>
-        <button class="screen-back-btn" onclick="closeCompletion()" style="margin-top: 18px; flex-shrink: 0;">←
-            BACK</button>
     </div>
 
-    <!-- DLC Screen -->
-    <div id="dlc-screen" style="display:none;">
-        <div class="dlc-bg-glow"></div>
-        <div class="dlc-header">
-            <div class="dlc-eyebrow">✦ PREMIUM EXPANSIONS ✦</div>
-            <div class="dlc-title-text">THE EXPANSION VAULT</div>
-            <div class="dlc-subtitle-text">Each expansion unlocks new heroes, biomes, enemies, and stories</div>
+    <!-- Manual. The texts are in Tutorial.js -->
+    <div id="tutorial-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="Tutorial.close()">Back</button>
+            <div class="page-title">
+                <h1>Manual</h1>
+            </div>
         </div>
-        <div id="dlc-list"></div>
-        <button class="screen-back-btn" style="margin-top:32px; flex-shrink:0;" onclick="closeDLCMenu()">← BACK</button>
+        <div class="page-body page-split">
+            <nav class="m-nav m-scroll" aria-label="Chapters">
+                <button type="button" class="tab-btn" data-tab="basics" onclick="Tutorial.showTab('basics')">Basics</button>
+                <button type="button" class="tab-btn" data-tab="heroes" onclick="Tutorial.showTab('heroes')">Heroes</button>
+                <button type="button" class="tab-btn" data-tab="modes" onclick="Tutorial.showTab('modes')">Game modes</button>
+                <button type="button" class="tab-btn" data-tab="prestige" onclick="Tutorial.showTab('prestige')">Hard mode</button>
+                <button type="button" class="tab-btn" data-tab="progression" onclick="Tutorial.showTab('progression')">Progression</button>
+                <button type="button" class="tab-btn" data-tab="museum" onclick="Tutorial.showTab('museum')">Museum and cards</button>
+                <button type="button" class="tab-btn" data-tab="chaos" onclick="Tutorial.showTab('chaos')">Chaos</button>
+                <button type="button" class="tab-btn" data-tab="enemies" onclick="Tutorial.showTab('enemies')">Enemies</button>
+                <button type="button" class="tab-btn" data-tab="online" onclick="Tutorial.showTab('online')">Online</button>
+                <p class="m-nav-title">DLCs</p>
+                <button type="button" id="btn-tutorial-rock" class="tab-btn" data-tab="rock" onclick="Tutorial.showTab('rock')" style="display: none;">Rise of the Rock</button>
+                <button type="button" id="btn-tutorial-thunder" class="tab-btn" data-tab="thunder" onclick="Tutorial.showTab('thunder')" style="display: none;">Tournament of Thunder</button>
+                <button type="button" id="btn-tutorial-chaos" class="tab-btn" data-tab="champions" onclick="Tutorial.showTab('champions')" style="display: none;">Champions of Chaos</button>
+                <button type="button" id="btn-tutorial-wind" class="tab-btn" data-tab="wind" onclick="Tutorial.showTab('wind')" style="display: none;">Waker of Winds</button>
+                <button type="button" id="btn-tutorial-faith" class="tab-btn" data-tab="faith" onclick="Tutorial.showTab('faith')" style="display: none;">Faith of Fortune</button>
+                <button type="button" id="btn-tutorial-sickness" class="tab-btn" data-tab="sickness" onclick="Tutorial.showTab('sickness')" style="display: none;">Symphony of Sickness</button>
+                <button type="button" id="btn-tutorial-echos" class="tab-btn" data-tab="echos" onclick="Tutorial.showTab('echos')" style="display: none;">Echos of Eternity</button>
+                <button type="button" id="btn-tutorial-deception" class="tab-btn" data-tab="deception" onclick="Tutorial.showTab('deception')" style="display: none;">Disciples of Deception</button>
+                <button type="button" id="btn-tutorial-ruin" class="tab-btn" data-tab="ruin" onclick="Tutorial.showTab('ruin')" style="display: none;">Radiance of Ruin</button>
+            </nav>
+            <div class="guide m-scroll" id="tutorial-content"></div>
+        </div>
     </div>
 
-    <!-- Info Dialogue (generic, queued) -->
-    <div id="info-dialogue-screen"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); z-index:9500; flex-direction:column; align-items:center; justify-content:center;">
-        <div class="modal-panel"
-            style="max-width:520px; width:92%; display:flex; flex-direction:column; max-height:90vh;">
-            <div class="screen-header" style="margin-bottom:16px; flex-shrink:0;">
-                <div class="screen-title st-gold" id="info-dialogue-title"></div>
+    <!-- Story chapter, filled by openStory() in game.js -->
+    <div id="story-screen" class="menu menu-run" role="dialog" aria-labelledby="story-title">
+        <img id="story-bg-img" class="story-art" alt="">
+        <div class="story-page">
+            <div class="story-meta">
+                <span id="story-hero-icon"></span>
+                <span id="story-arc-label"></span>
+                <span id="story-type-badge" class="m-tag"></span>
             </div>
-            <div id="info-dialogue-body-wrap"
-                style="overflow-y:auto; flex:1 1 auto; min-height:0; margin-bottom:16px; padding-right:6px; scrollbar-width:thin; scrollbar-color:rgba(241,196,15,0.35) rgba(255,255,255,0.05);">
-                <div class="dialog-text" id="info-dialogue-body" style="margin:0;"></div>
+            <h1 id="story-title"></h1>
+            <p id="story-text"></p>
+            <div id="story-choices" class="story-choices"></div>
+            <button type="button" id="story-continue-btn" class="m-btn is-primary is-large" data-back data-focus onclick="closeStory()">Continue</button>
+        </div>
+    </div>
+
+    <!-- Achievements, from UI/Achievements.js -->
+    <div id="achievements-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeAchievements()">Back</button>
+            <div class="page-title">
+                <h1>Achievements</h1>
+                <p>Each one gives a permanent bonus</p>
             </div>
-            <div id="info-dialogue-checkbox-row"
-                style="display:none; align-items:center; gap:12px; margin-bottom:16px; justify-content:center; flex-shrink:0;">
-                <button id="info-dialogue-checkbox-btn" onclick="infoDialogueManager.toggleCheckbox()"
-                    style="background:none; border:2px solid #666; border-radius:4px; width:26px; height:26px; font-size:17px; color:#888; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; flex-shrink:0; line-height:1;">☐</button>
-                <span id="info-dialogue-checkbox-label" style="color:#bbb; font-size:14px; cursor:pointer;"
-                    onclick="infoDialogueManager.toggleCheckbox()"></span>
+            <div class="page-facts"><div class="m-fact"><b id="ach-counter"></b>Unlocked</div></div>
+        </div>
+        <div class="page-body page-split">
+            <nav class="m-nav m-scroll" id="ach-categories" aria-label="Categories"></nav>
+            <div class="m-scroll" id="achievements-list"></div>
+        </div>
+    </div>
+
+    <!-- Statistics, from UI/Statistics.js -->
+    <div id="highscore-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeStatistics()">Back</button>
+            <div class="page-title">
+                <h1>Statistics</h1>
             </div>
-            <div class="dialog-buttons" style="flex-shrink:0;">
-                <button class="screen-back-btn" id="info-dialogue-close-btn" onclick="infoDialogueManager.close()">Got
-                    it</button>
+        </div>
+        <div class="page-body m-scroll stats-columns" id="highscore-content"></div>
+    </div>
+
+    <!-- Skill tree, from UI/SkillTree.js -->
+    <div id="skill-tree-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeSkillTree()">Back</button>
+            <span id="skill-tree-symbol" class="page-symbol"></span>
+            <div class="page-title">
+                <h1>Skill tree</h1>
+                <p id="skill-tree-title"></p>
+            </div>
+            <div class="page-facts">
+                <div class="m-fact"><b id="skill-tree-progress"></b>Skills</div>
+                <div class="m-fact" id="skill-points-fact"><b id="skill-points-display"></b>Points to spend</div>
+            </div>
+        </div>
+        <div class="page-body m-scroll">
+            <div id="prestige-container" class="m-card prestige" style="display: none;">
+                <p>This resets the skill tree and the level to 0. In return, your base stats rise for good and the
+                    next difficulty opens.</p>
+                <button type="button" class="m-btn is-primary" onclick="prestigeHero()"></button>
+            </div>
+            <div id="skill-tree-container"></div>
+        </div>
+    </div>
+
+    <!-- Details of the chosen hero, from UI/HeroDetails.js -->
+    <div id="stats-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeHeroDetails()">Back</button>
+            <span id="stats-hero-symbol" class="page-symbol"></span>
+            <div class="page-title">
+                <h1>Hero details</h1>
+                <p id="stats-hero-title"></p>
+            </div>
+        </div>
+        <div class="page-body m-scroll" id="stats-content">
+            <h2 class="m-h2">All bonuses together</h2>
+            <div id="stats-summary-grid" class="m-facts"></div>
+            <div class="stats-columns">
+                <section>
+                    <h2 class="m-h2">From the skill tree</h2>
+                    <table id="stats-tree-list" class="m-table"></table>
+                </section>
+                <section>
+                    <h2 class="m-h2">From the void shop</h2>
+                    <table id="stats-void-list" class="m-table"></table>
+                </section>
+                <section>
+                    <h2 class="m-h2">From achievements</h2>
+                    <table id="stats-ach-list" class="m-table"></table>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Collection, from UI/Collection.js -->
+    <div id="collection-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeCollection()">Back</button>
+            <div class="page-title">
+                <h1>Collection</h1>
+                <p>Cards that enemies drop. Each one gives a permanent bonus.</p>
+            </div>
+            <div class="page-facts"><div class="m-fact"><b id="coll-progress-label"></b>Cards found</div></div>
+        </div>
+        <div class="page-body m-scroll">
+            <div id="collection-grid"></div>
+        </div>
+    </div>
+
+    <!-- Completion, from CompletionMenu.js -->
+    <div id="completion-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeCompletion()">Back</button>
+            <div class="page-title">
+                <h1>Completion</h1>
+                <p>DLC content is counted on its own</p>
+            </div>
+            <div class="page-facts">
+                <button type="button" id="completion-filter-btn" class="m-toggle" onclick="window.completionMenu?.toggleFilter()">Hide completed</button>
+                <div class="m-fact"><b id="completion-total"></b>Of everything</div>
+            </div>
+        </div>
+        <div class="page-body page-split">
+            <nav class="m-nav m-scroll" id="completion-categories" aria-label="Categories"></nav>
+            <div class="m-scroll" id="completion-grid"></div>
+        </div>
+    </div>
+
+    <!-- DLCs, filled by renderDLCList() in game.js -->
+    <div id="dlc-screen" class="menu menu-page" style="--page: 58em;">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeDLCMenu()">Back</button>
+            <div class="page-title">
+                <h1>DLCs</h1>
+                <p>New heroes, biomes, enemies and stories</p>
+            </div>
+            <div class="page-facts" id="dlc-facts"></div>
+        </div>
+        <div class="page-body m-scroll">
+            <div id="dlc-list" class="m-rows"></div>
+        </div>
+    </div>
+
+    <!-- News and hints, one after another. Filled by UI/InfoDialogueManager.js -->
+    <div id="info-dialogue-screen" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="info-dialogue-title">
+        <div class="dialog-box" style="--width: 36em;">
+            <h2 id="info-dialogue-title"></h2>
+            <div id="info-dialogue-body" class="dialog-text dialog-scroll m-scroll"></div>
+            <button type="button" id="info-dialogue-checkbox" class="m-check" role="checkbox"
+                onclick="infoDialogueManager.toggleCheckbox()"></button>
+            <div class="dialog-actions">
+                <button type="button" id="info-dialogue-close-btn" class="m-btn is-primary" data-focus data-back onclick="infoDialogueManager.close()">Got it</button>
             </div>
         </div>
     </div>
 
     <!-- Telemetry consent (#98) — opt-in anonymous analytics. Shown once on first launch. -->
-    <div id="telemetry-consent-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); z-index:9600; flex-direction:column; align-items:center; justify-content:center;">
-        <div class="modal-panel" style="max-width:520px; width:92%; display:flex; flex-direction:column;">
-            <div class="screen-header" style="margin-bottom:16px;">
-                <div class="screen-title st-gold">Help improve the game?</div>
+    <div id="telemetry-consent-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="telemetry-consent-modal-title">
+        <div class="dialog-box">
+            <h2 id="telemetry-consent-modal-title">Help improve the game?</h2>
+            <div class="dialog-text">
+                <p>Send <b>anonymous gameplay stats</b> so we can see what works and what doesn't: wave clear
+                    rates, run lengths, hero picks, upgrade choices.</p>
+                <p id="telemetry-consent-new" hidden>You agreed to this before. <b>New since then: upgrade
+                    choices.</b> They are only sent if you agree again.</p>
+                <p>No usernames, no account info, no IP logging. A random ID identifies your install only.</p>
+                <p>You can change this any time in <b>Options → Anonymous analytics</b>.</p>
             </div>
-            <div class="dialog-text" style="margin:0 0 18px 0; line-height:1.55;">
-                Send <b>anonymous gameplay stats</b> so we can see what works and what doesn't —
-                wave clear rates, run lengths, hero picks. <br><br>
-                No usernames, no account info, no IP logging. A random ID identifies your install only.
-                <br><br>
-                You can change this any time in <b>Options → Anonymous Analytics</b>.
-            </div>
-            <div class="dialog-buttons" style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-                <button class="screen-back-btn" onclick="window.respondTelemetryConsent(true)">Enable</button>
-                <button class="screen-back-btn" onclick="window.respondTelemetryConsent(false)">Decline</button>
-                <button class="screen-back-btn" onclick="window.respondTelemetryConsent(null)" style="opacity:0.7;">Ask me later</button>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn" onclick="window.respondTelemetryConsent(true)">Enable</button>
+                <button type="button" class="m-btn" onclick="window.respondTelemetryConsent(false)">Decline</button>
+                <button type="button" class="m-btn is-quiet" data-back onclick="window.respondTelemetryConsent(null)">Ask me later</button>
             </div>
         </div>
     </div>
 
-    <!-- Online Mode: Update Required Dialog (blocking) -->
-    <div id="online-update-required-dialog"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.96); z-index:5000; flex-direction:column; align-items:center; justify-content:center;">
-        <div class="modal-panel" style="max-width:480px;">
-            <div class="screen-header" style="margin-bottom:4px;">
-                <div class="screen-title st-gold">UPDATE REQUIRED</div>
-            </div>
-            <p class="dialog-text" id="online-update-required-text">Online mode requires the latest version of the game.
-            </p>
-            <div class="dialog-buttons">
-                <button class="screen-back-btn" id="online-update-download-btn">Download Latest Patch</button>
-                <button class="screen-back-btn"
-                    onclick="document.getElementById('online-update-required-dialog').style.display='none'">Cancel</button>
+    <!-- Online play needs the latest version -->
+    <div id="online-update-required-dialog" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="online-update-required-dialog-title">
+        <div class="dialog-box">
+            <h2 id="online-update-required-dialog-title">Update required</h2>
+            <p id="online-update-required-text">Online mode requires the latest version of the game.</p>
+            <div class="dialog-actions">
+                <button type="button" id="online-update-download-btn" class="m-btn is-primary">Download update</button>
+                <button type="button" class="m-btn" data-back onclick="document.getElementById('online-update-required-dialog').style.display='none'">Cancel</button>
             </div>
         </div>
     </div>
 
-    <!-- Update Available Dialog -->
-    <div id="update-dialog"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); z-index:4000; flex-direction:column; align-items:center; justify-content:center;">
-        <div class="modal-panel" style="max-width:480px;">
-            <div class="screen-header" style="margin-bottom:4px;">
-                <div class="screen-title st-gold">UPDATE AVAILABLE</div>
-            </div>
-            <p class="dialog-text" id="update-dialog-text">A new version is available.</p>
-            <div class="dialog-buttons">
-                <button class="screen-back-btn" id="update-download-btn">Download</button>
-                <button class="screen-back-btn"
-                    onclick="document.getElementById('update-dialog').style.display='none'">Later</button>
+    <!-- A newer version exists -->
+    <div id="update-dialog" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="update-dialog-title">
+        <div class="dialog-box">
+            <h2 id="update-dialog-title">Update available</h2>
+            <p id="update-dialog-text">A new version is available.</p>
+            <div class="dialog-actions">
+                <button type="button" id="update-download-btn" class="m-btn is-primary">Download</button>
+                <button type="button" class="m-btn" data-back onclick="document.getElementById('update-dialog').style.display='none'">Later</button>
             </div>
         </div>
     </div>
 
-    <!-- Confirmation Dialog -->
-    <div id="confirm-dialog"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); z-index:3000; flex-direction:column; align-items:center; justify-content:center;">
-        <div class="modal-panel">
-            <div class="screen-header" style="margin-bottom: 4px;">
-                <div class="screen-title st-red">Overwrite Saved Run?</div>
-            </div>
-            <p class="dialog-text">Starting a new game will delete your currently saved run.<br>Are you sure?</p>
-            <div class="dialog-buttons">
-                <button class="screen-danger-btn" onclick="confirmNewGame()">Yes, Start New</button>
-                <button class="screen-back-btn" onclick="closeConfirmDialog()">No, Cancel</button>
+    <!-- A new run would delete the saved one -->
+    <div id="confirm-dialog" class="menu menu-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
+        <div class="dialog-box">
+            <h2 id="confirm-dialog-title">Overwrite saved run?</h2>
+            <p>Starting a new game deletes your currently saved run.</p>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn is-danger" onclick="confirmNewGame()">Start new run</button>
+                <button type="button" class="m-btn" data-focus data-back onclick="closeConfirmDialog()">Keep saved run</button>
             </div>
         </div>
     </div>
 
     <!-- Main Menu -->
     <div id="menu-overlay" style="display:none;">
-        <div id="start-screen">
+        <div id="start-screen" class="menu">
             <div class="mm-layout">
                 <img src="images/logo_menu.png" class="mm-logo" alt="5 Freunde: Elemental Arena">
 
@@ -1133,8 +1104,8 @@
             </div>
         </div>
 
-        <!-- VICTORY SCREEN -->
-        <div id="victory-screen">
+        <!-- End of a run, filled by gameOver() in game.js -->
+        <div id="victory-screen" class="menu menu-run">
             <div class="vc-confetti-container" aria-hidden="true">
                 <span class="vc-confetti"></span>
                 <span class="vc-confetti"></span>
@@ -1157,407 +1128,125 @@
                 <span class="vc-confetti"></span>
                 <span class="vc-confetti"></span>
             </div>
-            <div class="vc-header">
-                <h1 class="vc-title">VICTORY!</h1>
-                <div class="vc-subtitle">Run Complete</div>
-                <div class="go-score-container">
-                    <span id="vc-score-val">0</span>
-                    <div class="go-score-label">Final Score</div>
-                    <div id="vc-highscore-msg">🏆 NEW HIGH SCORE!</div>
+            <div class="run-box">
+                <div class="run-head">
+                    <div>
+                        <h1>Victory</h1>
+                        <p>Run complete</p>
+                    </div>
+                    <div class="run-score">
+                        <span id="vc-highscore-msg" class="m-tag is-gold" data-icon="trophy">New high score</span>
+                        <div class="m-fact"><b id="vc-score-val">0</b>Final score</div>
+                    </div>
                 </div>
-            </div>
-            <div class="go-buttons">
-                <button class="game-over-play-btn vc-play-btn" onclick="startGame()">▶ PLAY AGAIN</button>
-                <button class="screen-back-btn" style="margin: 0;" onclick="initMenu()">← MENU</button>
-            </div>
-            <div class="go-content">
-                <div class="go-column">
-                    <h3>Run Performance</h3>
-                    <div id="vc-stats-grid" class="go-grid"></div>
+                <div class="run-actions">
+                    <button type="button" class="m-btn is-primary is-large game-over-play-btn" onclick="startGame()">Play again</button>
+                    <button type="button" class="m-btn is-large" onclick="initMenu()">Main menu</button>
                 </div>
-                <div class="go-column small">
-                    <h3>Final Build</h3>
-                    <div id="vc-build-list" class="go-list"></div>
+                <div class="run-result">
+                    <section>
+                        <h2 class="m-h2">This run</h2>
+                        <div id="vc-stats-grid" class="m-facts"></div>
+                    </section>
+                    <section>
+                        <h2 class="m-h2">Final build</h2>
+                        <table id="vc-build-list" class="m-table"></table>
+                    </section>
                 </div>
+                <div id="vc-breakdown" class="run-breakdown"></div>
             </div>
-            <div id="vc-breakdown" class="go-breakdown"></div>
         </div>
 
-        <!-- GAME OVER SCREEN -->
-        <div id="game-over-screen">
-            <div class="go-header">
-                <h1 id="go-title">GAME OVER</h1>
-                <div id="go-death-cause" style="margin: 6px 0 12px; font-size: 14px; color: rgba(255,255,255,0.55); letter-spacing: 1px; text-transform: uppercase; min-height: 18px;"></div>
-                <div class="go-score-container">
-                    <span id="go-score-val">0</span>
-                    <div class="go-score-label">Final Score</div>
-                    <div id="go-highscore-msg">🏆 NEW HIGH SCORE!</div>
-                </div>
-            </div>
-
-            <div class="go-buttons">
-                <button class="game-over-play-btn" onclick="startGame()">▶ PLAY AGAIN</button>
-                <button class="screen-back-btn" style="margin: 0;" onclick="initMenu()">← MENU</button>
-            </div>
-
-            <div class="go-content">
-                <!-- Left Column: Run Stats -->
-                <div class="go-column">
-                    <h3>Run Performance</h3>
-                    <div id="go-stats-grid" class="go-grid">
-                        <!-- JS will inject stat cards here -->
+        <div id="game-over-screen" class="menu menu-run">
+            <div class="run-box">
+                <div class="run-head">
+                    <div>
+                        <h1>Game over</h1>
+                        <p id="go-death-cause"></p>
+                    </div>
+                    <div class="run-score">
+                        <span id="go-highscore-msg" class="m-tag is-gold" data-icon="trophy">New high score</span>
+                        <div class="m-fact"><b id="go-score-val">0</b>Final score</div>
                     </div>
                 </div>
-
-                <!-- Right Column: Build Stats -->
-                <div class="go-column small">
-                    <h3>Final Build</h3>
-                    <div id="go-build-list" class="go-list">
-                        <!-- JS will inject build items here -->
-                    </div>
+                <div class="run-actions">
+                    <button type="button" class="m-btn is-primary is-large game-over-play-btn" onclick="startGame()">Play again</button>
+                    <button type="button" class="m-btn is-large" onclick="initMenu()">Main menu</button>
                 </div>
+                <div class="run-result">
+                    <section>
+                        <h2 class="m-h2">This run</h2>
+                        <div id="go-stats-grid" class="m-facts"></div>
+                    </section>
+                    <section>
+                        <h2 class="m-h2">Final build</h2>
+                        <table id="go-build-list" class="m-table"></table>
+                    </section>
+                </div>
+                <div id="go-breakdown" class="run-breakdown"></div>
             </div>
-            <div id="go-breakdown" class="go-breakdown"></div>
         </div>
     </div>
 
-    <!-- Options Screen -->
-    <div id="options-screen"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(10,10,15,0.97); z-index:2500; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="options-panel">
-            <div class="options-header">
-                <div class="options-title">OPTIONS</div>
-                <div class="options-subtitle">Game Settings</div>
+    <!-- Options, filled by UI/Options.js -->
+    <div id="options-screen" class="menu menu-page" style="--page: 62em;">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeOptions()">Back</button>
+            <div class="page-title">
+                <h1>Options</h1>
             </div>
-
-            <div class="options-section">
-                <div class="options-section-label">Audio</div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">♬</span>
-                        <span class="options-label">Music Volume</span>
-                    </div>
-                    <button id="opt-musicvol-btn" class="opt-toggle-btn"
-                        onclick="cycleVolume('musicVolume')">50%</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">♩</span>
-                        <span class="options-label">SFX Volume</span>
-                    </div>
-                    <button id="opt-sfxvol-btn" class="opt-toggle-btn"
-                        onclick="cycleVolume('sfxVolume')">100%</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">🗣</span>
-                        <span class="options-label">Voice Volume</span>
-                    </div>
-                    <button id="opt-voicevol-btn" class="opt-toggle-btn"
-                        onclick="cycleVolume('voiceVolume')">100%</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">🔔</span>
-                        <span class="options-label">UI Volume</span>
-                    </div>
-                    <button id="opt-uivol-btn" class="opt-toggle-btn"
-                        onclick="cycleVolume('uiVolume')">100%</button>
-                </div>
-            </div>
-
-            <div class="options-section">
-                <div class="options-section-label">Visuals</div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⚡</span>
-                        <span class="options-label">Damage Numbers</span>
-                    </div>
-                    <button id="opt-dmg-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('damageNumbers')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">🗺</span>
-                        <span class="options-label">Minimap</span>
-                    </div>
-                    <button id="opt-minimap-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('minimapEnabled')">ON</button>
-                </div>
-                <!-- #169 — Configurable HUD layout. -->
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⛶</span>
-                        <span class="options-label">Customize HUD</span>
-                    </div>
-                    <button id="opt-hud-layout-btn" class="opt-toggle-btn"
-                        onclick="openHudEdit()">EDIT</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">≋</span>
-                        <span class="options-label">Screen Shake</span>
-                    </div>
-                    <button id="opt-shake-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('screenShake')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">✦</span>
-                        <span class="options-label">Post-FX</span>
-                    </div>
-                    <button id="opt-postfx-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('postFX')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">▦</span>
-                        <span class="options-label">GPU Renderer</span>
-                    </div>
-                    <button id="opt-gpu-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('gpuRenderer')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⤢</span>
-                        <span class="options-label">Render Scale</span>
-                    </div>
-                    <button id="opt-renderscale-btn" class="opt-toggle-btn" onclick="cycleRenderScale()">AUTO</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">☀</span>
-                        <span class="options-label">Lighting</span>
-                    </div>
-                    <button id="opt-lighting-btn" class="opt-toggle-btn" onclick="cycleLighting()">AUTO</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⌁</span>
-                        <span class="options-label">Controller Vibration</span>
-                    </div>
-                    <button id="opt-vibration-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('controllerVibration')">ON</button>
-                </div>
-            </div>
-
-            <div class="options-section">
-                <div class="options-section-label">General</div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">▶</span>
-                        <span class="options-label">Intro Screens</span>
-                    </div>
-                    <button id="opt-intro-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('showIntroScreens')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">◉</span>
-                        <span class="options-label">Hero Subtitles</span>
-                    </div>
-                    <button id="opt-subtitles-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('subtitlesEnabled')">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">◐</span>
-                        <span class="options-label">Reduced Motion</span>
-                    </div>
-                    <button id="opt-reduced-motion-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('reducedMotion')">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">◑</span>
-                        <span class="options-label">Colorblind Mode</span>
-                    </div>
-                    <button id="opt-colorblind-btn" class="opt-toggle-btn" onclick="cycleColorblindMode()">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⚠</span>
-                        <span class="options-label">Crash Reports</span>
-                    </div>
-                    <button id="opt-crash-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('crashReportsEnabled')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">📊</span>
-                        <span class="options-label">Anonymous Analytics</span>
-                    </div>
-                    <button id="opt-telemetry-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('telemetryEnabled')">OFF</button>
-                </div>
-            </div>
-
-            <div class="options-section">
-                <div class="options-section-label">Accessibility</div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">◧</span>
-                        <span class="options-label">High Contrast UI</span>
-                    </div>
-                    <button id="opt-highcontrast-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('highContrast')">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">A</span>
-                        <span class="options-label">UI Font Size</span>
-                    </div>
-                    <button id="opt-fontscale-btn" class="opt-toggle-btn" onclick="cycleFontScale()">NORMAL</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">◉</span>
-                        <span class="options-label">Aim Assist</span>
-                    </div>
-                    <button id="opt-aimassist-btn" class="opt-toggle-btn" onclick="cycleAimAssist()">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⌖</span>
-                        <span class="options-label">Hold-to-Fire Toggle</span>
-                    </div>
-                    <button id="opt-holdtofire-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('holdToFireToggle')">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">✋</span>
-                        <span class="options-label">One-Handed Scheme</span>
-                    </div>
-                    <button id="opt-onehand-btn" class="opt-toggle-btn" onclick="cycleOneHandedScheme()">OFF</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⌨</span>
-                        <span class="options-label">Customize Keys</span>
-                    </div>
-                    <button class="opt-toggle-btn" onclick="openRemap()">REMAP</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">🎮</span>
-                        <span class="options-label">Customize Buttons</span>
-                    </div>
-                    <button class="opt-toggle-btn" onclick="openGamepadRemap()">REMAP</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">⏸</span>
-                        <span class="options-label">Pause on Focus Loss</span>
-                    </div>
-                    <button id="opt-pausefocus-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('pauseOnFocusLoss')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">🎮</span>
-                        <span class="options-label">Pause on Controller Disconnect</span>
-                    </div>
-                    <button id="opt-pausegamepad-btn" class="opt-toggle-btn active"
-                        onclick="toggleOption('pauseOnGamepadDisconnect')">ON</button>
-                </div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">📢</span>
-                        <span class="options-label">Screen Reader Hints</span>
-                    </div>
-                    <button id="opt-screenreader-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('screenReaderHints')">OFF</button>
-                </div>
-            </div>
-
-            <div class="options-section">
-                <div class="options-section-label">Server &amp; Account</div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">🌐</span>
-                        <span id="opt-server-host-label" class="options-label opt-server-host-label">—</span>
-                    </div>
-                    <button class="opt-toggle-btn" onclick="openServerConfigModal()">CHANGE</button>
-                </div>
-                <div id="cloud-account-row" class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">◎</span>
-                        <span id="cloud-account-label" class="options-label">Not signed in</span>
-                    </div>
-                    <button id="opt-cloud-account-btn" class="opt-toggle-btn"
-                        onclick="openLoginModal()">LOGIN</button>
-                </div>
-            </div>
-
-            <div id="opt-cloud-section" class="options-section">
-                <div class="options-section-label">Cloud Save</div>
-                <div class="options-row">
-                    <div class="options-row-left">
-                        <span class="options-icon">☁</span>
-                        <span class="options-label">Cloud Sync</span>
-                    </div>
-                    <button id="opt-cloud-btn" class="opt-toggle-btn"
-                        onclick="toggleOption('cloudSaveEnabled')">OFF</button>
-                </div>
-            </div>
-
-            <button class="opt-back-btn" onclick="closeOptions()">← BACK</button>
-            <div class="options-gamepad-hint">🎮 D-Pad ↑↓: Navigate &nbsp;·&nbsp; ◀▶: Cycle &nbsp;·&nbsp; LB / RB: Jump section &nbsp;·&nbsp; A: Select &nbsp;·&nbsp; B: Back</div>
+        </div>
+        <div class="page-body page-split">
+            <nav class="m-nav m-scroll" id="options-categories" aria-label="Categories"></nav>
+            <div class="m-scroll" id="options-list"></div>
         </div>
     </div>
 
-    <!-- Key Remap Modal -->
-    <div id="remap-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(10,10,15,0.97); z-index:2600; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="options-panel">
-            <div class="options-header">
-                <div class="options-title">CUSTOMIZE KEYS</div>
-                <div class="options-subtitle">Click a row, then press the new key. Esc cancels.</div>
+    <!-- Keys, filled by UI/Options.js -->
+    <div id="remap-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="remap-modal-title">
+        <div class="dialog-box" style="--width: 34em;">
+            <h2 id="remap-modal-title">Customize keys</h2>
+            <p>Click a row, then press the new key. Esc cancels.</p>
+            <div id="remap-list" class="m-rows dialog-scroll m-scroll"></div>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn" data-back onclick="closeRemap()">Back</button>
             </div>
-            <div class="options-section" id="remap-list"></div>
-            <button class="opt-back-btn" onclick="closeRemap()">← BACK</button>
         </div>
     </div>
 
-    <!-- Gamepad Button Remap Modal -->
-    <div id="gamepad-remap-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(10,10,15,0.97); z-index:2600; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="options-panel">
-            <div class="options-header">
-                <div class="options-title">CUSTOMIZE BUTTONS</div>
-                <div class="options-subtitle">Click a row, then press the new controller button. Esc cancels.</div>
+    <!-- Controller buttons, filled by UI/Options.js -->
+    <div id="gamepad-remap-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="gamepad-remap-modal-title">
+        <div class="dialog-box" style="--width: 34em;">
+            <h2 id="gamepad-remap-modal-title">Customize buttons</h2>
+            <p>Click a row, then press the new controller button. Esc cancels.</p>
+            <div id="gamepad-remap-list" class="m-rows dialog-scroll m-scroll"></div>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn" data-back onclick="closeGamepadRemap()">Back</button>
             </div>
-            <div class="options-section" id="gamepad-remap-list"></div>
-            <button class="opt-back-btn" onclick="closeGamepadRemap()">← BACK</button>
         </div>
     </div>
 
-    <!-- What's New Modal (#165) -->
-    <div id="whatsnew-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(10,10,15,0.97); z-index:2700; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="options-panel" style="max-width:760px;">
-            <div class="options-header">
-                <div class="options-title">WHAT'S NEW</div>
-                <div class="options-subtitle" id="whatsnew-version"></div>
+    <!-- What's new since the last version (#165) -->
+    <div id="whatsnew-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="whatsnew-modal-title">
+        <div class="dialog-box" style="--width: 46em;">
+            <h2 id="whatsnew-modal-title">What's new</h2>
+            <p id="whatsnew-version" class="m-note"></p>
+            <div id="whatsnew-body" class="dialog-text dialog-scroll m-scroll"></div>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn is-primary" data-focus data-back onclick="closeWhatsNew()">Close</button>
             </div>
-            <div id="whatsnew-body"
-                style="max-height:60vh; overflow-y:auto; padding:6px 4px; font-size:14px; line-height:1.55; color:rgba(255,255,255,0.85);">
-            </div>
-            <button class="opt-back-btn" onclick="closeWhatsNew()">← CLOSE</button>
         </div>
     </div>
 
-    <!-- Save Backups Modal (#140) -->
-    <div id="save-backups-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(10,10,15,0.97); z-index:2600; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="options-panel">
-            <div class="options-header">
-                <div class="options-title">SAVE BACKUPS</div>
-                <div class="options-subtitle">Auto-kept after each save. Newest first.</div>
+    <!-- Save backups (#140) -->
+    <div id="save-backups-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="save-backups-modal-title">
+        <div class="dialog-box" style="--width: 38em;">
+            <h2 id="save-backups-modal-title">Restore backup</h2>
+            <p>The game keeps a backup after each save. Newest first.</p>
+            <div id="save-backups-list" class="m-rows dialog-scroll m-scroll"></div>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn" data-back onclick="closeSaveBackups()">Back</button>
             </div>
-            <div class="options-section" id="save-backups-list"></div>
-            <button class="opt-back-btn" onclick="closeSaveBackups()">← BACK</button>
         </div>
     </div>
 
@@ -1565,281 +1254,207 @@
     <div id="a11y-live-region" aria-live="polite" aria-atomic="true"
         style="position:absolute; left:-10000px; width:1px; height:1px; overflow:hidden;"></div>
 
-    <!-- Account Login Modal -->
-    <div id="cloud-login-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:4000; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="modal-panel" style="max-width:420px; width:90%;">
-            <div class="screen-header">
-                <div class="screen-title st-blue">SIGN IN</div>
-                <div class="screen-subtitle">Used for cloud saves &amp; online play</div>
+    <!-- Account, from Managers/CloudSaveManager.js -->
+    <div id="cloud-login-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="cloud-login-modal-title">
+        <div class="dialog-box" style="--width: 28em;">
+            <h2 id="cloud-login-modal-title">Sign in</h2>
+            <p>Used for cloud saves and online play.</p>
+            <label class="m-field">Username
+                <input id="cloud-username" class="m-input" type="text" onkeydown="if(event.key==='Enter')submitLogin(false)">
+            </label>
+            <label class="m-field">Password
+                <input id="cloud-password" class="m-input" type="password" onkeydown="if(event.key==='Enter')submitLogin(false)">
+            </label>
+            <p id="cloud-login-status" class="m-status" role="status"></p>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn is-primary" onclick="submitLogin(false)">Sign in</button>
+                <button type="button" class="m-btn" onclick="submitLogin(true)">Create account</button>
+                <button type="button" class="m-btn is-quiet" data-back onclick="closeLoginModal()">Cancel</button>
             </div>
-            <div class="cloud-form">
-                <div class="cloud-field">
-                    <label class="cloud-label">Username</label>
-                    <input id="cloud-username" class="cloud-input" type="text" placeholder="your username"
-                        onkeydown="if(event.key==='Enter')submitLogin(false)">
+        </div>
+    </div>
+
+    <!-- Which server to use -->
+    <div id="server-config-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="server-config-modal-title">
+        <div class="dialog-box" style="--width: 30em;">
+            <h2 id="server-config-modal-title">Server</h2>
+            <label class="m-field">Hostname or IP address of your server
+                <input id="server-host-input" class="m-input" type="text" placeholder="192.168.1.x or myserver.local"
+                    onkeydown="if(event.key==='Enter')checkServerConnection()">
+                <small>Port 3001 is used automatically.</small>
+            </label>
+            <p id="server-check-status" class="m-status" role="status"></p>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn is-primary" onclick="saveServerConfig()">Save</button>
+                <button type="button" class="m-btn" onclick="checkServerConnection()">Test connection</button>
+                <button type="button" class="m-btn is-quiet" data-back onclick="closeServerConfigModal()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cloud and device have different saves -->
+    <div id="cloud-conflict-modal" class="menu menu-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cloud-conflict-title">
+        <div class="dialog-box" style="--width: 40em;">
+            <h2 id="cloud-conflict-title">Save conflict</h2>
+            <p>Both your cloud save and local save have changed since the last sync. Choose which version to keep.
+                The other will be overwritten.</p>
+            <div class="save-choice">
+                <section class="m-card">
+                    <h3 class="m-h2" data-icon="cloud">Cloud save</h3>
+                    <p id="cloud-conflict-cloud-date"></p>
+                    <p id="cloud-conflict-cloud-meta" class="m-note"></p>
+                    <button type="button" class="m-btn"
+                        onclick="window._resolveCloudConflict && window._resolveCloudConflict('cloud')">Use cloud save</button>
+                </section>
+                <section class="m-card">
+                    <h3 class="m-h2" data-icon="save">Local save</h3>
+                    <p id="cloud-conflict-local-date">This device</p>
+                    <p id="cloud-conflict-local-meta" class="m-note"></p>
+                    <button type="button" class="m-btn" data-back
+                        onclick="window._resolveCloudConflict && window._resolveCloudConflict('local')">Use local save</button>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Online lobby, from UI/OnlineLobby.js -->
+    <div id="online-lobby-screen" class="menu menu-page" style="--page: 66em;">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="onlineLobby.close()">Back</button>
+            <div class="page-title">
+                <h1>Online</h1>
+                <p id="ol-connect-status">Connecting…</p>
+            </div>
+        </div>
+
+        <p id="ol-status-msg" class="m-status" role="status"></p>
+
+        <!-- Create or join -->
+        <div id="ol-connect-panel" class="ol-ways">
+            <section class="m-card">
+                <h2 class="m-h2" data-icon="plus">Host a game</h2>
+                <p>Get a code and send it to a friend.</p>
+                <button type="button" class="m-btn is-primary" data-focus onclick="onlineLobby.createGame()">Host game</button>
+            </section>
+            <section class="m-card">
+                <h2 class="m-h2" data-icon="users">Join a friend</h2>
+                <p>Enter the code your friend sent you.</p>
+                <input id="ol-join-code" class="m-input" type="text" maxlength="6" placeholder="6-letter code" aria-label="Lobby code"
+                    onkeydown="if(event.key==='Enter') onlineLobby.joinGame()">
+                <button type="button" class="m-btn" onclick="onlineLobby.joinGame()">Join</button>
+            </section>
+            <section class="m-card">
+                <h2 class="m-h2" data-icon="globe">Global lobby</h2>
+                <p>Walk around with everyone online.</p>
+                <button type="button" class="m-btn" onclick="onlineLobby.openGlobalLobby()">Enter lobby</button>
+            </section>
+        </div>
+
+        <!-- Both players choose a hero -->
+        <div id="ol-lobby-panel" class="page-body ol-lobby" hidden>
+            <section class="ol-party">
+                <div class="m-fact ol-code"><b id="ol-code-value"></b>Lobby code</div>
+                <div class="ol-players">
+                    <div class="ol-player" id="ol-my-slot"></div>
+                    <div class="ol-player" id="ol-partner-slot"></div>
                 </div>
-                <div class="cloud-field">
-                    <label class="cloud-label">Password</label>
-                    <input id="cloud-password" class="cloud-input" type="password" placeholder="your password"
-                        onkeydown="if(event.key==='Enter')submitLogin(false)">
+                <button type="button" id="ol-ready-btn" class="m-btn is-primary is-large" onclick="onlineLobby.confirmReady()">Ready</button>
+            </section>
+            <div class="m-scroll">
+                <div id="ol-hero-grid" class="hero-tiles"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Online: the partner is choosing an upgrade -->
+    <div id="online-partner-leveling-overlay" class="menu online-wait is-dim">Your partner is choosing an upgrade…</div>
+
+    <!-- Online: this player has chosen, the partner has not yet -->
+    <div id="online-wait-overlay" class="menu online-wait">Waiting for partner…</div>
+
+    <!-- Online: the partner dropped out during the run -->
+    <div id="online-reconnect-overlay" class="menu menu-dialog" role="alertdialog" aria-labelledby="online-reconnect-title">
+        <div class="dialog-box">
+            <h2 id="online-reconnect-title">Connection lost</h2>
+            <p id="online-reconnect-msg">Waiting for partner to reconnect…</p>
+            <p id="online-reconnect-timer" class="m-note"></p>
+            <div class="dialog-actions">
+                <button type="button" class="m-btn" onclick="window.abortOnlineGame && abortOnlineGame()">Give up</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Daily and weekly challenge: the rules of the run -->
+    <div id="daily-info-modal" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="daily-info-title">
+        <div class="dialog-box">
+            <h2 id="daily-info-title"></h2>
+            <div id="daily-mutators-list" class="m-rows"></div>
+            <div class="dialog-actions">
+                <button type="button" id="daily-start-btn" class="m-btn is-primary">Start run</button>
+                <button type="button" class="m-btn" data-back onclick="closeDailyInfo()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Altar, from Altar.js -->
+    <div id="altar-screen" class="menu menu-page">
+        <div class="page-head">
+            <button type="button" class="m-btn page-back" data-icon="back" data-back onclick="closeAltar()">Back</button>
+            <div class="page-title">
+                <h1>Altar</h1>
+                <p>Runes for heroes who have mastered hard mode</p>
+            </div>
+        </div>
+        <div class="page-body page-split">
+            <nav class="m-nav m-scroll" id="altar-hero-selector" aria-label="Heroes"></nav>
+            <div class="m-scroll" id="altar-content"></div>
+        </div>
+    </div>
+
+    <!-- Chaos shuffle: which hero fights on. Filled by ChaosMode.js -->
+    <div id="chaos-selection-screen" class="menu menu-run" role="dialog" aria-label="Chaos shuffle">
+        <div class="run-box" style="--width: 54em;">
+            <div class="run-head">
+                <h1>Chaos shuffle</h1>
+                <p>Choose who fights on</p>
+            </div>
+            <div class="choice-cards" id="chaos-options-container"></div>
+        </div>
+    </div>
+
+    <!-- Versus, and hero and mode before an online match. From UI/VersusMenu.js -->
+    <div id="versus-selection-screen" class="menu menu-page" style="--page: 66em;">
+        <div class="page-head">
+            <button type="button" id="vs-back" class="m-btn page-back" data-icon="back" data-back onclick="closeVersusMenu()">Back</button>
+            <div class="page-title">
+                <h1 id="vs-title">Versus</h1>
+                <p id="vs-text"></p>
+            </div>
+        </div>
+        <div class="page-body m-scroll vs-choices">
+            <!-- Online only: the partner and the mode -->
+            <section id="vs-online-info" class="vs-online">
+                <div class="vs-partner"><span id="vs-online-partner-symbol"></span><span><b id="vs-online-partner-name"></b>Your partner</span></div>
+                <div id="vs-online-mode-btns" class="mm-switch" role="group" aria-label="Mode">
+                    <button type="button" id="vs-online-standard-btn" onclick="versusMenu.selectOnlineMode('NORMAL')">Standard</button>
+                    <button type="button" id="vs-online-story-btn" onclick="versusMenu.selectOnlineMode('STORY')">Story</button>
+                    <button type="button" id="vs-online-versus-btn" onclick="versusMenu.selectOnlineMode('VERSUS')">Versus</button>
                 </div>
-                <div id="cloud-login-status" class="cloud-status"></div>
-            </div>
-            <button class="screen-action-btn" style="background:#2980b9;"
-                onclick="submitLogin(false)">SIGN IN</button>
-            <button class="screen-action-btn" style="background:#27ae60; margin-top:8px;"
-                onclick="submitLogin(true)">CREATE ACCOUNT</button>
-            <button class="screen-back-btn" onclick="closeLoginModal()">← CANCEL</button>
-            <div class="gamepad-hint">🎮 Navigate: D-Pad · Confirm: A · Cancel: B</div>
+                <p id="vs-online-guest-mode-label">Host is choosing mode…</p>
+            </section>
+            <section id="vs-heroes">
+                <h2 class="m-h2" id="vs-heroes-label">Opponent</h2>
+                <div id="versus-opponent-grid" class="hero-tiles"></div>
+            </section>
+            <section id="vs-arenas">
+                <h2 class="m-h2">Arena</h2>
+                <div id="versus-biome-grid" class="m-chips"></div>
+            </section>
+        </div>
+        <div class="page-foot">
+            <button type="button" id="versus-start-btn" class="m-btn is-primary is-large" onclick="startVersusMatch()">Fight</button>
         </div>
     </div>
-
-    <!-- Server Configuration Modal -->
-    <div id="server-config-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:4000; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="modal-panel" style="max-width:420px; width:90%;">
-            <div class="screen-header">
-                <div class="screen-title st-blue">SERVER</div>
-                <div class="screen-subtitle">Enter your server hostname or IP address</div>
-            </div>
-            <div class="cloud-form">
-                <div class="cloud-field">
-                    <label class="cloud-label">Hostname / IP</label>
-                    <input id="server-host-input" class="cloud-input" type="text"
-                        placeholder="192.168.1.x  or  myserver.local"
-                        onkeydown="if(event.key==='Enter')checkServerConnection()">
-                    <div class="opt-server-port-hint">Port 3001 is used automatically.</div>
-                </div>
-                <div id="server-check-status" class="cloud-status"></div>
-            </div>
-            <button class="screen-action-btn" style="background:#27ae60;" onclick="checkServerConnection()">TEST
-                CONNECTION</button>
-            <button class="screen-action-btn" style="background:#2980b9; margin-top:8px;"
-                onclick="saveServerConfig()">SAVE</button>
-            <button class="screen-back-btn" onclick="closeServerConfigModal()">← CANCEL</button>
-            <div class="gamepad-hint">🎮 Navigate: D-Pad · Confirm: A · Cancel: B</div>
-        </div>
-    </div>
-
-    <!-- Cloud Save Conflict Modal -->
-    <div id="cloud-conflict-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.97); z-index:10000; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="modal-panel" style="max-width:480px; width:90%;">
-            <div class="screen-header">
-                <div class="screen-title st-gold">SAVE CONFLICT</div>
-                <div class="screen-subtitle">Both local and cloud saves have changed</div>
-            </div>
-            <p class="cloud-conflict-desc">
-                Both your cloud save and local save have changed since the last sync.
-                Choose which version to keep — the other will be overwritten.
-            </p>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:0.82rem">
-                <div style="background:rgba(41,128,185,0.12);border:1px solid rgba(41,128,185,0.4);border-radius:6px;padding:10px">
-                    <div style="color:#5dade2;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px">☁ Cloud Save</div>
-                    <div style="color:#aaa;margin-bottom:4px;font-size:0.75rem" id="cloud-conflict-cloud-date">—</div>
-                    <div style="color:#ccc" id="cloud-conflict-cloud-meta">—</div>
-                </div>
-                <div style="background:rgba(52,73,94,0.3);border:1px solid rgba(127,140,141,0.35);border-radius:6px;padding:10px">
-                    <div style="color:#95a5a6;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:5px">⬛ Local Save</div>
-                    <div style="color:#aaa;margin-bottom:4px;font-size:0.75rem" id="cloud-conflict-local-date">This device</div>
-                    <div style="color:#ccc" id="cloud-conflict-local-meta">—</div>
-                </div>
-            </div>
-            <button class="screen-action-btn" style="background:#2980b9;"
-                onclick="window._resolveCloudConflict && window._resolveCloudConflict('cloud')">
-                ☁ USE CLOUD SAVE
-            </button>
-            <button class="screen-action-btn" style="background:#7f8c8d; margin-top:8px;"
-                onclick="window._resolveCloudConflict && window._resolveCloudConflict('local')">
-                ⬛ USE LOCAL SAVE
-            </button>
-            <div class="gamepad-hint">🎮 Navigate: D-Pad · Confirm: A · Use Local: B</div>
-        </div>
-    </div>
-
-    <!-- Online Lobby Screen -->
-    <div id="online-lobby-screen"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(5,10,20,0.97); z-index:3500; flex-direction:column; align-items:center; justify-content:center; color:white;">
-
-        <div class="options-panel" style="max-width:680px; width:92%;">
-            <div class="options-header">
-                <div class="options-title">🌐 ONLINE 2-PLAYER</div>
-                <div id="ol-connect-status" class="options-subtitle" style="color:#5dade2;">Connecting…</div>
-            </div>
-
-            <!-- Connect panel: create or join -->
-            <div id="ol-connect-panel"
-                style="flex-direction:column; align-items:center; gap:14px; width:100%; display:flex;">
-                <button class="screen-action-btn" style="background:#8e44ad; width:100%;"
-                    onclick="onlineLobby.openGlobalLobby()">🌍 GLOBAL LOBBY <span
-                        style="font-size:11px; opacity:0.65; font-weight:400;">— walk around with everyone
-                        online</span></button>
-                <div style="color:rgba(255,255,255,0.3); font-size:12px; letter-spacing:2px;">— OR PRIVATE MATCH —</div>
-                <button class="screen-action-btn" style="background:#2980b9; width:100%;"
-                    onclick="onlineLobby.createGame()">+ HOST GAME</button>
-                <div style="color:rgba(255,255,255,0.3); font-size:12px; letter-spacing:2px;">— OR —</div>
-                <div style="display:flex; gap:10px; width:100%;">
-                    <input id="ol-join-code" class="cloud-input" type="text" maxlength="6"
-                        placeholder="Enter 6-letter code"
-                        style="flex:1; text-transform:uppercase; letter-spacing:4px; font-size:18px; text-align:center;"
-                        onkeydown="if(event.key==='Enter') onlineLobby.joinGame()">
-                    <button class="screen-action-btn" style="background:#27ae60; width:160px; margin:0;"
-                        onclick="onlineLobby.joinGame()">JOIN</button>
-                </div>
-                <div id="ol-status-msg" class="cloud-status" style="min-height:20px;"></div>
-            </div>
-
-            <!-- Lobby panel: hero select + ready -->
-            <div id="ol-lobby-panel"
-                style="flex-direction:column; align-items:center; gap:16px; width:100%; display:none;">
-                <div style="display:flex; align-items:center; gap:12px;">
-                    <span style="color:rgba(255,255,255,0.45); font-size:12px; letter-spacing:2px;">LOBBY CODE</span>
-                    <span id="ol-code-value"
-                        style="font-size:22px; font-weight:900; letter-spacing:6px; color:#f1c40f;">—</span>
-                </div>
-
-                <!-- Two player slots -->
-                <div style="display:flex; align-items:center; gap:20px; width:100%;">
-                    <div class="ol-player-slot">
-                        <div id="ol-my-hero" class="ol-hero-display">?</div>
-                        <div id="ol-my-check" class="ol-ready-check" style="display:none;">✓</div>
-                        <div id="ol-my-name" class="ol-player-name">You</div>
-                    </div>
-                    <div style="font-size:28px; color:rgba(255,255,255,0.3); flex-shrink:0;">+</div>
-                    <div class="ol-player-slot">
-                        <div id="ol-partner-hero" class="ol-hero-display" style="opacity:0.3;">?</div>
-                        <div id="ol-partner-check" class="ol-ready-check" style="display:none;">✓</div>
-                        <div id="ol-partner-name" class="ol-player-name">—</div>
-                    </div>
-                </div>
-
-                <!-- Hero selection grid -->
-                <div id="ol-hero-grid" class="ol-hero-grid"></div>
-
-                <button id="ol-ready-btn" class="screen-action-btn" onclick="onlineLobby.confirmReady()">READY</button>
-                <div id="ol-status-msg" class="cloud-status" style="min-height:20px;"></div>
-            </div>
-
-            <button class="screen-back-btn" onclick="onlineLobby.close()">← BACK</button>
-            <div class="gamepad-hint">🎮 Navigate: D-Pad · Confirm: A · Back: B</div>
-        </div>
-    </div>
-
-    <!-- Online: partner is choosing an upgrade (guest sees this while host levels up) -->
-    <div id="online-partner-leveling-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.55); z-index:5500; flex-direction:column; align-items:center; justify-content:center; color:white; text-align:center; pointer-events:none;">
-        <div style="font-size:20px; font-weight:700; letter-spacing:2px; opacity:0.85;">Partner is choosing an upgrade…
-        </div>
-    </div>
-
-    <!-- Online: guest chose, waiting for host to process (host sees this) -->
-    <div id="online-wait-overlay"
-        style="display:none; position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.7); color:rgba(255,255,255,0.7); padding:8px 20px; border-radius:8px; font-size:13px; z-index:5500; pointer-events:none;">
-        Waiting for partner…
-    </div>
-
-    <!-- Online Reconnect Overlay (shown mid-game when partner drops) -->
-    <div id="online-reconnect-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.82); z-index:6000; flex-direction:column; align-items:center; justify-content:center; color:white; text-align:center;">
-        <div style="font-size:28px; font-weight:900; letter-spacing:3px; margin-bottom:12px;">CONNECTION LOST</div>
-        <div id="online-reconnect-msg" style="font-size:15px; color:rgba(255,255,255,0.6); margin-bottom:24px;">Waiting
-            for partner to reconnect…</div>
-        <div class="cloud-status" id="online-reconnect-timer"></div>
-        <button class="screen-back-btn" style="margin-top:20px;"
-            onclick="window.abortOnlineGame && abortOnlineGame()">GIVE UP</button>
-    </div>
-
-    <!-- Daily Challenge Info Modal -->
-    <div id="daily-info-modal"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); z-index:3000; flex-direction:column; align-items:center; justify-content:center; color:white;">
-        <div class="modal-panel" style="max-width: 560px;">
-            <div class="screen-header">
-                <div class="screen-title st-gold">DAILY CHALLENGE</div>
-                <div class="screen-subtitle">Today's Modifiers</div>
-            </div>
-            <div id="daily-mutators-list" class="daily-mutators">
-                <!-- Mutators injected here -->
-            </div>
-            <button class="screen-action-btn gold" onclick="confirmDailyStart()">▶ START RUN</button>
-            <button class="screen-back-btn" onclick="closeDailyInfo()">← CANCEL</button>
-        </div>
-    </div>
-
-    <!-- Altar of Mastery Screen -->
-    <div id="altar-screen" style="display:none;">
-        <div class="altar-bg-glow"></div>
-        <div class="altar-header">
-            <div class="altar-eyebrow">✦ SACRED GROUNDS ✦</div>
-            <div class="altar-title-text">ALTAR OF MASTERY</div>
-            <div class="altar-subtitle-text">Etch your will into eternity</div>
-        </div>
-        <div id="altar-hero-selector"></div>
-        <div id="altar-content"></div>
-        <button class="screen-back-btn" style="margin-top:32px;" onclick="closeAltar()">← CLOSE</button>
-    </div>
-
-    <!-- Chaos Hero Selection Screen -->
-    <div id="chaos-selection-screen"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(4, 2, 10, 0.92); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); z-index:4000; flex-direction:column; align-items:center; justify-content:center;">
-        <div class="screen-header" style="margin-bottom: 36px;">
-            <div class="screen-title st-red">CHOOSE YOUR VESSEL</div>
-            <div class="screen-subtitle">Chaos Shuffle — Hero Selection</div>
-        </div>
-        <div id="chaos-options-container" style="display:flex; gap: 24px; align-items:flex-start;">
-            <!-- Options injected via JS -->
-        </div>
-    </div>
-
-    <!-- Versus Mode Selection Screen -->
-    <div id="versus-selection-screen" style="display:none;">
-        <div class="vs-bg-glow"></div>
-        <div class="vs-header">
-            <div class="vs-eyebrow">⚔ DUEL ARENA ⚔</div>
-            <div class="vs-title-text">CHALLENGER SELECT</div>
-            <div class="vs-subtitle-text">Choose your opponent and step into the arena</div>
-        </div>
-        <div class="vs-section">
-            <div class="vs-section-label">Opponent</div>
-            <div id="versus-opponent-grid" class="vs-hero-grid"></div>
-            <div class="vs-selection-display">vs&nbsp; <span id="versus-selected-opponent">RANDOM</span></div>
-        </div>
-        <div class="vs-section">
-            <div class="vs-section-label">Arena</div>
-            <div id="versus-biome-grid" class="vs-biome-grid"></div>
-            <div class="vs-selection-display">arena&nbsp; <span id="versus-selected-biome">RANDOM</span></div>
-        </div>
-        <!-- Online pre-game: partner hero + mode toggle (hidden in normal versus mode) -->
-        <div id="vs-online-info"
-            style="display:none; flex-direction:column; align-items:center; gap:12px; width:100%; padding:4px 0;">
-            <div style="display:flex; align-items:center; gap:14px;">
-                <span
-                    style="font-size:11px; letter-spacing:2px; color:rgba(255,255,255,0.4); text-transform:uppercase;">Partner</span>
-                <span id="vs-online-partner-emoji" style="font-size:30px; line-height:1;">?</span>
-                <span id="vs-online-partner-name"
-                    style="font-size:13px; font-weight:700; color:rgba(255,255,255,0.65);">—</span>
-            </div>
-            <div id="vs-online-mode-btns" style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
-                <button id="vs-online-standard-btn" class="screen-action-btn ol-mode-btn ol-mode-selected"
-                    onclick="versusMenu.selectOnlineMode('NORMAL')">Standard</button>
-                <button id="vs-online-story-btn" class="screen-action-btn ol-mode-btn"
-                    onclick="versusMenu.selectOnlineMode('STORY')">Story</button>
-                <button id="vs-online-chaos-btn" class="screen-action-btn ol-mode-btn"
-                    onclick="versusMenu.selectOnlineMode('SHUFFLE')">Chaos</button>
-                <button id="vs-online-versus-btn" class="screen-action-btn ol-mode-btn"
-                    onclick="versusMenu.selectOnlineMode('VERSUS')">Versus</button>
-            </div>
-            <div id="vs-online-guest-mode-label"
-                style="display:none; font-size:11px; letter-spacing:2px; color:rgba(255,255,255,0.4);">Host is choosing
-                mode…</div>
-        </div>
-
-        <div class="vs-actions">
-            <button id="versus-start-btn" class="screen-action-btn blue" onclick="startVersusMatch()">⚔ FIGHT</button>
-            <button class="screen-back-btn" style="margin:0;" onclick="closeVersusMenu()">← CANCEL</button>
-        </div>
-    </div>
-
 
     <!-- #171 — Single ESM entry point. All renderer modules now live in the
          dependency graph rooted at main.js, which Vite/Rollup bundles into a
@@ -1849,21 +1464,15 @@
          runs in declaration order. -->
     <script type="module" src="main.js"></script>
 
-    <!-- Tutorial Welcome Overlay (first launch) -->
-    <div id="tutorial-welcome-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:10000; justify-content:center; align-items:center;">
-        <div
-            style="background:#1a1a2e; border:2px solid rgba(241,196,15,0.6); border-radius:16px; padding:40px; max-width:480px; text-align:center; color:#fff;">
-            <h2 style="font-size:28px; margin-bottom:12px; color:#f1c40f;">Welcome to 5 Freunde!</h2>
-            <p style="font-size:15px; line-height:1.6; color:#ccc; margin-bottom:28px;">This is your first time here.
-                Would you like to play the Tutorial? It guides you through the basics with all 5 heroes.</p>
-            <div style="display:flex; gap:16px; justify-content:center;">
-                <button id="tutorial-accept-btn" class="btn" onclick="acceptTutorialPrompt()"
-                    style="padding:12px 28px; font-size:16px; background:#f1c40f; color:#000; border:2px solid transparent; border-radius:8px; cursor:pointer; font-weight:bold;">▶
-                    Play Tutorial</button>
-                <button id="tutorial-skip-btn" class="btn" onclick="skipTutorialPrompt()"
-                    style="padding:12px 28px; font-size:16px; background:#333; color:#fff; border:2px solid #555; border-radius:8px; cursor:pointer;">Skip
-                    for now</button>
+    <!-- First launch -->
+    <div id="tutorial-welcome-overlay" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="tutorial-welcome-overlay-title">
+        <div class="dialog-box">
+            <h2 id="tutorial-welcome-overlay-title">Welcome to 5 Freunde!</h2>
+            <p>This is your first time here. Would you like to play the Tutorial? It guides you through the basics
+                with all 5 heroes.</p>
+            <div class="dialog-actions">
+                <button type="button" id="tutorial-accept-btn" class="m-btn is-primary" onclick="acceptTutorialPrompt()">Play tutorial</button>
+                <button type="button" id="tutorial-skip-btn" class="m-btn" data-back onclick="skipTutorialPrompt()">Skip for now</button>
             </div>
         </div>
     </div>
@@ -1978,36 +1587,35 @@
     </style>
 
     <!-- Bug Report Overlay -->
-    <div id="bug-report-overlay"
-        style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.92); z-index:3000; flex-direction:column; align-items:center; justify-content:center;"
+    <div id="bug-report-overlay" class="menu menu-dialog" role="dialog" aria-modal="true" aria-labelledby="bug-report-title"
         onkeydown="event.stopPropagation()" onkeyup="event.stopPropagation()" onkeypress="event.stopPropagation()">
-        <div class="modal-panel" style="max-width:480px; width:90%;">
-            <div class="screen-header" style="margin-bottom:16px;">
-                <div class="screen-title">REPORT A BUG</div>
-                <div class="screen-subtitle">Found something wrong? Let us know!</div>
+        <form id="bug-report-form" class="dialog-box" action="https://submit-form.com/5udFuQqQ2" onsubmit="submitBugReport(event)">
+            <h2 id="bug-report-title">Report a bug</h2>
+            <input type="text" name="_honeypot" hidden tabindex="-1" autocomplete="off">
+            <label class="m-field">Found something wrong? Let us know!
+                <textarea id="bug-message" name="message" class="m-input" rows="6" placeholder="Describe the bug or feedback…" required></textarea>
+            </label>
+            <p id="bug-report-status" class="m-status" role="status"></p>
+            <div class="dialog-actions">
+                <button type="submit" class="m-btn is-primary">Send</button>
+                <button type="button" class="m-btn" data-back onclick="closeBugReport()">Cancel</button>
             </div>
-            <form id="bug-report-form" action="https://submit-form.com/5udFuQqQ2" onsubmit="submitBugReport(event)">
-                <input type="text" name="_honeypot" style="display:none" tabindex="-1" autocomplete="off">
-                <textarea id="bug-message" name="message" placeholder="Describe the bug or feedback..." required
-                    style="width:100%; min-height:140px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.18); border-radius:8px; color:#fff; font-size:14px; padding:12px; font-family:inherit; resize:vertical; box-sizing:border-box; outline:none;"></textarea>
-                <div id="bug-report-status" style="font-size:13px; min-height:20px; margin-top:8px; text-align:center;">
-                </div>
-                <div style="display:flex; gap:12px; margin-top:16px; justify-content:center;">
-                    <button type="submit" class="screen-action-btn" style="margin:0;">Send</button>
-                    <button type="button" class="screen-back-btn" style="margin:0;" onclick="closeBugReport()">←
-                        Cancel</button>
-                </div>
-            </form>
-        </div>
+        </form>
     </div>
     <script>
         function openBugReport() {
             const overlay = document.getElementById('bug-report-overlay');
             overlay.style.display = 'flex';
             document.getElementById('bug-message').value = '';
-            document.getElementById('bug-report-status').textContent = '';
+            setBugReportStatus('');
+            overlay.querySelector('button[type="submit"]').disabled = false;
             document.getElementById('bug-message').focus();
             if (typeof setUIState !== 'undefined') setUIState('BUGREPORT');
+        }
+        function setBugReportStatus(text, look = '') {
+            const status = document.getElementById('bug-report-status');
+            status.textContent = text;
+            status.className = `m-status ${look}`;
         }
         function closeBugReport() {
             document.getElementById('bug-report-overlay').style.display = 'none';
@@ -2015,11 +1623,9 @@
         }
         async function submitBugReport(e) {
             e.preventDefault();
-            const status = document.getElementById('bug-report-status');
             const btn = e.target.querySelector('button[type="submit"]');
             btn.disabled = true;
-            status.style.color = '#aaa';
-            status.textContent = 'Sending...';
+            setBugReportStatus('Sending…');
             try {
                 const message = document.getElementById('bug-message').value;
                 const res = await fetch('https://submit-form.com/5udFuQqQ2', {
@@ -2028,19 +1634,27 @@
                     headers: { 'Content-Type': 'application/json', Accept: 'application/json' }
                 });
                 if (res.ok) {
-                    status.style.color = '#2ecc71';
-                    status.textContent = 'Thanks! Your feedback was sent.';
+                    setBugReportStatus('Thanks! Your feedback was sent.', 'is-good');
                     setTimeout(closeBugReport, 1800);
                 } else {
                     throw new Error('server error');
                 }
             } catch {
-                status.style.color = '#e74c3c';
-                status.textContent = 'Failed to send. Please try again.';
+                setBugReportStatus('Failed to send. Please try again.', 'is-bad');
                 btn.disabled = false;
             }
         }
     </script>
+
+    <!-- Messages and questions, from UI/dialog.js. Stays the last dialog, so that it lies on top. -->
+    <div id="message-dialog" class="menu menu-dialog" role="alertdialog" aria-modal="true" aria-labelledby="message-dialog-title"
+        aria-describedby="message-dialog-text">
+        <div class="dialog-box">
+            <h2 id="message-dialog-title"></h2>
+            <p id="message-dialog-text"></p>
+            <div class="dialog-actions"></div>
+        </div>
+    </div>
 
     <div id="ach-notif" aria-live="polite">
         <div class="ach-notif-label">Achievement Unlocked</div>

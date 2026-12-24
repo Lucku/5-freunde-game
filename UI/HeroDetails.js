@@ -1,15 +1,13 @@
-class HeroDetailsUI {
-    constructor() {
-        // Bind methods to global scope for button onclicks if needed, 
-        // or we expect specific ID bindings.
-        // For compatibility with existing HTML onclicks (e.g. onclick="openStats()"),
-        // we might need to expose functions globally at the bottom.
-    }
+import { getHeroProfile } from './heroRoster.js';
+import { fact, heroSymbol, openPage } from './menuKit.js';
 
+const line = (name, value) => `<tr class="stat-row"><td>${name}</td><td>${value}</td></tr>`;
+const none = text => `<tr><td class="m-note">${text}</td></tr>`;
+
+class HeroDetailsUI {
     // --- Hero Details Screen Logic ---
     openHeroDetails() {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('stats-screen').style.display = 'flex';
+        openPage('stats-screen');
         this.renderStatsScreen();
         if (window.setUIState) window.setUIState('STATS');
     }
@@ -22,7 +20,8 @@ class HeroDetailsUI {
     renderStatsScreen() {
         // Safety check for selectedHeroType
         const heroType = window.selectedHeroType || 'fire';
-        document.getElementById('stats-hero-title').innerText = `ACTIVE HERO: ${heroType.toUpperCase()}`;
+        document.getElementById('stats-hero-title').textContent = getHeroProfile(heroType).name;
+        document.getElementById('stats-hero-symbol').innerHTML = heroSymbol(heroType);
 
         // 1. Initialize Accumulators
         const totals = {
@@ -46,18 +45,18 @@ class HeroDetailsUI {
                 const level = window.gameContext.saveData.metaUpgrades[key] || 0;
                 if (level > 0) {
                     let effect = "";
-                    if (key === 'health') { totals.healthFlat += level * 5; effect = `+${level * 5} Max HP`; }
-                    if (key === 'power') { totals.damage += level; effect = `+${level}% Damage`; }
-                    if (key === 'swift') { totals.speed += level; effect = `+${level}% Speed`; }
-                    if (key === 'greed') { totals.gold += level * 5; effect = `+${level * 5}% Gold Gain`; }
-                    if (key === 'defense') { totals.defense += level; effect = `+${level}% Dmg Reduction`; }
-                    if (key === 'wisdom') { totals.xp += level * 2; effect = `+${level * 2}% XP Gain`; }
+                    if (key === 'health') { totals.healthFlat += level * 5; effect = `+${level * 5} max health`; }
+                    if (key === 'power') { totals.damage += level; effect = `+${level}% damage`; }
+                    if (key === 'swift') { totals.speed += level; effect = `+${level}% speed`; }
+                    if (key === 'greed') { totals.gold += level * 5; effect = `+${level * 5}% gold`; }
+                    if (key === 'defense') { totals.defense += level; effect = `+${level}% defense`; }
+                    if (key === 'wisdom') { totals.xp += level * 2; effect = `+${level * 2}% XP`; }
 
-                    voidHtml += `<div class="stat-row"><span>${PERM_UPGRADES[key].name} (Lvl ${level})</span><span>${effect}</span></div>`;
+                    voidHtml += line(`${PERM_UPGRADES[key].name}, level ${level}`, effect);
                 }
             }
         }
-        if (voidHtml === '') voidHtml = '<div style="color:#666; font-style:italic; padding:10px;">No Void Upgrades purchased yet.</div>';
+        if (voidHtml === '') voidHtml = none('Nothing bought yet');
         const voidListFn = document.getElementById('stats-void-list');
         if (voidListFn) voidListFn.innerHTML = voidHtml;
 
@@ -70,18 +69,18 @@ class HeroDetailsUI {
                     const val = ach.bonus.val;
                     let effect = "";
 
-                    if (ach.bonus.type === 'damage') { totals.damage += val * 100; effect = `+${(val * 100).toFixed(0)}% Damage`; }
-                    if (ach.bonus.type === 'health') { totals.healthPct += val * 100; effect = `+${(val * 100).toFixed(0)}% HP`; }
-                    if (ach.bonus.type === 'speed') { totals.speed += val * 100; effect = `+${(val * 100).toFixed(0)}% Speed`; }
-                    if (ach.bonus.type === 'cooldown') { totals.cooldown += val * 100; effect = `+${(val * 100).toFixed(0)}% CDR`; }
-                    if (ach.bonus.type === 'gold') { totals.gold += val * 100; effect = `+${(val * 100).toFixed(0)}% Gold`; }
-                    if (ach.bonus.type === 'defense') { effect = `+${(val * 100).toFixed(0)}% Def`; }
+                    if (ach.bonus.type === 'damage') { totals.damage += val * 100; effect = `+${(val * 100).toFixed(0)}% damage`; }
+                    if (ach.bonus.type === 'health') { totals.healthPct += val * 100; effect = `+${(val * 100).toFixed(0)}% health`; }
+                    if (ach.bonus.type === 'speed') { totals.speed += val * 100; effect = `+${(val * 100).toFixed(0)}% speed`; }
+                    if (ach.bonus.type === 'cooldown') { totals.cooldown += val * 100; effect = `+${(val * 100).toFixed(0)}% shorter cooldown`; }
+                    if (ach.bonus.type === 'gold') { totals.gold += val * 100; effect = `+${(val * 100).toFixed(0)}% gold`; }
+                    if (ach.bonus.type === 'defense') { effect = `+${(val * 100).toFixed(0)}% defense`; }
 
-                    achHtml += `<div class="stat-row"><span>${ach.title}</span><span>${effect}</span></div>`;
+                    achHtml += line(ach.title, effect || ach.bonus.text);
                 }
             });
         }
-        if (achHtml === '') achHtml = '<div style="color:#666; font-style:italic; padding:10px;">No Achievements unlocked yet.</div>';
+        if (achHtml === '') achHtml = none('Nothing unlocked yet');
         const achListFn = document.getElementById('stats-ach-list');
         if (achListFn) achListFn.innerHTML = achHtml;
 
@@ -114,39 +113,35 @@ class HeroDetailsUI {
                 }
             }
 
-            if (treeStats.damage > 0) treeHtml += `<div class="stat-row"><span>Total Damage Nodes</span><span>+${(treeStats.damage * 100).toFixed(0)}%</span></div>`;
-            if (treeStats.health > 0) treeHtml += `<div class="stat-row"><span>Total Health Nodes</span><span>+${(treeStats.health * 100).toFixed(0)}%</span></div>`;
-            if (treeStats.speed > 0) treeHtml += `<div class="stat-row"><span>Total Speed Nodes</span><span>+${(treeStats.speed * 100).toFixed(0)}%</span></div>`;
-            if (treeStats.cooldown > 0) treeHtml += `<div class="stat-row"><span>Total Cooldown Nodes</span><span>-${(treeStats.cooldown * 100).toFixed(0)}%</span></div>`;
-            if (treeStats.defense > 0) treeHtml += `<div class="stat-row"><span>Total Armor Nodes</span><span>+${(treeStats.defense * 100).toFixed(0)}%</span></div>`;
+            if (treeStats.damage > 0) treeHtml += line('Damage', `+${(treeStats.damage * 100).toFixed(0)}%`);
+            if (treeStats.health > 0) treeHtml += line('Health', `+${(treeStats.health * 100).toFixed(0)}%`);
+            if (treeStats.speed > 0) treeHtml += line('Speed', `+${(treeStats.speed * 100).toFixed(0)}%`);
+            if (treeStats.cooldown > 0) treeHtml += line('Cooldown', `-${(treeStats.cooldown * 100).toFixed(0)}%`);
+            if (treeStats.defense > 0) treeHtml += line('Defense', `+${(treeStats.defense * 100).toFixed(0)}%`);
 
             const uniqueNodes = [...new Set(treeStats.other)];
             uniqueNodes.forEach(desc => {
-                treeHtml += `<div class="stat-row"><span>Special Node</span><span>${desc}</span></div>`;
+                if (desc) treeHtml += line('Special', desc);
             });
 
-            if (unlockedCount === 0) treeHtml = '<div style="color:#666; font-style:italic; padding:10px;">No Skill Tree nodes unlocked.</div>';
+            if (unlockedCount === 0) treeHtml = none('No skills unlocked yet');
         }
         const treeListFn = document.getElementById('stats-tree-list');
         if (treeListFn) treeListFn.innerHTML = treeHtml;
 
         // --- D. RENDER TOTALS ---
-        const summaryGrid = document.getElementById('stats-summary-grid');
-        if (summaryGrid) {
-            summaryGrid.innerHTML = `
-                <div class="summary-card"><div class="summary-val" style="color:#e74c3c">+${totals.damage.toFixed(0)}%</div><div class="summary-label">Damage</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#2ecc71">+${totals.healthPct.toFixed(0)}% / +${totals.healthFlat}</div><div class="summary-label">Health</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#f1c40f">+${totals.speed.toFixed(0)}%</div><div class="summary-label">Move Speed</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#3498db">${totals.cooldown.toFixed(0)}%</div><div class="summary-label">Cooldown Red.</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#9b59b6">+${totals.defense.toFixed(0)}%</div><div class="summary-label">Defense</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#f39c12">+${totals.gold.toFixed(0)}%</div><div class="summary-label">Gold Gain</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#3498db">+${totals.xp.toFixed(0)}%</div><div class="summary-label">XP Gain</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#fff">+${totals.projectiles}</div><div class="summary-label">Extra Proj.</div></div>
-                <div class="summary-card"><div class="summary-val" style="color:#1abc9c">${window.gameContext.saveData[heroType].prestige}</div><div class="summary-label">Prestige Rank</div></div>
-            `;
-        }
+        document.getElementById('stats-summary-grid').innerHTML = [
+            fact(`+${totals.damage.toFixed(0)}%`, 'Damage'),
+            fact(`+${totals.healthPct.toFixed(0)}%, +${totals.healthFlat}`, 'Health'),
+            fact(`+${totals.speed.toFixed(0)}%`, 'Speed'),
+            fact(`${totals.cooldown > 0 ? '-' : ''}${totals.cooldown.toFixed(0)}%`, 'Cooldown'),
+            fact(`+${totals.defense.toFixed(0)}%`, 'Defense'),
+            fact(`+${totals.gold.toFixed(0)}%`, 'Gold'),
+            fact(`+${totals.xp.toFixed(0)}%`, 'XP'),
+            fact(`+${totals.projectiles}`, 'Projectiles'),
+            fact(window.gameContext.saveData[heroType].prestige, 'Hard mode'),
+        ].join('');
     }
-
 }
 
 // Instantiate and expose

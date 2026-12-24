@@ -323,7 +323,4 @@ class WindBiome {
 
 // Instantiate and Register
 window.WindBiome = new WindBiome();
-if (window.BIOMES) {
-    window.BIOMES['SKY_PALACE'] = WindBiome;
-}
 

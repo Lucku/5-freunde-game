@@ -1,3 +1,4 @@
+import { FloatingText } from '../../Entities/FloatingText.js';
 // Temple Enemies
 // Unique enemies for Faith of Fortune DLC (Temple Biome)
 
@@ -55,7 +56,7 @@ class TempleGuardian {
         if (this.shieldActive) {
             this.hp -= amount * 0.2;
             // Visual feedback for block
-            if (typeof createTextEffect !== 'undefined') createTextEffect(this.x, this.y - 20, "BLOCKED", "#fff");
+            floatingTexts.push(FloatingText.acquire(this.x, this.y - 20, 'BLOCKED', '#fff', 16));
         } else {
             this.hp -= amount;
         }

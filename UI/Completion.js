@@ -1,13 +1,11 @@
 import { CompletionMenu } from '../CompletionMenu.js';
+import { openPage } from './menuKit.js';
 
 class CompletionUI {
     open() {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('completion-screen').style.display = 'flex';
+        openPage('completion-screen');
         window.completionMenu = new CompletionMenu();
         window.completionMenu.resetFilter();
-        const btn = document.getElementById('completion-filter-btn');
-        if (btn) { btn.textContent = '◻ Hide Completed: OFF'; btn.classList.remove('active'); }
         window.completionMenu.render();
         if (window.setUIState) window.setUIState('COMPLETION');
     }

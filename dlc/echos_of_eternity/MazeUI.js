@@ -1,5 +1,11 @@
 // Echos of Eternity — Maze of Time UI
 // Canvas-based post-wave overlay: branching node map + hunting list.
+// The frame around the map is styled in screens.css.
+
+import { emojiIcon, menuIcon } from '../../UI/menuIcons.js';
+import { fact, progressBar } from '../../UI/menuKit.js';
+
+const HINT = 'Drag to pan. Click a glowing node to select. Enter / A to confirm. D-pad / stick to navigate.';
 
 class MazeUI {
     constructor() {
@@ -94,9 +100,8 @@ class MazeUI {
 
         // Reveal overlay
         this._overlay.style.display = 'flex';
-        const waveEl = document.getElementById('maze-wave-info');
-        if (waveEl) waveEl.textContent =
-            `WAVE ${typeof wave !== 'undefined' ? wave : '?'}  ·  ${this._state.completed.length} NODES COMPLETED`;
+        document.getElementById('maze-facts').innerHTML =
+            fact(typeof wave !== 'undefined' ? wave : '?', 'Wave') + fact(this._state.completed.length, 'Nodes completed');
         this._updateConfirmBtn();
         this._renderSidebar();
 
@@ -107,7 +112,7 @@ class MazeUI {
             if (_hintEl) _hintEl.textContent = 'Waiting for host to choose path…';
             if (_confirmBtn) _confirmBtn.style.display = 'none';
         } else {
-            if (_hintEl) _hintEl.innerHTML = 'Drag to pan &nbsp;·&nbsp; Click a glowing node to select &nbsp;·&nbsp; Enter / A to confirm &nbsp;·&nbsp; D-pad / stick to navigate';
+            if (_hintEl) _hintEl.textContent = HINT;
             if (_confirmBtn) _confirmBtn.style.display = '';
             // Attach interactive events only for the host / single-player
             this._canvas.addEventListener('mousemove', this._boundMouseMove);
@@ -149,84 +154,27 @@ class MazeUI {
     _buildDOM() {
         const overlay = document.createElement('div');
         overlay.id = 'maze-overlay';
-        overlay.style.cssText = `
-            position: fixed; inset: 0; z-index: 9000;
-            background: rgba(8, 6, 16, 0.97);
-            display: none; flex-direction: column;
-            font-family: 'Segoe UI', Arial, sans-serif;
-            color: #e8d5a0;
-        `;
-
-        // ── Header ──
-        const header = document.createElement('div');
-        header.style.cssText = `
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 10px 20px; border-bottom: 1px solid rgba(200,170,80,0.25);
-            background: rgba(0,0,0,0.4); flex-shrink: 0;
-        `;
-        header.innerHTML = `
-            <div style="display:flex; align-items:center; gap:14px;">
-                <span style="font-size:26px;">⌛</span>
-                <div>
-                    <div style="font-size:17px; font-weight:700; letter-spacing:0.15em; color:#c8aa6e;">MAZE OF TIME</div>
-                    <div style="font-size:10px; color:rgba(200,170,80,0.55); letter-spacing:0.1em;">SELECT YOUR NEXT PATH</div>
-                </div>
+        overlay.className = 'menu maze';
+        overlay.innerHTML = `
+            <div class="maze-head">
+                ${menuIcon('time')}
+                <div class="page-title"><h1>Maze of Time</h1><p>Select your next path</p></div>
+                <div class="page-facts" id="maze-facts"></div>
             </div>
-            <div id="maze-wave-info" style="font-size:12px; color:rgba(200,170,80,0.6); letter-spacing:0.08em;"></div>
-        `;
-        overlay.appendChild(header);
-
-        // ── Body: canvas + sidebar ──
-        const body = document.createElement('div');
-        body.style.cssText = `display:flex; flex:1; overflow:hidden; min-height:0;`;
-
-        // Canvas for node map
-        const canvas = document.createElement('canvas');
-        canvas.id = 'maze-canvas';
-        canvas.style.cssText = `flex:1; min-width:0; cursor:grab; display:block;`;
-        body.appendChild(canvas);
-
-        // Sidebar: hunting list
-        const sidebar = document.createElement('div');
-        sidebar.id = 'maze-sidebar';
-        sidebar.style.cssText = `
-            width: 260px; flex-shrink: 0; border-left: 1px solid rgba(200,170,80,0.2);
-            background: rgba(0,0,0,0.3); padding: 14px 12px; overflow-y: auto;
-            display: flex; flex-direction: column; gap: 8px;
-        `;
-        body.appendChild(sidebar);
-
-        overlay.appendChild(body);
-
-        // ── Footer ──
-        const footer = document.createElement('div');
-        footer.style.cssText = `
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 10px 20px; border-top: 1px solid rgba(200,170,80,0.18);
-            background: rgba(0,0,0,0.4); flex-shrink: 0; gap: 12px;
-        `;
-        footer.innerHTML = `
-            <div style="display:flex; flex-direction:column; gap:3px; flex:1;">
-                <div id="maze-node-info" style="font-size:12px; color:rgba(200,170,80,0.7); line-height:1.5;"></div>
-                <div id="maze-hint-text" style="font-size:9px; color:rgba(200,170,80,0.25); letter-spacing:0.06em;">
-                    Drag to pan &nbsp;·&nbsp; Click a glowing node to select &nbsp;·&nbsp; Enter / A to confirm &nbsp;·&nbsp; D-pad / stick to navigate
-                </div>
+            <div class="maze-body">
+                <canvas id="maze-canvas"></canvas>
+                <div id="maze-sidebar" class="m-scroll"></div>
             </div>
-            <button id="maze-confirm-btn" style="
-                flex-shrink:0; padding:9px 28px; border:none; border-radius:4px;
-                background:#c8aa6e; color:#1a1408; font-size:13px;
-                font-weight:700; letter-spacing:0.12em; cursor:pointer;
-                opacity:0.4; pointer-events:none; transition: opacity 0.2s;
-            ">ENTER NODE ▶</button>
-        `;
-        overlay.appendChild(footer);
-
+            <div class="maze-foot">
+                <div class="m-row-text"><div id="maze-node-info"></div><small id="maze-hint-text"></small></div>
+                <button type="button" id="maze-confirm-btn" class="m-btn is-primary is-large">Enter node</button>
+            </div>`;
         document.body.appendChild(overlay);
 
         this._overlay  = overlay;
-        this._canvas   = canvas;
-        this._ctx      = canvas.getContext('2d');
-        this._sidebar  = sidebar;
+        this._canvas   = overlay.querySelector('canvas');
+        this._ctx      = this._canvas.getContext('2d');
+        this._sidebar  = overlay.querySelector('#maze-sidebar');
 
         document.getElementById('maze-confirm-btn').addEventListener('click', () => this._confirmSelection());
     }
@@ -528,69 +476,20 @@ class MazeUI {
 
     // ─── Sidebar ──────────────────────────────────────────────────────────────
     _renderSidebar() {
-        const sb = this._sidebar;
-        sb.innerHTML = '';
-
-        // Title
-        const title = document.createElement('div');
-        title.style.cssText = `font-size:12px; font-weight:700; letter-spacing:0.12em; color:#c8aa6e; margin-bottom:4px; padding-bottom:8px; border-bottom:1px solid rgba(200,170,80,0.2);`;
-        title.textContent = '💀 HUNTING LIST';
-        sb.appendChild(title);
-
         const hunting = MazeOfTime.getHuntingStatus();
-        let defeatedCount = 0;
+        const defeated = hunting.filter(t => t.defeated).length;
+        const nodes = MAZE_NODES.filter(n => n.strand !== 'HUNT');
+        const completed = nodes.filter(n => this._state.completed.includes(n.id)).length;
 
-        for (const target of hunting) {
-            if (target.defeated) defeatedCount++;
-            const row = document.createElement('div');
-            row.style.cssText = `
-                display: flex; align-items: center; gap: 8px;
-                padding: 7px 6px; border-radius: 3px;
-                background: ${target.defeated ? 'rgba(200,150,40,0.08)' : 'rgba(0,0,0,0.2)'};
-                border: 1px solid ${target.defeated ? 'rgba(200,150,40,0.3)' : target.available ? 'rgba(220,80,80,0.3)' : 'rgba(200,170,80,0.1)'};
-                opacity: ${target.available || target.defeated ? '1' : '0.45'};
-            `;
-            row.innerHTML = `
-                <span style="font-size:16px;">${target.defeated ? '✅' : target.icon}</span>
-                <div style="flex:1; min-width:0;">
-                    <div style="font-size:11px; font-weight:600; color:${target.defeated ? '#c8aa6e' : target.available ? '#e08080' : 'rgba(200,170,80,0.7)'};
-                         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${target.title}</div>
-                    <div style="font-size:9px; color:rgba(200,170,80,0.45); margin-top:1px;">${target.defeated ? '⚔️ DEFEATED' : target.available ? '⚔️ AVAILABLE' : '? LOCKED'}</div>
-                    ${target.defeated ? `<div style="font-size:9px; color:rgba(200,150,40,0.6); margin-top:1px;">${target.buff}</div>` : ''}
-                </div>
-            `;
-            sb.appendChild(row);
-        }
-
-        // All hunting bonus
-        const bonusEl = document.createElement('div');
-        bonusEl.style.cssText = `
-            margin-top:8px; padding:8px; border-radius:4px; text-align:center;
-            background:rgba(200,150,40,0.05); border:1px dashed rgba(200,150,40,0.2);
-            font-size:9px; color:rgba(200,170,80,0.45); letter-spacing:0.08em;
-        `;
-        bonusEl.innerHTML = `
-            ${defeatedCount < 7 ? `${defeatedCount}/7 defeated` : '🏆 ALL DEFEATED'}<br>
-            <span style="color:rgba(200,150,40,0.3);">Defeat all for Eternal Hunter bonus</span>
-        `;
-        sb.appendChild(bonusEl);
-
-        // Progress (show this-run and all-time separately)
-        const state = this._state;
-        const totalNodes = MAZE_NODES.filter(n => n.strand !== 'HUNT').length;
-        const completedNodes = MAZE_NODES.filter(n => n.strand !== 'HUNT' && state.completed.includes(n.id)).length;
-        const runNodes = MAZE_NODES.filter(n => n.strand !== 'HUNT' && state.runCompleted.includes(n.id)).length;
-
-        const progressEl = document.createElement('div');
-        progressEl.style.cssText = `margin-top: auto; padding-top: 12px; border-top: 1px solid rgba(200,170,80,0.12);`;
-        progressEl.innerHTML = `
-            <div style="font-size:10px; color:rgba(200,170,80,0.5); letter-spacing:0.1em; margin-bottom:6px;">MAP PROGRESS</div>
-            <div style="height:4px; background:rgba(200,170,80,0.1); border-radius:2px; overflow:hidden;">
-                <div style="height:100%; width:${Math.round(completedNodes/totalNodes*100)}%; background:rgba(200,150,40,0.6); border-radius:2px;"></div>
-            </div>
-            <div style="font-size:9px; color:rgba(200,170,80,0.4); margin-top:4px; text-align:right;">${completedNodes}/${totalNodes} nodes</div>
-        `;
-        sb.appendChild(progressEl);
+        const row = t => `<div class="m-row hunt${t.defeated ? ' is-done' : t.available ? ' is-open' : ''}">
+            ${t.defeated ? menuIcon('check') : emojiIcon(t.icon)}
+            <span class="m-row-text"><b>${t.title}</b><small>${t.defeated ? `Defeated. ${t.buff}` : t.available ? 'Available' : 'Locked'}</small></span>
+        </div>`;
+        this._sidebar.innerHTML = `
+            <h2 class="m-h2">Hunting list</h2>
+            <div class="m-rows">${hunting.map(row).join('')}</div>
+            <p class="m-note">${defeated < hunting.length ? `${defeated} / ${hunting.length} defeated. Defeat all for the Eternal Hunter bonus.` : 'All defeated.'}</p>
+            <div class="maze-progress"><span>Map progress</span><b>${completed} / ${nodes.length}</b>${progressBar(completed / nodes.length)}</div>`;
     }
 
     // ─── Info Bar ─────────────────────────────────────────────────────────────
@@ -600,35 +499,35 @@ class MazeUI {
 
         const node = this._hoveredNode || this._selectedNode;
         if (!node) {
+            infoEl.dataset.shown = '';
             infoEl.textContent = 'Hover over a glowing node to learn more. Click to select your path.';
             return;
         }
 
         const available = this._availableIds.includes(node.id);
         const completed = this._state.completed.includes(node.id);
-        const waveInfo  = node.waveStrength > 1.5 ? `⚠️ Difficulty: ${Math.round(node.waveStrength * 100)}% ` : '';
+        const selected  = this._selectedNode?.id === node.id;
+        const shown = `${node.id} ${available} ${completed} ${selected}`;
+        if (infoEl.dataset.shown === shown) return; // runs every frame
+        infoEl.dataset.shown = shown;
 
         if (completed) {
-            infoEl.innerHTML = `<span style="color:#c8aa6e;">✓ ${node.title}</span> — <span style="opacity:0.6;">Completed</span>`;
+            infoEl.innerHTML = `<b>${menuIcon('check')}${node.title}</b> Completed`;
         } else if (!available) {
-            infoEl.innerHTML = `<span style="opacity:0.5;">❓ ${node.title}</span> — <span style="opacity:0.4;">Complete prerequisite nodes to unlock</span>`;
+            infoEl.innerHTML = `<b>${menuIcon('lock')}${node.title}</b> Complete prerequisite nodes to unlock`;
         } else {
-            const typeLabel = { STORY:'NARRATIVE', COMBAT:'COMBAT', BOSS:'BOSS FIGHT', FORMIDABLE_FOE:'FORMIDABLE FOE', BIOME:'BIOME CHALLENGE',
-                DISCOVERY:'DISCOVERY', CONVERGENCE:'CONVERGENCE', COMPANION:'COMPANION EVENT', FINALE:'FINALE', HIDDEN:'SECRET' }[node.type] || node.type;
-            infoEl.innerHTML = `<span style="color:#c8aa6e;">${node.icon} ${node.title}</span>
-                <span style="color:rgba(200,170,80,0.5); margin:0 8px;">•</span>
-                <span style="opacity:0.7;">${typeLabel}</span>
-                ${waveInfo ? `<span style="color:#e08080; margin-left:8px;">${waveInfo}</span>` : ''}
-                ${this._selectedNode && this._selectedNode.id === node.id ? '<span style="color:#64b4ff; margin-left:10px;">▶ SELECTED — press Enter or click ENTER NODE</span>' : ''}`;
+            const typeLabel = { STORY:'Narrative', COMBAT:'Combat', BOSS:'Boss fight', FORMIDABLE_FOE:'Formidable foe', BIOME:'Biome challenge',
+                DISCOVERY:'Discovery', CONVERGENCE:'Convergence', COMPANION:'Companion event', FINALE:'Finale', HIDDEN:'Secret' }[node.type] || node.type;
+            infoEl.innerHTML = `<b>${emojiIcon(node.icon)}${node.title}</b> ${typeLabel}
+                ${node.waveStrength > 1.5 ? `<span class="is-bad">Difficulty: ${Math.round(node.waveStrength * 100)}%</span>` : ''}
+                ${selected ? '<span class="m-tag">Selected</span>' : ''}`;
         }
     }
 
     _updateConfirmBtn() {
         const btn = document.getElementById('maze-confirm-btn');
         if (!btn) return;
-        const canConfirm = this._selectedNode && this._availableIds.includes(this._selectedNode.id);
-        btn.style.opacity = canConfirm ? '1' : '0.4';
-        btn.style.pointerEvents = canConfirm ? 'auto' : 'none';
+        btn.disabled = !(this._selectedNode && this._availableIds.includes(this._selectedNode.id));
     }
 
     // ─── Event Handlers ───────────────────────────────────────────────────────

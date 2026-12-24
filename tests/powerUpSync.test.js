@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createRunState } from '../RunState.js';
+import { mulberry32 } from '../Utils.js';
 import { spawnPowerUp, killPowerUp, syncPowerUps } from '../core/systems/powerUpSystem.js';
 
 // Online co-op: the server owns power-ups and names them by a stable id in
@@ -36,5 +37,39 @@ describe('power-up ids + online mirror', () => {
         expect(rs.powerUpOscill[0]).toBe(bob); // stable bob phase per id across snapshots
         syncPowerUps(rs, []);
         expect(rs.powerUpCount).toBe(0);
+    });
+});
+
+describe('power-up places', () => {
+    const places = (seed, math) => {
+        const real = Math.random;
+        Math.random = math;
+        try {
+            const rs = createRunState();
+            let draws = 0;
+            const rng = mulberry32(seed);
+            rs.rng = () => { draws++; return rng(); };
+            for (let i = 0; i < 3; i++) spawnPowerUp(rs);
+            return { draws, at: [0, 1, 2].map(i => [rs.powerUpX[i], rs.powerUpY[i], rs.powerUpType[i]]) };
+        } finally {
+            Math.random = real;
+        }
+    };
+
+    it('follow the run, not Math.random', () => {
+        expect(places(7, () => 0.1)).toEqual(places(7, () => 0.9));
+        expect(places(7, () => 0.1).at).not.toEqual(places(8, () => 0.1).at);
+    });
+
+    it('take one of the run\'s random numbers each, however often a spot is blocked', () => {
+        const free = places(7, Math.random);
+        const { checkCollision } = globalThis.arena;
+        let n = 0;
+        globalThis.arena.checkCollision = () => n++ % 3 !== 2;
+        const blocked = places(7, Math.random);
+        globalThis.arena.checkCollision = checkCollision;
+        expect(free.draws).toBe(3);
+        expect(blocked.draws).toBe(3);
+        expect(blocked.at.map(p => p[2])).toEqual(free.at.map(p => p[2]));
     });
 });

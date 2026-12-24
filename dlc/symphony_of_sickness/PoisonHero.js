@@ -1,7 +1,293 @@
 // Explicit renderer imports (was: window-shim lookup).
+import { FloatingText } from '../../Entities/FloatingText.js';
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { viewNow } from '../../core/viewClock.js';
+import { runState } from '../../RunState.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { tickInfection } from '../../core/systems/ritual.js';
+import {
+    burn, confuse, freeze, hasRune, poisonCap, poisonMult, poisonTick, reveal, slow, viralTimeLeft, weaken,
+} from '../../core/systems/statusEffects.js';
+
+const CRYO_RADIUS = 250;
+const ACID_RAIN_RADIUS = 220;
+const TSUNAMI_WIDTH = 280;
+
+// Every flask effect goes through here: `stacks` poison, and with Sun-Brewed
+// Toxin (Light + Poison rune) its enemies are Revealed.
+function infect(player, e, stacks) {
+    e.poisonStacks = Math.min((e.poisonStacks || 0) + stacks, 100);
+    if (hasRune(player, 'cv_ror_lit_poison')) reveal(e, 180);
+}
+
+// Particles the fields give off
+function miasmaPuff(p) {
+    if (Math.random() >= 0.35) return;
+    const a = Math.random() * Math.PI * 2, r = Math.random() * p.radius;
+    const pp = Particle.acquire(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, `rgba(60,${100 + Math.random() * 80 | 0},30,0.7)`);
+    pp.velocity = { x: (Math.random() - 0.5) * 0.5, y: -1 - Math.random() }; pp.life = 40;
+}
+function tsunamiSpray(p) {
+    if (Math.random() >= 0.5) return;
+    const angle = Math.atan2(p.velocity.y, p.velocity.x);
+    const perp = angle + Math.PI / 2, off = (Math.random() - 0.5) * TSUNAMI_WIDTH;
+    const pp = Particle.acquire(p.x + Math.cos(perp) * off, p.y + Math.sin(perp) * off, `rgba(${100 + Math.random() * 100 | 0},255,${50 + Math.random() * 80 | 0},0.8)`);
+    pp.velocity = { x: Math.cos(angle) * 2 + (Math.random() - 0.5), y: Math.sin(angle) * 2 + (Math.random() - 0.5) }; pp.life = 25;
+}
+function hallucinSpark(p) {
+    if (Math.random() >= 0.4) return;
+    const a = Math.random() * Math.PI * 2, r = Math.random() * p.radius;
+    const cols = ['#9b59b6', '#e74c3c', '#3498db', '#f39c12', '#e91e63'];
+    const pp = Particle.acquire(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, cols[Math.floor(Math.random() * cols.length)]);
+    pp.velocity = { x: (Math.random() - 0.5) * 1.5, y: (Math.random() - 0.5) * 1.5 }; pp.life = 50;
+}
+function virusPuff(e) {
+    if (Math.random() >= 0.2) return;
+    const pp = Particle.acquire(e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 20, `rgba(0,${150 + Math.random() * 100 | 0},${50 + Math.random() * 100 | 0},0.8)`);
+    pp.velocity = { x: (Math.random() - 0.5) * 1.5, y: -1 - Math.random() }; pp.life = 30;
+}
+
+// What the fields look like (core/systems/projectileLooks.js)
+registerLooks({
+    MIASMA: {
+        onPlayer: true,
+        step: miasmaPuff,
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            const alpha = Math.min(1, p.life / 60) * 0.85;
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
+            grad.addColorStop(0, `rgba(60,160,30,${alpha * 0.6})`);
+            grad.addColorStop(0.5, `rgba(30,90,20,${alpha * 0.4})`);
+            grad.addColorStop(1, 'rgba(10,40,10,0)');
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+            const t = viewNow() / 1000;
+            for (let ring = 0; ring < 3; ring++) {
+                ctx.strokeStyle = `rgba(${80 + ring * 40},${200 - ring * 30},20,${alpha * (0.6 - ring * 0.1)})`;
+                ctx.lineWidth = 2.5 - ring * 0.5; ctx.setLineDash([15, 10]);
+                ctx.lineDashOffset = -t * 40 * (ring % 2 === 0 ? 1 : -1);
+                ctx.beginPath(); ctx.arc(0, 0, p.radius * (0.4 + ring * 0.25), 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.fillStyle = `rgba(200,255,100,${alpha * 0.7})`; ctx.font = '13px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            for (let i = 0; i < 5; i++) {
+                const a = (480 - p.life) * 0.03 + (i / 5) * Math.PI * 2, r = p.radius * 0.65;
+                ctx.save(); ctx.translate(Math.cos(a) * r, Math.sin(a) * r); ctx.fillText('☠', 0, 0); ctx.restore();
+            }
+            ctx.restore();
+        },
+    },
+    LEECH: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            const alpha = Math.min(1, p.life / 30), t = (180 - p.life) * 0.06;
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
+            grad.addColorStop(0, `rgba(200,0,30,${alpha * 0.7})`);
+            grad.addColorStop(0.4, `rgba(120,0,20,${alpha * 0.5})`);
+            grad.addColorStop(1, 'rgba(60,0,10,0)');
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+            for (let arm = 0; arm < 3; arm++) {
+                const base = t + (arm / 3) * Math.PI * 2;
+                ctx.strokeStyle = `rgba(220,20,60,${alpha * 0.8})`; ctx.lineWidth = 2; ctx.beginPath();
+                for (let s = 0; s < 30; s++) {
+                    const f = s / 30, a = base + f * Math.PI * 1.5, r = f * p.radius * 0.9;
+                    if (s === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+                    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                }
+                ctx.stroke();
+            }
+            const pulse = 0.8 + 0.2 * Math.sin(t * 5);
+            ctx.fillStyle = `rgba(255,50,80,${alpha})`; ctx.beginPath(); ctx.arc(0, 0, 12 * pulse, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = `rgba(255,255,255,${alpha})`; ctx.font = '14px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🩸', 0, 0);
+            ctx.restore();
+        },
+    },
+    CRYO_WAVE: {
+        draw(p, ctx) {
+            ctx.save();
+            const progress = 1 - p.life / 50, r = CRYO_RADIUS * progress, alpha = (1 - progress) * 1.2;
+            ctx.strokeStyle = `rgba(100,200,255,${Math.min(1, alpha)})`; ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+            const shards = 12;
+            ctx.fillStyle = `rgba(180,230,255,${Math.min(1, alpha) * 0.8})`;
+            for (let i = 0; i < shards; i++) {
+                const a = (i / shards) * Math.PI * 2;
+                ctx.save(); ctx.translate(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); ctx.rotate(a);
+                ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-4, -10); ctx.lineTo(0, -18); ctx.lineTo(4, -10); ctx.closePath(); ctx.fill();
+                ctx.restore();
+            }
+            ctx.restore();
+        },
+    },
+    FROST_ZONE: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            const alpha = Math.min(1, p.life / 60) * 0.5, t = viewNow() / 2000;
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
+            grad.addColorStop(0, `rgba(150,220,255,${alpha * 0.6})`); grad.addColorStop(0.7, `rgba(50,150,220,${alpha * 0.3})`); grad.addColorStop(1, 'rgba(0,80,180,0)');
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+            ctx.strokeStyle = `rgba(180,230,255,${alpha * 0.7})`; ctx.lineWidth = 1;
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2 + t, rr = (0.3 + (i % 3) * 0.2) * p.radius, hs = 8 + (i % 3) * 4;
+                ctx.save(); ctx.translate(Math.cos(a) * rr, Math.sin(a) * rr); ctx.rotate(t + i);
+                ctx.beginPath();
+                for (let j = 0; j < 6; j++) { const ha = (j / 6) * Math.PI * 2; if (j === 0) ctx.moveTo(Math.cos(ha) * hs, Math.sin(ha) * hs); else ctx.lineTo(Math.cos(ha) * hs, Math.sin(ha) * hs); }
+                ctx.closePath(); ctx.stroke(); ctx.restore();
+            }
+            ctx.restore();
+        },
+    },
+    ACIDRAIN: {
+        draw(p, ctx) {
+            ctx.save();
+            const alpha = Math.min(1, p.life / 60) * 0.4;
+            ctx.setLineDash([8, 6]); ctx.strokeStyle = `rgba(100,255,50,${alpha})`; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(p.x, p.y, ACID_RAIN_RADIUS, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+        },
+    },
+    ACID_DROP: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            ctx.fillStyle = 'rgba(100,255,50,0.9)'; ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(200,255,100,0.7)'; ctx.beginPath(); ctx.arc(-2, -2, 3, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        },
+    },
+    MINI_ACID: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            const alpha = Math.min(1, p.life / 30) * 0.7, t = viewNow() / 500;
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
+            grad.addColorStop(0, `rgba(120,255,40,${alpha})`); grad.addColorStop(0.6, `rgba(60,180,20,${alpha * 0.6})`); grad.addColorStop(1, 'rgba(30,100,10,0)');
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+            ctx.fillStyle = `rgba(180,255,100,${alpha * 0.8})`;
+            for (let i = 0; i < 3; i++) {
+                const ba = (i / 3) * Math.PI * 2 + t + i, br = (0.2 + (i % 2) * 0.3) * p.radius, bs = 3 + Math.sin(t * 2 + i) * 1.5;
+                ctx.beginPath(); ctx.arc(Math.cos(ba) * br, Math.sin(ba) * br, bs, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+        },
+    },
+    RING_WAVE: {
+        sent: ['_col'],
+        draw(p, ctx) {
+            ctx.save();
+            const prog = 1 - p.life / 30, r = p.radius * prog, alpha = (1 - prog) * 0.9;
+            ctx.strokeStyle = p._col.replace('#', '').length === 6 ? `rgba(${parseInt(p._col.slice(1, 3), 16)},${parseInt(p._col.slice(3, 5), 16)},${parseInt(p._col.slice(5, 7), 16)},${alpha})` : `rgba(200,0,30,${alpha})`;
+            ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+            ctx.lineWidth = 2; ctx.globalAlpha = alpha * 0.4; ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.7, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        },
+    },
+    ICE_WAVE: {
+        sent: ['_wi'],
+        draw(p, ctx) {
+            ctx.save();
+            const prog = 1 - p.life / 40, r = p.radius * prog, alpha = (1 - prog) * 1.2;
+            const cols = ['rgba(100,200,255', 'rgba(150,230,255', 'rgba(200,240,255'];
+            ctx.strokeStyle = `${cols[p._wi]},${Math.min(1, alpha)})`; ctx.lineWidth = 5 - p._wi;
+            ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = `rgba(180,230,255,${Math.min(1, alpha * 0.7)})`;
+            const shards = 16 + p._wi * 4;
+            for (let i = 0; i < shards; i++) {
+                const a = (i / shards) * Math.PI * 2;
+                ctx.save(); ctx.translate(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); ctx.rotate(a + Math.PI / 2);
+                const h = 8 + Math.sin(i * 1.7) * 4;
+                ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(-3, 0); ctx.lineTo(3, 0); ctx.closePath(); ctx.fill();
+                ctx.restore();
+            }
+            ctx.restore();
+        },
+    },
+    TSUNAMI: {
+        step: tsunamiSpray,
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.velocity.y, p.velocity.x));
+            const alpha = Math.min(1, p.life / 30), w = TSUNAMI_WIDTH;
+            const grad = ctx.createLinearGradient(-80, 0, 60, 0);
+            grad.addColorStop(0, 'rgba(0,150,40,0)'); grad.addColorStop(0.3, `rgba(0,220,80,${alpha * 0.7})`);
+            grad.addColorStop(0.7, `rgba(30,180,60,${alpha * 0.8})`); grad.addColorStop(1, 'rgba(0,100,30,0)');
+            ctx.fillStyle = grad; ctx.fillRect(-80, -w / 2, 140, w);
+            const crest = ctx.createLinearGradient(50, 0, 70, 0);
+            crest.addColorStop(0, `rgba(100,255,100,${alpha * 0.8})`); crest.addColorStop(1, 'rgba(0,200,60,0)');
+            ctx.fillStyle = crest; ctx.fillRect(50, -w / 2, 20, w);
+            ctx.fillStyle = `rgba(200,255,160,${alpha * 0.9})`;
+            for (let i = 0; i < 10; i++) {
+                const fy = -w / 2 + (i / 10) * w, fx = 50 + Math.sin(i * 1.5 + viewNow() / 200) * 8;
+                ctx.beginPath(); ctx.arc(fx, fy, 5, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.fillStyle = `rgba(0,255,100,${alpha})`; ctx.font = 'bold 18px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☣', 0, 0);
+            ctx.restore();
+        },
+    },
+    HALLUCIN: {
+        step: hallucinSpark,
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            const alpha = Math.min(1, p.life / 60) * 0.8, t = viewNow() / 1000;
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
+            grad.addColorStop(0, `rgba(150,30,200,${alpha * 0.45})`); grad.addColorStop(0.5, `rgba(220,30,120,${alpha * 0.3})`); grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+            for (let ring = 0; ring < 4; ring++) {
+                const rr = p.radius * (0.25 + ring * 0.2), dir = ring % 2 === 0 ? 1 : -1;
+                ctx.strokeStyle = `rgba(${150 + ring * 30},${30 + ring * 40},${200 - ring * 30},${alpha * 0.6})`;
+                ctx.lineWidth = 1.5; ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 1.5 * dir * 30;
+                ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.fillStyle = `rgba(255,200,0,${alpha})`; ctx.font = '20px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👁', 0, 0);
+            ctx.restore();
+        },
+    },
+    UC_PHASE1: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            const urgency = 1 - p.life / 180, t = (180 - p.life) * 0.05;
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.radius);
+            grad.addColorStop(0, `rgba(255,150,0,0.5)`); grad.addColorStop(0.4, `rgba(180,80,0,0.25)`); grad.addColorStop(1, 'rgba(100,50,0,0)');
+            ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+            for (let i = 0; i < 3; i++) {
+                const rr = p.radius * (0.3 + i * 0.25), dir = i % 2 === 0 ? 1 : -1;
+                ctx.strokeStyle = `rgba(${255 - i * 40},${140 - i * 30},${urgency * 200 | 0},${0.7 - i * 0.1})`;
+                ctx.lineWidth = 3 - i * 0.5; ctx.setLineDash([10, 8]); ctx.lineDashOffset = t * dir * 50;
+                ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.strokeStyle = urgency > 0.6 ? `rgba(255,0,0,0.9)` : `rgba(255,200,0,0.9)`; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(0, 0, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (p.life / 180)); ctx.stroke();
+            ctx.fillStyle = `rgba(255,${urgency > 0.6 ? 50 : 200},${urgency > 0.6 ? 0 : 100},0.9)`; ctx.font = '18px monospace';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚗', 0, 0);
+            ctx.restore();
+        },
+    },
+    VIRAL_CTRL: {
+        step() {
+            enemies.forEach(e => { if (viralTimeLeft(e) && e.hp > 0 && !e._netHidden) virusPuff(e); });
+        },
+        draw(p, ctx) {
+            ctx.save();
+            enemies.forEach(e => {
+                const left = viralTimeLeft(e);
+                if (!left || e.hp <= 0 || e._netHidden) return;
+                const pulse = 0.5 + 0.5 * Math.sin(viewNow() / 300 + e.x * 0.01), t = viewNow() / 600, pct = left / 600;
+                const grad = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, 35);
+                grad.addColorStop(0, `rgba(0,230,100,${pulse * 0.6})`); grad.addColorStop(0.5, `rgba(0,180,60,${pulse * 0.3})`); grad.addColorStop(1, 'rgba(0,120,30,0)');
+                ctx.beginPath(); ctx.arc(e.x, e.y, 35, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+                ctx.fillStyle = `rgba(0,255,100,${pulse * 0.9})`;
+                for (let s = 0; s < 6; s++) {
+                    const a = t + (s / 6) * Math.PI * 2; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * 22, e.y + Math.sin(a) * 22, 3, 0, Math.PI * 2); ctx.fill();
+                }
+                ctx.strokeStyle = `rgba(0,255,100,${pulse * 0.7})`; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(e.x, e.y, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
+            });
+            ctx.restore();
+        },
+    },
+});
 
 // Poison Hero (Toxic Green) Logic
 // Playstyle: Alchemy & DoT. Collects Flasks to mix spells.
@@ -38,7 +324,7 @@ class PoisonHero {
         player.customDraw = (ctx) => {
             if (!ctx) return;
             player.drawBody();
-            PoisonHero.drawFlaskUI(player);
+            if (!player._ghost) PoisonHero.drawFlaskUI(player); // online the partner has their own HUD
             PoisonHero.drawToxicity(player, ctx);
         };
 
@@ -76,6 +362,7 @@ class PoisonHero {
     static applySkillNode(base, node) {
         if (node.type === 'DOT_DURATION') base.dotDuration = (base.dotDuration || 300) + node.value;
         if (node.type === 'RADIUS') base.attackRange = (base.attackRange || 15) + node.value;
+        if (node.type === 'POTENCY') base.dotMultiplier = (base.dotMultiplier || 1) + node.value;
     }
 
     // --- LEVEL UP INTERCEPTION ---
@@ -185,8 +472,8 @@ class PoisonHero {
                     if (e.poisonStacks > 0 && e.hp > 0) {
                         const dmg = Math.min(
                             Math.max(1, (e.maxHp * 0.001 + 0.1) * e.poisonStacks * player.damageMultiplier * potency),
-                            e.hp * 0.05 + 10
-                        );
+                            poisonCap(e)
+                        ) * poisonMult(e);
                         const hpBefore = e.hp;
                         if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
                         // Life leech: 5% of poison damage dealt
@@ -242,28 +529,25 @@ class PoisonHero {
                 if (e.poisonStacks > 0 && e.hp > 0) {
                     activePoisonTicks++;
 
-                    const percentDmg = (e.maxHp * 0.001) * e.poisonStacks;
-                    const flatDmg = e.poisonStacks * 0.1;
-
-                    let totalDmg = Math.max(1, percentDmg + flatDmg);
+                    let totalDmg = poisonTick(e);
 
                     // Apply Hero Stats: Damage Multiplier (General) & DoT Potency (Specific)
                     const potency = (player.stats.dotMultiplier || 1);
                     totalDmg = totalDmg * player.damageMultiplier * potency;
 
                     // cv_po_i: Frozen Plague — double DoT on frozen enemies
-                    if (hasFrozenPlague && (e.frozen > 0 || e.frozenTimer > 0)) totalDmg *= 2;
+                    if (hasFrozenPlague && e.frozenTimer > 0) totalDmg *= 2;
 
                     // cv_po_m: Corrosive Alloy — reduce defense while poisoned
-                    if (hasCorrosive) e.defenseMultiplier = Math.min(e.defenseMultiplier || 1, 0.75);
+                    if (hasCorrosive) weaken(e, 0.25, 35);
 
                     // cv_po_f: Burning Toxin — ignite enemies with heavy poison
                     if (hasBurningToxin && e.poisonStacks >= 80) {
-                        e.burnTimer = Math.max(e.burnTimer || 0, 120);
+                        burn(e, 120, player);
                     }
 
                     // Cap damage (max 5% current HP per tick)
-                    totalDmg = Math.min(totalDmg, e.hp * 0.05 + 10);
+                    totalDmg = Math.min(totalDmg, poisonCap(e)) * poisonMult(e);
 
                     const hpBefore = e.hp;
 
@@ -277,7 +561,7 @@ class PoisonHero {
                         if (typeof isChaosActive === 'function' && !isChaosActive('NO_REGEN')) {
                             player.hp = Math.min(player.maxHp, player.hp + heal);
                         }
-                        if (typeof createDamageNumber === 'function') createDamageNumber(player.x, player.y - 30, '+' + heal.toFixed(1), '#76ff03');
+                        floatingTexts.push(FloatingText.acquire(player.x, player.y - 30, '+' + heal.toFixed(1), '#76ff03', 16));
                     }
 
                     // po3: Virulent Strain — spread stacks on poison kill
@@ -300,8 +584,8 @@ class PoisonHero {
                         createExplosion(e.x, e.y, '#76ff03', 10);
                     }
 
-                    if (Math.random() < 0.3 && typeof createDamageNumber === 'function') {
-                        createDamageNumber(e.x, e.y - 20, Math.floor(totalDmg), '#76ff03');
+                    if (Math.random() < 0.3) {
+                        floatingTexts.push(FloatingText.acquire(e.x, e.y - 20, Math.floor(totalDmg), '#76ff03', 16));
                     }
                     if (e.isPoisonedVisual > 0) e.isPoisonedVisual--;
 
@@ -314,64 +598,8 @@ class PoisonHero {
             });
         }
 
-        // 4. Biome Conversion Logic (Poison Meter)
-        // Check if we are in Poison Biome
-        let isPoisonBiome = false;
-
-        // Check window.currentBiome (internal string)
-        if (typeof window.currentBiome === 'string') {
-            if (window.currentBiome.toLowerCase().includes('poison') || window.currentBiome.toLowerCase() === 'sickness') isPoisonBiome = true;
-        }
-
-        // Also check if currentBiomeType is available (global variable used by game.js)
-        if (!isPoisonBiome && typeof currentBiomeType !== 'undefined' && typeof currentBiomeType === 'string') {
-            if (currentBiomeType.toLowerCase().includes('poison') || currentBiomeType.toLowerCase() === 'sickness') isPoisonBiome = true;
-        }
-
-        // Also check window.currentBiomeType
-        if (!isPoisonBiome && typeof window.currentBiomeType === 'string') {
-            if (window.currentBiomeType.toLowerCase().includes('poison') || window.currentBiomeType.toLowerCase() === 'sickness') isPoisonBiome = true;
-        }
-
-        // Only run Meter logic if NOT in Poison Biome
-        if (!isPoisonBiome && window.SYMPHONY_STATE) {
-            // Count infected enemies
-            let infectedCount = 0;
-            if (enemies) {
-                // Fix: Count any enemy with poison > 0
-                infectedCount = enemies.filter(e => e.poisonStacks > 0).length;
-            }
-
-            // Logic: Increase with every enemy that is infected. 
-            // It naturally decreases when enemies die because infectedCount drops.
-            // But user asked for specific "increase with every enemy that is infected, but decrease when these enemies actually die".
-            // The logic: "Meter = Current Number of Infected Enemies". 
-            // Target scaling: Needs X infected enemies at once to trigger.
-
-            // Scaling Target: Base 10 + (Wave * 0.5)
-            const targetInfections = 10 + Math.floor(wave * 1.5); // Harder each wave
-
-            if (typeof player.poisonMeter === 'undefined') player.poisonMeter = 0;
-
-            // Make meter smooth move towards target
-            const targetVal = infectedCount;
-            // Easing
-            // player.poisonMeter += (targetVal - player.poisonMeter) * 0.1; 
-            // Actually, let's just use raw count for clarity? 
-            // "The toxicity meter should increase with every enemy that is infected, but decrease when these enemies acrually die."
-            // This implies the meter IS the count of infected enemies.
-
-            player.poisonMeter = infectedCount;
-
-            player.poisonMeterTarget = targetInfections; // drawn by drawToxicity()
-
-            if (player.poisonMeter >= targetInfections && window.SYMPHONY_STATE.triggerBiomeAssimilation) {
-                window.SYMPHONY_STATE.triggerBiomeAssimilation('poison');
-                player.poisonMeter = 0;
-            }
-        } else {
-            player.poisonMeterTarget = 0;
-        }
+        // 4. The infection that turns the biome
+        tickInfection(_w ?? {});
     }
 
     static useSpecial(player, world) {
@@ -422,54 +650,24 @@ class PoisonHero {
         if (!projectiles) return;
         if (typeof showNotification === 'function') showNotification("☠️ MIASMA UNLEASHED", "#76ff03");
         const p = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(30,80,30,0.4)', 180, 'MIASMA', 0, false);
-        p.life = 480; p.pierce = 9999; p.onHit = () => 'STOP'; p._rot = 0;
+        p.life = 480; p.pierce = 9999; p.onHit = () => 'STOP';
         p.update = function () {
             if (!player || player.hp <= 0) { this.dead = true; return; }
             this.x = player.x; this.y = player.y;
-            this._rot += 0.03; this.life--;
+            this.life--;
             if (this.life <= 0) { this.dead = true; return; }
             if (_w.frame % 10 === 0 && _w.enemies) {
                 _w.enemies.forEach(e => {
                     if (e.hp > 0 && Math.hypot(e.x - this.x, e.y - this.y) < this.radius) {
                         const dmg = (player.damageMultiplier || 1) * (player.stats.dotMultiplier || 1);
                         if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
-                        e.poisonStacks = Math.min((e.poisonStacks || 0) + 3, 100);
-                        e.speedMultiplier = Math.min(e.speedMultiplier || 1, 0.6);
+                        infect(player, e, 3);
+                        slow(e, 0.6, 15);
                         e.isPoisonedVisual = 30;
                     }
                 });
             }
-            if (_w.particles && typeof Particle !== 'undefined' && Math.random() < 0.35) {
-                const a = Math.random() * Math.PI * 2, r = Math.random() * this.radius;
-                const pp = Particle.acquire(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r, `rgba(60,${100 + Math.random() * 80 | 0},30,0.7)`);
-                pp.velocity = { x: (Math.random() - 0.5) * 0.5, y: -1 - Math.random() }; pp.life = 40;
-                _w.particles.push(pp);
-            }
-        };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            const alpha = Math.min(1, this.life / 60) * 0.85;
-            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
-            grad.addColorStop(0, `rgba(60,160,30,${alpha * 0.6})`);
-            grad.addColorStop(0.5, `rgba(30,90,20,${alpha * 0.4})`);
-            grad.addColorStop(1, 'rgba(10,40,10,0)');
-            ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            const t = viewNow() / 1000;
-            for (let ring = 0; ring < 3; ring++) {
-                ctx.strokeStyle = `rgba(${80 + ring * 40},${200 - ring * 30},20,${alpha * (0.6 - ring * 0.1)})`;
-                ctx.lineWidth = 2.5 - ring * 0.5; ctx.setLineDash([15, 10]);
-                ctx.lineDashOffset = -t * 40 * (ring % 2 === 0 ? 1 : -1);
-                ctx.beginPath(); ctx.arc(0, 0, this.radius * (0.4 + ring * 0.25), 0, Math.PI * 2); ctx.stroke();
-            }
-            ctx.setLineDash([]);
-            ctx.fillStyle = `rgba(200,255,100,${alpha * 0.7})`; ctx.font = '13px monospace';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            for (let i = 0; i < 5; i++) {
-                const a = this._rot + (i / 5) * Math.PI * 2, r = this.radius * 0.65;
-                ctx.save(); ctx.translate(Math.cos(a) * r, Math.sin(a) * r); ctx.fillText('☠', 0, 0); ctx.restore();
-            }
-            ctx.restore();
+            if (_w.particles) miasmaPuff(this);
         };
         p.owner = player;
         projectiles.push(p);
@@ -482,9 +680,9 @@ class PoisonHero {
         if (!projectiles) return;
         if (typeof showNotification === 'function') showNotification("🩸 SANGUINE LEECH", "#e74c3c");
         const p = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(150,20,20,0.3)', 150, 'LEECH', 0, false);
-        p.life = 180; p.pierce = 9999; p.onHit = () => 'STOP'; p._rot = 0; p._healAccum = 0;
+        p.life = 180; p.pierce = 9999; p.onHit = () => 'STOP'; p._healAccum = 0;
         p.update = function () {
-            this.life--; this._rot += 0.06;
+            this.life--;
             if (this.life <= 0) { this.dead = true; return; }
             if (_w.enemies) {
                 _w.enemies.forEach(e => {
@@ -499,7 +697,7 @@ class PoisonHero {
                             const before = e.hp;
                             if (typeof e.takeDamage === 'function') e.takeDamage(drain); else e.hp -= drain;
                             this._healAccum += (before - Math.max(0, e.hp)) * 0.3;
-                            e.poisonStacks = Math.min((e.poisonStacks || 0) + 2, 100);
+                            infect(player, e, 2);
                             if (_w.particles && typeof Particle !== 'undefined') {
                                 const pp = Particle.acquire(e.x, e.y, '#c0392b');
                                 const ta = Math.atan2(player.y - e.y, player.x - e.x);
@@ -513,34 +711,9 @@ class PoisonHero {
             if (this._healAccum > 0 && player.hp < player.maxHp) {
                 const toHeal = Math.min(this._healAccum, 5);
                 player.hp = Math.min(player.maxHp, player.hp + toHeal); this._healAccum -= toHeal;
-                if (Math.random() < 0.15 && typeof createDamageNumber === 'function')
-                    createDamageNumber(player.x, player.y - 25, '+' + toHeal.toFixed(1), '#e74c3c');
+                if (Math.random() < 0.15)
+                    floatingTexts.push(FloatingText.acquire(player.x, player.y - 25, '+' + toHeal.toFixed(1), '#e74c3c', 16));
             }
-        };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            const alpha = Math.min(1, this.life / 30), t = this._rot;
-            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
-            grad.addColorStop(0, `rgba(200,0,30,${alpha * 0.7})`);
-            grad.addColorStop(0.4, `rgba(120,0,20,${alpha * 0.5})`);
-            grad.addColorStop(1, 'rgba(60,0,10,0)');
-            ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            for (let arm = 0; arm < 3; arm++) {
-                const base = t + (arm / 3) * Math.PI * 2;
-                ctx.strokeStyle = `rgba(220,20,60,${alpha * 0.8})`; ctx.lineWidth = 2; ctx.beginPath();
-                for (let s = 0; s < 30; s++) {
-                    const f = s / 30, a = base + f * Math.PI * 1.5, r = f * this.radius * 0.9;
-                    if (s === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-                    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-                }
-                ctx.stroke();
-            }
-            const pulse = 0.8 + 0.2 * Math.sin(t * 5);
-            ctx.fillStyle = `rgba(255,50,80,${alpha})`; ctx.beginPath(); ctx.arc(0, 0, 12 * pulse, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = `rgba(255,255,255,${alpha})`; ctx.font = '14px monospace';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🩸', 0, 0);
-            ctx.restore();
         };
         p.owner = player;
         projectiles.push(p);
@@ -555,17 +728,17 @@ class PoisonHero {
         // Phase 1: expanding wave
         const wave = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(0,0,0,0)', 0, 'CRYO_WAVE', 0, false);
         wave.life = 50; wave.pierce = 9999; wave.onHit = () => 'STOP';
-        wave._maxR = 250; wave._hit = new Set();
+        wave._hit = new Set();
         wave.update = function () {
-            this.life--; this.radius = wave._maxR * (1 - this.life / 50);
+            this.life--; this.radius = CRYO_RADIUS * (1 - this.life / 50);
             if (this.life <= 0) { this.dead = true; return; }
             if (_w.enemies) {
                 _w.enemies.forEach(e => {
                     if (e.hp <= 0 || this._hit.has(e)) return;
                     if (Math.hypot(e.x - cx, e.y - cy) < this.radius) {
-                        this._hit.add(e); e.frozen = Math.max(e.frozen || 0, 90);
-                        e.poisonStacks = Math.min((e.poisonStacks || 0) + 5, 100);
-                        if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y - 10, '❄️', '#3498db');
+                        this._hit.add(e); freeze(e, 90);
+                        infect(player, e, 5);
+                        floatingTexts.push(FloatingText.acquire(e.x, e.y - 10, '❄️', '#3498db', 16));
                         if (_w.particles && typeof Particle !== 'undefined') {
                             for (let i = 0; i < 5; i++) {
                                 const pp = Particle.acquire(e.x, e.y, `rgba(${150 + Math.random() * 100 | 0},${200 + Math.random() * 55 | 0},255,0.9)`);
@@ -576,22 +749,6 @@ class PoisonHero {
                     }
                 });
             }
-        };
-        wave.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save();
-            const progress = 1 - this.life / 50, r = wave._maxR * progress, alpha = (1 - progress) * 1.2;
-            ctx.strokeStyle = `rgba(100,200,255,${Math.min(1, alpha)})`; ctx.lineWidth = 4;
-            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-            const shards = 12;
-            ctx.fillStyle = `rgba(180,230,255,${Math.min(1, alpha) * 0.8})`;
-            for (let i = 0; i < shards; i++) {
-                const a = (i / shards) * Math.PI * 2;
-                ctx.save(); ctx.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.rotate(a);
-                ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-4, -10); ctx.lineTo(0, -18); ctx.lineTo(4, -10); ctx.closePath(); ctx.fill();
-                ctx.restore();
-            }
-            ctx.restore();
         };
         wave.owner = player;
         projectiles.push(wave);
@@ -605,27 +762,11 @@ class PoisonHero {
                 if (_w.enemies && _w.frame % 20 === 0) {
                     _w.enemies.forEach(e => {
                         if (e.hp > 0 && Math.hypot(e.x - this.x, e.y - this.y) < this.radius) {
-                            e.frozen = Math.max(e.frozen || 0, 30); e.speedMultiplier = Math.min(e.speedMultiplier || 1, 0.4);
+                            freeze(e, 30); slow(e, 0.4, 60);
+                            infect(player, e, 0);
                         }
                     });
                 }
-            };
-            zone.draw = function () {
-                if (!window.ctx) return;
-                const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-                const alpha = Math.min(1, this.life / 60) * 0.5, t = viewNow() / 2000;
-                const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
-                grad.addColorStop(0, `rgba(150,220,255,${alpha * 0.6})`); grad.addColorStop(0.7, `rgba(50,150,220,${alpha * 0.3})`); grad.addColorStop(1, 'rgba(0,80,180,0)');
-                ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-                ctx.strokeStyle = `rgba(180,230,255,${alpha * 0.7})`; ctx.lineWidth = 1;
-                for (let i = 0; i < 8; i++) {
-                    const a = (i / 8) * Math.PI * 2 + t, rr = (0.3 + (i % 3) * 0.2) * this.radius, hs = 8 + (i % 3) * 4;
-                    ctx.save(); ctx.translate(Math.cos(a) * rr, Math.sin(a) * rr); ctx.rotate(t + i);
-                    ctx.beginPath();
-                    for (let j = 0; j < 6; j++) { const ha = (j / 6) * Math.PI * 2; if (j === 0) ctx.moveTo(Math.cos(ha) * hs, Math.sin(ha) * hs); else ctx.lineTo(Math.cos(ha) * hs, Math.sin(ha) * hs); }
-                    ctx.closePath(); ctx.stroke(); ctx.restore();
-                }
-                ctx.restore();
             };
             _w.projectiles.push(zone);
         }, 100);
@@ -637,7 +778,7 @@ class PoisonHero {
         const { projectiles, showNotification } = _w ?? {};
         if (!projectiles) return;
         if (typeof showNotification === 'function') showNotification("🧪 ACID RAIN", "#76ff03");
-        const rainR = 220, totalDrops = 18;
+        const totalDrops = 18;
         let dropped = 0;
         const ctrl = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(0,0,0,0)', 5, 'ACIDRAIN', 0, false);
         ctrl.life = 300; ctrl.pierce = 9999; ctrl.onHit = () => 'STOP'; ctrl._last = 0;
@@ -645,17 +786,10 @@ class PoisonHero {
             this.life--; if (this.life <= 0) { this.dead = true; return; }
             if (_w.frame - this._last >= 16 && dropped < totalDrops) {
                 this._last = _w.frame; dropped++;
-                const a = Math.random() * Math.PI * 2, d = Math.random() * rainR;
+                const a = Math.random() * Math.PI * 2, d = Math.random() * ACID_RAIN_RADIUS;
                 const tx = cx + Math.cos(a) * d, ty = cy + Math.sin(a) * d;
                 PoisonHero._spawnAcidDrop(player, tx, ty - 200, ty, _w);
             }
-        };
-        ctrl.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save();
-            const alpha = Math.min(1, this.life / 60) * 0.4;
-            ctx.setLineDash([8, 6]); ctx.strokeStyle = `rgba(100,255,50,${alpha})`; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.arc(cx, cy, rainR, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
         };
         ctrl.owner = player;
         projectiles.push(ctrl);
@@ -667,12 +801,11 @@ class PoisonHero {
         if (!projectiles) return;
         const spd = 12;
         const p = Projectile.acquire(sx, sy, { x: 0, y: spd }, 0, '#6bff00', 7, 'ACID_DROP', 0, false);
-        p.life = Math.ceil(Math.abs(ty - sy) / spd) + 5; p.pierce = 9999; p.onHit = () => 'STOP'; p._ty = ty; p._landed = false;
+        p.life = Math.ceil(Math.abs(ty - sy) / spd) + 5; p.pierce = 9999; p.onHit = () => 'STOP'; p._ty = ty;
         p.update = function () {
-            if (this._landed) return;
             this.y += spd; this.life--;
             if (this.life <= 0 || this.y >= this._ty) {
-                this._landed = true; this.dead = true;
+                this.dead = true;
                 PoisonHero._spawnMiniAcidPool(player, this.x, this._ty, 55, 180, _w);
                 if (_w.particles && typeof Particle !== 'undefined') {
                     for (let i = 0; i < 6; i++) {
@@ -683,13 +816,6 @@ class PoisonHero {
                     }
                 }
             }
-        };
-        p.draw = function () {
-            if (!window.ctx || this._landed) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            ctx.fillStyle = 'rgba(100,255,50,0.9)'; ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = 'rgba(200,255,100,0.7)'; ctx.beginPath(); ctx.arc(-2, -2, 3, 0, Math.PI * 2); ctx.fill();
-            ctx.restore();
         };
         p.owner = player;
         projectiles.push(p);
@@ -708,25 +834,11 @@ class PoisonHero {
                     if (e.hp > 0 && Math.hypot(e.x - this.x, e.y - this.y) < this.radius) {
                         const dmg = 2 * (player.damageMultiplier || 1);
                         if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
-                        e.defenseMultiplier = Math.min(e.defenseMultiplier || 1, 0.65);
-                        e.poisonStacks = Math.min((e.poisonStacks || 0) + 3, 100);
+                        weaken(e, 0.35, 60);
+                        infect(player, e, 3);
                     }
                 });
             }
-        };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            const alpha = Math.min(1, this.life / 30) * 0.7, t = viewNow() / 500;
-            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
-            grad.addColorStop(0, `rgba(120,255,40,${alpha})`); grad.addColorStop(0.6, `rgba(60,180,20,${alpha * 0.6})`); grad.addColorStop(1, 'rgba(30,100,10,0)');
-            ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            ctx.fillStyle = `rgba(180,255,100,${alpha * 0.8})`;
-            for (let i = 0; i < 3; i++) {
-                const ba = (i / 3) * Math.PI * 2 + t + i, br = (0.2 + (i % 2) * 0.3) * this.radius, bs = 3 + Math.sin(t * 2 + i) * 1.5;
-                ctx.beginPath(); ctx.arc(Math.cos(ba) * br, Math.sin(ba) * br, bs, 0, Math.PI * 2); ctx.fill();
-            }
-            ctx.restore();
         };
         p.owner = player;
         projectiles.push(p);
@@ -745,8 +857,8 @@ class PoisonHero {
                 if (e.hp > 0 && Math.hypot(e.x - cx, e.y - cy) < firstR) {
                     if (typeof e.takeDamage === 'function') e.takeDamage(baseDmg); else e.hp -= baseDmg;
                     e.bleedStacks = (e.bleedStacks || 0) + 15;
-                    e.poisonStacks = Math.min((e.poisonStacks || 0) + 10, 100);
-                    if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y, Math.floor(baseDmg), '#c0392b');
+                    infect(player, e, 10);
+                    floatingTexts.push(FloatingText.acquire(e.x, e.y, Math.floor(baseDmg), '#c0392b', 16));
                 }
             });
         }
@@ -762,14 +874,14 @@ class PoisonHero {
                         const cd = baseDmg * 0.7;
                         if (typeof nb.takeDamage === 'function') nb.takeDamage(cd); else nb.hp -= cd;
                         nb.bleedStacks = (nb.bleedStacks || 0) + 8;
-                        if (typeof createDamageNumber === 'function') createDamageNumber(nb.x, nb.y, Math.floor(cd), '#8b0000');
+                        floatingTexts.push(FloatingText.acquire(nb.x, nb.y, Math.floor(cd), '#8b0000', 16));
                     }
                 });
                 e.bleedStacks = 0;
             });
             const heal = player.maxHp * 0.08;
             player.hp = Math.min(player.maxHp, player.hp + heal);
-            if (typeof createDamageNumber === 'function') createDamageNumber(player.x, player.y - 30, '+' + heal.toFixed(0) + ' LEECH', '#c0392b');
+            floatingTexts.push(FloatingText.acquire(player.x, player.y - 30, '+' + heal.toFixed(0) + ' LEECH', '#c0392b', 16));
         }, 500);
     }
 
@@ -778,17 +890,8 @@ class PoisonHero {
         const { projectiles } = _w ?? {};
         if (!projectiles) return;
         const p = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(0,0,0,0)', maxR, 'RING_WAVE', 0, false);
-        p.life = 30; p.pierce = 9999; p.onHit = () => 'STOP'; p._maxR = maxR; p._col = color; if (owner) p.owner = owner;
+        p.life = 30; p.pierce = 9999; p.onHit = () => 'STOP'; p._col = color; if (owner) p.owner = owner;
         p.update = function () { this.life--; if (this.life <= 0) this.dead = true; };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save();
-            const prog = 1 - this.life / 30, r = this._maxR * prog, alpha = (1 - prog) * 0.9;
-            ctx.strokeStyle = this._col.replace('#', '').length === 6 ? `rgba(${parseInt(this._col.slice(1, 3), 16)},${parseInt(this._col.slice(3, 5), 16)},${parseInt(this._col.slice(5, 7), 16)},${alpha})` : `rgba(200,0,30,${alpha})`;
-            ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-            ctx.lineWidth = 2; ctx.globalAlpha = alpha * 0.4; ctx.beginPath(); ctx.arc(cx, cy, r * 0.7, 0, Math.PI * 2); ctx.stroke();
-            ctx.restore();
-        };
         projectiles.push(p);
     }
 
@@ -810,21 +913,21 @@ class PoisonHero {
         const { projectiles } = _w ?? {};
         if (!projectiles) return;
         const p = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(0,0,0,0)', maxR, 'ICE_WAVE', 0, false);
-        p.life = 40; p.pierce = 9999; p.onHit = () => 'STOP'; p._maxR = maxR; p._hit = new Set(); p._wi = waveIdx;
+        p.life = 40; p.pierce = 9999; p.onHit = () => 'STOP'; p._hit = new Set(); p._wi = waveIdx;
         p.update = function () {
-            this.life--; const prog = 1 - this.life / 40, curR = this._maxR * prog;
+            this.life--; const prog = 1 - this.life / 40, curR = this.radius * prog;
             if (this.life <= 0) { this.dead = true; return; }
             if (_w.enemies) {
                 _w.enemies.forEach(e => {
                     if (e.hp <= 0 || this._hit.has(e)) return;
                     if (Math.hypot(e.x - cx, e.y - cy) < curR) {
                         this._hit.add(e);
-                        const alreadyFrozen = e.frozen > 0;
-                        e.frozen = Math.max(e.frozen || 0, 180 + this._wi * 60);
+                        const alreadyFrozen = e.frozenTimer > 0 || (e.isBoss && this._wi > 0); // bosses do not freeze, but shatter
+                        freeze(e, 180 + this._wi * 60);
                         const dmg = (8 + this._wi * 6) * (player.damageMultiplier || 1) * (alreadyFrozen ? 2.5 : 1);
                         if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
-                        e.poisonStacks = Math.min((e.poisonStacks || 0) + 5, 100);
-                        if (alreadyFrozen && typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y - 15, 'SHATTERED!', '#00bfff');
+                        infect(player, e, 5);
+                        if (alreadyFrozen) floatingTexts.push(FloatingText.acquire(e.x, e.y - 15, 'SHATTERED!', '#00bfff', 16));
                         if (_w.particles && typeof Particle !== 'undefined') {
                             for (let i = 0; i < 8; i++) {
                                 const pp = Particle.acquire(e.x, e.y, `rgba(${100 + Math.random() * 155 | 0},${210 + Math.random() * 45 | 0},255,1)`);
@@ -836,24 +939,6 @@ class PoisonHero {
                 });
             }
         };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save();
-            const prog = 1 - this.life / 40, r = this._maxR * prog, alpha = (1 - prog) * 1.2;
-            const cols = ['rgba(100,200,255', 'rgba(150,230,255', 'rgba(200,240,255'];
-            ctx.strokeStyle = `${cols[this._wi]},${Math.min(1, alpha)})`; ctx.lineWidth = 5 - this._wi;
-            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-            ctx.fillStyle = `rgba(180,230,255,${Math.min(1, alpha * 0.7)})`;
-            const shards = 16 + this._wi * 4;
-            for (let i = 0; i < shards; i++) {
-                const a = (i / shards) * Math.PI * 2;
-                ctx.save(); ctx.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r); ctx.rotate(a + Math.PI / 2);
-                const h = 8 + Math.sin(i * 1.7) * 4;
-                ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(-3, 0); ctx.lineTo(3, 0); ctx.closePath(); ctx.fill();
-                ctx.restore();
-            }
-            ctx.restore();
-        };
         p.owner = player;
         projectiles.push(p);
     }
@@ -864,10 +949,10 @@ class PoisonHero {
         const { projectiles, showNotification } = _w ?? {};
         if (!projectiles) return;
         if (typeof showNotification === 'function') showNotification("🌊 TOXIC TSUNAMI", "#00e676");
-        const angle = player.aimAngle || 0, spd = 6, ww = 280;
+        const angle = player.aimAngle || 0, spd = 6;
         const p = Projectile.acquire(cx, cy, { x: Math.cos(angle) * spd, y: Math.sin(angle) * spd }, 0, 'rgba(0,200,60,0.4)', 10, 'TSUNAMI', 0, false);
         p.life = Math.ceil(400 / spd) + 10; p.pierce = 9999; p.onHit = () => 'STOP';
-        p._ang = angle; p._ww = ww; p._hit = new Set();
+        p._ang = angle; p._hit = new Set();
         p.update = function () {
             this.life--; this.x += this.velocity.x; this.y += this.velocity.y;
             if (this.life <= 0) { this.dead = true; return; }
@@ -877,43 +962,18 @@ class PoisonHero {
                     const dx = e.x - this.x, dy = e.y - this.y;
                     const along = dx * Math.cos(this._ang) + dy * Math.sin(this._ang);
                     const perp = Math.abs(-dx * Math.sin(this._ang) + dy * Math.cos(this._ang));
-                    if (along > -60 && along < 60 && perp < this._ww / 2) {
+                    if (along > -60 && along < 60 && perp < TSUNAMI_WIDTH / 2) {
                         this._hit.add(e);
                         const dmg = (15 + (window.runState?.rng || Math.random)() * 10) * (player.damageMultiplier || 1);
                         if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
-                        e.poisonStacks = Math.min((e.poisonStacks || 0) + 20, 100);
+                        infect(player, e, 20);
                         e.x += Math.cos(this._ang) * 30; e.y += Math.sin(this._ang) * 30;
-                        if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y, Math.floor(dmg), '#00e676');
+                        floatingTexts.push(FloatingText.acquire(e.x, e.y, Math.floor(dmg), '#00e676', 16));
                     }
                 });
             }
             if (_w.frame % 8 === 0) PoisonHero._spawnMiniAcidPool(player, this.x - Math.cos(this._ang) * 30, this.y - Math.sin(this._ang) * 30, 70, 120, _w);
-            if (_w.particles && typeof Particle !== 'undefined' && Math.random() < 0.5) {
-                const perp = this._ang + Math.PI / 2, off = (Math.random() - 0.5) * this._ww;
-                const pp = Particle.acquire(this.x + Math.cos(perp) * off, this.y + Math.sin(perp) * off, `rgba(${100 + Math.random() * 100 | 0},255,${50 + Math.random() * 80 | 0},0.8)`);
-                pp.velocity = { x: Math.cos(this._ang) * 2 + (Math.random() - 0.5), y: Math.sin(this._ang) * 2 + (Math.random() - 0.5) }; pp.life = 25;
-                _w.particles.push(pp);
-            }
-        };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this._ang);
-            const alpha = Math.min(1, this.life / 30), w = this._ww;
-            const grad = ctx.createLinearGradient(-80, 0, 60, 0);
-            grad.addColorStop(0, 'rgba(0,150,40,0)'); grad.addColorStop(0.3, `rgba(0,220,80,${alpha * 0.7})`);
-            grad.addColorStop(0.7, `rgba(30,180,60,${alpha * 0.8})`); grad.addColorStop(1, 'rgba(0,100,30,0)');
-            ctx.fillStyle = grad; ctx.fillRect(-80, -w / 2, 140, w);
-            const crest = ctx.createLinearGradient(50, 0, 70, 0);
-            crest.addColorStop(0, `rgba(100,255,100,${alpha * 0.8})`); crest.addColorStop(1, 'rgba(0,200,60,0)');
-            ctx.fillStyle = crest; ctx.fillRect(50, -w / 2, 20, w);
-            ctx.fillStyle = `rgba(200,255,160,${alpha * 0.9})`;
-            for (let i = 0; i < 10; i++) {
-                const fy = -w / 2 + (i / 10) * w, fx = 50 + Math.sin(i * 1.5 + viewNow() / 200) * 8;
-                ctx.beginPath(); ctx.arc(fx, fy, 5, 0, Math.PI * 2); ctx.fill();
-            }
-            ctx.fillStyle = `rgba(0,255,100,${alpha})`; ctx.font = 'bold 18px monospace';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☣', 0, 0);
-            ctx.restore();
+            if (_w.particles) tsunamiSpray(this);
         };
         p.owner = player;
         projectiles.push(p);
@@ -926,16 +986,16 @@ class PoisonHero {
         if (!projectiles) return;
         if (typeof showNotification === 'function') showNotification("🌀 HALLUCINOGEN", "#9b59b6");
         const p = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(100,20,150,0.3)', 280, 'HALLUCIN', 0, false);
-        p.life = 360; p.pierce = 9999; p.onHit = () => 'STOP'; p._rot = 0;
+        p.life = 360; p.pierce = 9999; p.onHit = () => 'STOP';
         p.update = function () {
-            this.life--; this._rot += 0.02;
+            this.life--;
             if (this.life <= 0) { this.dead = true; return; }
             if (_w.enemies && _w.frame % 20 === 0) {
                 _w.enemies.forEach(e => {
                     if (e.hp <= 0) return;
                     if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) {
-                        e.confused = Math.max(e.confused || 0, 40);
-                        e.poisonStacks = Math.min((e.poisonStacks || 0) + 4, 100);
+                        confuse(e, 40, player);
+                        infect(player, e, 4);
                         if (_w.frame % 30 === 0) {
                             const dmg = 3 * (player.damageMultiplier || 1);
                             if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
@@ -943,37 +1003,13 @@ class PoisonHero {
                             if (target) {
                                 const fd = (e.damage || 5) * 0.8;
                                 if (typeof target.takeDamage === 'function') target.takeDamage(fd); else target.hp -= fd;
-                                if (typeof createDamageNumber === 'function') createDamageNumber(target.x, target.y, 'CONFUSED!', '#9b59b6');
+                                floatingTexts.push(FloatingText.acquire(target.x, target.y, 'CONFUSED!', '#9b59b6', 16));
                             }
                         }
                     }
                 });
             }
-            if (_w.particles && typeof Particle !== 'undefined' && Math.random() < 0.4) {
-                const a = Math.random() * Math.PI * 2, r = Math.random() * this.radius;
-                const cols = ['#9b59b6', '#e74c3c', '#3498db', '#f39c12', '#e91e63'];
-                const pp = Particle.acquire(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r, cols[Math.floor(Math.random() * cols.length)]);
-                pp.velocity = { x: (Math.random() - 0.5) * 1.5, y: (Math.random() - 0.5) * 1.5 }; pp.life = 50;
-                _w.particles.push(pp);
-            }
-        };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(this.x, this.y);
-            const alpha = Math.min(1, this.life / 60) * 0.8, t = viewNow() / 1000;
-            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
-            grad.addColorStop(0, `rgba(150,30,200,${alpha * 0.45})`); grad.addColorStop(0.5, `rgba(220,30,120,${alpha * 0.3})`); grad.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            for (let ring = 0; ring < 4; ring++) {
-                const rr = this.radius * (0.25 + ring * 0.2), dir = ring % 2 === 0 ? 1 : -1;
-                ctx.strokeStyle = `rgba(${150 + ring * 30},${30 + ring * 40},${200 - ring * 30},${alpha * 0.6})`;
-                ctx.lineWidth = 1.5; ctx.setLineDash([8, 6]); ctx.lineDashOffset = -t * 1.5 * dir * 30;
-                ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
-            }
-            ctx.setLineDash([]);
-            ctx.fillStyle = `rgba(255,200,0,${alpha})`; ctx.font = '20px monospace';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👁', 0, 0);
-            ctx.restore();
+            if (_w.particles) hallucinSpark(this);
         };
         p.owner = player;
         projectiles.push(p);
@@ -986,9 +1022,9 @@ class PoisonHero {
         if (!projectiles) return;
         if (typeof showNotification === 'function') showNotification("⚗️ UNSTABLE COMPOUND", "#f39c12");
         const p = Projectile.acquire(cx, cy, { x: 0, y: 0 }, 0, 'rgba(0,0,0,0)', 250, 'UC_PHASE1', 0, false);
-        p.life = 180; p.pierce = 9999; p.onHit = () => 'STOP'; p._rot = 0;
+        p.life = 180; p.pierce = 9999; p.onHit = () => 'STOP';
         p.update = function () {
-            this.life--; this._rot += 0.05;
+            this.life--;
             if (this.life <= 0) { this.dead = true; PoisonHero._detonateUnstableCompound(player, cx, cy, 400, _w); return; }
             if (_w.enemies) {
                 _w.enemies.forEach(e => {
@@ -1000,31 +1036,11 @@ class PoisonHero {
                         if (_w.frame % 15 === 0) {
                             const dmg = 4 * (player.damageMultiplier || 1);
                             if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
-                            e.poisonStacks = Math.min((e.poisonStacks || 0) + 3, 100);
+                            infect(player, e, 3);
                         }
                     }
                 });
             }
-        };
-        p.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save(); ctx.translate(cx, cy);
-            const urgency = 1 - this.life / 180, t = this._rot;
-            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, this.radius);
-            grad.addColorStop(0, `rgba(255,150,0,0.5)`); grad.addColorStop(0.4, `rgba(180,80,0,0.25)`); grad.addColorStop(1, 'rgba(100,50,0,0)');
-            ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-            for (let i = 0; i < 3; i++) {
-                const rr = this.radius * (0.3 + i * 0.25), dir = i % 2 === 0 ? 1 : -1;
-                ctx.strokeStyle = `rgba(${255 - i * 40},${140 - i * 30},${urgency * 200 | 0},${0.7 - i * 0.1})`;
-                ctx.lineWidth = 3 - i * 0.5; ctx.setLineDash([10, 8]); ctx.lineDashOffset = t * dir * 50;
-                ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
-            }
-            ctx.setLineDash([]);
-            ctx.strokeStyle = urgency > 0.6 ? `rgba(255,0,0,0.9)` : `rgba(255,200,0,0.9)`; ctx.lineWidth = 5;
-            ctx.beginPath(); ctx.arc(0, 0, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (this.life / 180)); ctx.stroke();
-            ctx.fillStyle = `rgba(255,${urgency > 0.6 ? 50 : 200},${urgency > 0.6 ? 0 : 100},0.9)`; ctx.font = '18px monospace';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚗', 0, 0);
-            ctx.restore();
         };
         p.owner = player;
         projectiles.push(p);
@@ -1045,10 +1061,11 @@ class PoisonHero {
                 const d = Math.hypot(e.x - cx, e.y - cy);
                 if (d < blastR) {
                     const dmg = 80 * (player.damageMultiplier || 1) + (e.poisonStacks || 0) * 1.5;
+                    infect(player, e, 0);
                     if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
                     const kba = Math.atan2(e.y - cy, e.x - cx), kbf = (1 - d / blastR) * 60;
                     e.x += Math.cos(kba) * kbf; e.y += Math.sin(kba) * kbf;
-                    if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y, Math.floor(dmg), '#ff6600');
+                    floatingTexts.push(FloatingText.acquire(e.x, e.y, Math.floor(dmg), '#ff6600', 16));
                 }
             });
         }
@@ -1067,8 +1084,8 @@ class PoisonHero {
             enemies.forEach(e => {
                 if (e.hp > 0 && Math.hypot(e.x - cx, e.y - cy) < 250) {
                     e.isViralCarrier = true; e.viralTimer = 600;
-                    e.poisonStacks = Math.min((e.poisonStacks || 0) + 25, 100); count++;
-                    if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y - 15, 'MUTATED', '#00e676');
+                    infect(player, e, 25); count++;
+                    floatingTexts.push(FloatingText.acquire(e.x, e.y - 15, 'MUTATED', '#00e676', 16));
                 }
             });
         }
@@ -1087,37 +1104,15 @@ class PoisonHero {
                         if (o === e || o.hp <= 0 || o.isViralCarrier) return;
                         if (Math.hypot(o.x - e.x, o.y - e.y) < 80) {
                             o.isViralCarrier = true; o.viralTimer = 300;
-                            o.poisonStacks = Math.min((o.poisonStacks || 0) + 15, 100);
+                            infect(player, o, 15);
                             if (createExplosion) createExplosion(o.x, o.y, '#00e676', 20);
-                            if (typeof createDamageNumber === 'function') createDamageNumber(o.x, o.y - 10, 'INFECTED!', '#00c853');
+                            floatingTexts.push(FloatingText.acquire(o.x, o.y - 10, 'INFECTED!', '#00c853', 16));
                         }
                     });
                 }
                 if (_w.frame % 20 === 0 && Math.random() < 0.4) PoisonHero._spawnMiniAcidPool(player, e.x, e.y, 40, 90, _w);
-                if (_w.particles && typeof Particle !== 'undefined' && Math.random() < 0.2) {
-                    const pp = Particle.acquire(e.x + (Math.random() - 0.5) * 20, e.y + (Math.random() - 0.5) * 20, `rgba(0,${150 + Math.random() * 100 | 0},${50 + Math.random() * 100 | 0},0.8)`);
-                    pp.velocity = { x: (Math.random() - 0.5) * 1.5, y: -1 - Math.random() }; pp.life = 30;
-                    _w.particles.push(pp);
-                }
+                if (_w.particles) virusPuff(e);
             });
-        };
-        ctrl.draw = function () {
-            if (!window.ctx) return;
-            const ctx = window.ctx; ctx.save();
-            (_w.enemies ?? []).forEach(e => {
-                if (!e.isViralCarrier || e.hp <= 0) return;
-                const pulse = 0.5 + 0.5 * Math.sin(viewNow() / 300 + e.x * 0.01), t = viewNow() / 600, pct = e.viralTimer / 600;
-                const grad = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, 35);
-                grad.addColorStop(0, `rgba(0,230,100,${pulse * 0.6})`); grad.addColorStop(0.5, `rgba(0,180,60,${pulse * 0.3})`); grad.addColorStop(1, 'rgba(0,120,30,0)');
-                ctx.beginPath(); ctx.arc(e.x, e.y, 35, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
-                ctx.fillStyle = `rgba(0,255,100,${pulse * 0.9})`;
-                for (let s = 0; s < 6; s++) {
-                    const a = t + (s / 6) * Math.PI * 2; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * 22, e.y + Math.sin(a) * 22, 3, 0, Math.PI * 2); ctx.fill();
-                }
-                ctx.strokeStyle = `rgba(0,255,100,${pulse * 0.7})`; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.arc(e.x, e.y, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
-            });
-            ctx.restore();
         };
         ctrl.owner = player;
         projectiles.push(ctrl);
@@ -1175,8 +1170,8 @@ class PoisonHero {
     // --- UI ---
     // Infected enemies on screen vs the number that turns the biome (screen space).
     static drawToxicity(player, ctx) {
-        const target = player.poisonMeterTarget;
-        if (player.isCPU || !target) return;
+        const { infected, needed } = runState.ritual;
+        if (player.isCPU || !needed) return;
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         const mw = 200, mh = 15;
@@ -1187,11 +1182,11 @@ class PoisonHero {
         ctx.strokeStyle = '#fff';
         ctx.strokeRect(mx, my, mw, mh);
         ctx.fillStyle = '#76ff03';
-        ctx.fillRect(mx, my, mw * Math.min(1, player.poisonMeter / target), mh);
+        ctx.fillRect(mx, my, mw * Math.min(1, infected / needed), mh);
         ctx.fillStyle = '#fff';
         ctx.font = '10px Arial';
         ctx.textAlign = 'center';
-        ctx.fillText(`TOXICITY: ${player.poisonMeter}/${target}`, mx + mw / 2, my + 11);
+        ctx.fillText(`TOXICITY: ${infected}/${needed}`, mx + mw / 2, my + 11);
         ctx.restore();
     }
 

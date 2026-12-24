@@ -1,11 +1,94 @@
 // Explicit renderer imports (was: window-shim lookup).
+import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { runState } from '../../RunState.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { conqueredTotems, inBiome, resetTotems, tickTotems, TOTEMS_NEEDED } from '../../core/systems/ritual.js';
+import { applyPoison, burn, freeze, hasRune, holdReduction, isResonating, refreshDrowsy, resonate, reveal, runeHolder } from '../../core/systems/statusEffects.js';
+
+// What the shots and fields look like (core/systems/projectileLooks.js)
+registerLooks({
+    NOTE: {
+        draw(p, ctx) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.fillStyle = p.color;
+            ctx.font = (p.radius * 3) + 'px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('♪', 0, 0);
+            ctx.restore();
+        },
+    },
+    WAVE: {
+        draw(p, ctx) {
+            ctx.save();
+            ctx.globalAlpha = p.life / 48;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 2.5;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        },
+    },
+    FINALE_NOTE: {
+        sent: ['_note'],
+        draw(p, ctx) {
+            ctx.save();
+            ctx.shadowBlur = 18; ctx.shadowColor = '#00e5ff';
+            ctx.fillStyle = '#00e5ff';
+            ctx.font = (p.radius * 2.2) + 'px Arial';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(p._note, p.x, p.y);
+            ctx.shadowBlur = 0;
+            ctx.restore();
+        },
+    },
+    OMNI_NOTE: {
+        draw(p, ctx) {
+            ctx.save();
+            ctx.globalAlpha = p.life / 55;
+            ctx.shadowBlur = 12; ctx.shadowColor = '#ffffff';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('♩', p.x, p.y);
+            ctx.shadowBlur = 0;
+            ctx.restore();
+        },
+    },
+    CRESCENDO_RING: {
+        draw(p, ctx) {
+            const t = p.life / 120;
+            ctx.save();
+            ctx.globalAlpha = t * 0.85;
+            ctx.shadowBlur = 30; ctx.shadowColor = '#00e5ff';
+            ctx.strokeStyle = '#00e5ff';
+            ctx.lineWidth = 6 + (1 - t) * 6;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = t * 0.35;
+            ctx.lineWidth = 2;
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = '#b2ebf2';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius - 14, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        },
+    },
+});
 
 // Sound Hero (Light Blue) Logic
 // Playstyle: Rhythm/Timing based. Strong when synced, weak when off-beat.
 // Unique Mechanics:
-//   - Ritual of Resonance: conquer 3 totems (random map positions, one per wave)
-//     to transform the biome — only available outside the Sound biome
+//   - Ritual of Resonance: conquer 2 of 3 totems (random map positions, new ones
+//     each wave) to transform the biome — only outside the Sound biome
+//     (core/systems/ritual.js)
 //   - Sync Meter: fills from on-beat attacks ONLY while in Sound biome → 10s Sync State
 //   - CRESCENDO Special: omnidirectional wave burst + 10s AoE Performer form
 
@@ -42,6 +125,11 @@ class SoundHero {
         player.customUpdate = (dx, dy) => SoundHero.update(player, dx, dy);
         player.customSpecial = () => SoundHero.useSpecial(player);
         player.shoot = (dx, dy) => SoundHero.shootNote(player, dx, dy);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            syncMeter: 1, syncStateActive: true, syncStateDuration: 'timer', beatStreak: 1, grandFinaleTimer: 'timer',
+        };
+        player.ownView = { syncMeter: 1, syncStateActive: true, syncStateDuration: 'timer' };
         // Draw-pass hook (camera transform active). The sync/BPM meter, totems and
         // beat indicator used to be drawn from handlePassiveLogic during the UPDATE
         // phase, so the draw-phase canvas clear wiped them — the meter never showed.
@@ -61,18 +149,7 @@ class SoundHero {
         player.getFormName = function () { return 'PERFORMER'; };
         player.visualPulse = 0;
 
-        // Reset DLC State
-        if (window.SYMPHONY_STATE) {
-            window.SYMPHONY_STATE.totems = [];
-            window.SYMPHONY_STATE.totemsConquered = 0;
-            window.SYMPHONY_STATE._lastWave = null;
-        }
-    }
-
-    static checkConvergence(player, id) {
-        if (typeof has === 'function') return has(id);
-        if (window.player && window.player.upgradeList) return window.player.upgradeList.includes(id);
-        return false;
+        resetTotems();
     }
 
     static getSkillTreeWeights() {
@@ -80,14 +157,16 @@ class SoundHero {
     }
 
     static getSkillNodeDetails(type, val, desc) {
-        if (type === 'SYNC_CAP') return { val: 20, desc: "+20 Max Sync" };
-        if (type === 'BEAT_WINDOW') return { val: 10, desc: "+10ms Beat Window" };
+        if (type === 'SYNC_CAP') return { val: 0.2, desc: "+0.2s Sync State" };
+        if (type === 'BEAT_WINDOW') return { val: 4, desc: "+4ms Beat Window" };
+        if (type === 'WAVE_SIZE') return { val: 0.02, desc: "+2% Note & Wave Size" };
         return { val, desc };
     }
 
     static applySkillNode(base, node) {
-        if (node.type === 'SYNC_CAP') base.maxSyncMeter = (base.maxSyncMeter || 100) + node.value;
-        if (node.type === 'DAMAGE') base.damageMultiplier = (base.damageMultiplier || 1) + 0.1;
+        if (node.type === 'SYNC_CAP') base.syncSeconds = (base.syncSeconds || 0) + node.value;
+        if (node.type === 'BEAT_WINDOW') base.beatWindow = (base.beatWindow || 0) + node.value; // read in the pack's updateBeat
+        if (node.type === 'WAVE_SIZE') base.waveSize = (base.waveSize || 1) + node.value;
     }
 
     static applyUpgrade(player, type, world) {
@@ -111,12 +190,14 @@ class SoundHero {
         return false;
     }
 
+    // Online the server has no music to listen to: the beat this player hears
+    // comes along with their input.
+    static isOnBeat(player) {
+        return player.onBeat ?? !!window.SYMPHONY_STATE?.onBeat;
+    }
+
     static isInSoundBiome() {
-        const check = (val) => typeof val === 'string' && (val.toLowerCase().includes('sound') || val.toLowerCase() === 'rhythm');
-        if (check(window.currentBiome)) return true;
-        if (typeof currentBiomeType !== 'undefined' && check(currentBiomeType)) return true;
-        if (check(window.currentBiomeType)) return true;
-        return false;
+        return inBiome('sound');
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -125,26 +206,11 @@ class SoundHero {
 
     static update(player, dx, dy, world) {
         const _w = world ?? window._world;
-        const { wave, enemies, frame, saveData, showNotification } = _w ?? {};
+        const { enemies, frame, showNotification } = _w ?? {};
 
         const inSoundBiome = SoundHero.isInSoundBiome();
 
-        // ── Totem system: only active when NOT already in Sound biome ──
-        if (!inSoundBiome) {
-            // Reset totems at the start of each new wave
-            const currentWave = wave || 1;
-            if (window.SYMPHONY_STATE._lastWave !== currentWave) {
-                window.SYMPHONY_STATE._lastWave = currentWave;
-                window.SYMPHONY_STATE.totems = [];
-                window.SYMPHONY_STATE.totemsConquered = 0;
-            }
-
-            if (!window.SYMPHONY_STATE.totems || window.SYMPHONY_STATE.totems.length === 0) {
-                SoundHero.startTotems(player, _w);
-            }
-
-            SoundHero.updateTotems(player, _w);
-        }
+        tickTotems(player, _w ?? {});
 
         // ── Sync meter: only active in Sound biome ──
         if (inSoundBiome) {
@@ -160,27 +226,14 @@ class SoundHero {
                     player.syncStateActive = false;
                     player.syncMeter = 0;
                     if (showNotification) showNotification("SYNC FADED", "#90caf9");
-
-                    // cv_so_m: Steel Tempo — remove damage reduction bonus on exit
-                    if (player.steelTempoApplied) {
-                        player.steelTempoApplied = false;
-                        player.damageReduction = Math.max(0, (player.damageReduction || 0) - 0.3);
-                    }
                 }
             }
 
             // Trigger sync state when meter fills
             if (!player.syncStateActive && player.syncMeter >= player.maxSyncMeter) {
                 player.syncStateActive = true;
-                player.syncStateDuration = 600; // 10 seconds at 60fps
+                player.syncStateDuration = 600 + Math.round((player.stats.syncSeconds || 0) * 60); // 10 seconds and more
                 if (showNotification) showNotification("IN SYNC!", "#00e5ff");
-
-                // cv_so_m: Steel Tempo — gain 30% damage reduction on Sync State entry
-                const altActive = (saveData && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-                if (altActive.includes('cv_so_m') && !player.steelTempoApplied) {
-                    player.steelTempoApplied = true;
-                    player.damageReduction = (player.damageReduction || 0) + 0.3;
-                }
             }
         } else {
             // Outside Sound biome: sync state cannot exist
@@ -190,6 +243,8 @@ class SoundHero {
             }
             player.syncMeter = 0;
         }
+        // Steel Tempo: 30 % damage reduction while in sync
+        holdReduction(player, '_steelTempo', 0.3, player.syncStateActive && hasRune(player, 'cv_so_m'));
 
         // ── PERFORMER: GRAND FINALE form ──
         if (player.transformActive && player.currentForm === 'PERFORMER') {
@@ -197,7 +252,7 @@ class SoundHero {
             player.grandFinaleTimer--;
 
             // Auto-fire 8-way omnidirectional burst on every beat
-            const onBeat = window.SYMPHONY_STATE && window.SYMPHONY_STATE.onBeat;
+            const onBeat = SoundHero.isOnBeat(player);
             if (onBeat && !player._beatFired) {
                 player._beatFired = true;
                 SoundHero.fireGrandFinaleOmni(player, _w);
@@ -210,10 +265,10 @@ class SoundHero {
                 enemies.forEach(e => {
                     if (e.hp > 0 && Math.hypot(e.x - player.x, e.y - player.y) < 100) {
                         if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
-                        if (e.resonating > 0) {
+                        if (isResonating(e)) {
                             if (typeof e.takeDamage === 'function') e.takeDamage(dmg); else e.hp -= dmg;
                         }
-                        if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y - 15, Math.floor(dmg), '#00e5ff');
+                        floatingTexts.push(FloatingText.acquire(e.x, e.y - 15, Math.floor(dmg), '#00e5ff', 16));
                     }
                 });
             }
@@ -225,125 +280,22 @@ class SoundHero {
         }
 
         // ── Visuals, AoE, and UI ──
-        SoundHero.handlePassiveLogic(player, _w);
+        SoundHero.handlePassiveLogic(player);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // RITUAL OF RESONANCE – TOTEM SYSTEM
     // ─────────────────────────────────────────────────────────────────────────
 
-    static startTotems(player, world) {
-        const _w = world ?? window._world;
-        const { arena } = _w ?? {};
-        const aw = (arena && arena.width) ? arena.width : 4000;
-        const ah = (arena && arena.height) ? arena.height : 4000;
-        const margin = 350;
-        const minFromPlayer = 500;
-        const minBetween = 600;
-
-        const totems = [];
-        let attempts = 0;
-
-        while (totems.length < 3 && attempts < 300) {
-            attempts++;
-            const tx = margin + Math.random() * (aw - margin * 2);
-            const ty = margin + Math.random() * (ah - margin * 2);
-
-            if (Math.hypot(tx - player.x, ty - player.y) < minFromPlayer) continue;
-
-            let tooClose = false;
-            for (const t of totems) {
-                if (Math.hypot(tx - t.x, ty - t.y) < minBetween) { tooClose = true; break; }
-            }
-            if (tooClose) continue;
-
-            totems.push({
-                x: tx, y: ty,
-                radius: 150,
-                progress: 0, max: 600,
-                state: 'neutral', // neutral | capturing | contested | conquered
-                id: totems.length + 1
-            });
-        }
-
-        window.SYMPHONY_STATE.totems = totems;
-        window.SYMPHONY_STATE.totemsConquered = 0;
-    }
-
-    static updateTotems(player, world) {
-        if (!window.SYMPHONY_STATE.totems) return;
-        const _w = world ?? window._world;
-        const { enemies, frame, showNotification } = _w ?? {};
-
-        let conqueredCount = 0;
-
-        window.SYMPHONY_STATE.totems.forEach(totem => {
-            if (totem.state === 'conquered') { conqueredCount++; return; }
-
-            const playerInside = Math.hypot(player.x - totem.x, player.y - totem.y) < totem.radius;
-
-            if (playerInside) {
-                let enemyInside = false;
-                for (const enemy of (enemies || [])) {
-                    if (enemy.hp > 0 && Math.hypot(enemy.x - totem.x, enemy.y - totem.y) < totem.radius) {
-                        enemyInside = true;
-                        break;
-                    }
-                }
-
-                if (enemyInside) {
-                    // Contested: enemy presence halts progress
-                    totem.state = 'contested';
-                } else {
-                    // Capturing: player alone fills the meter
-                    totem.state = 'capturing';
-                    totem.progress = Math.min(totem.max, totem.progress + 1);
-                    if (totem.progress >= totem.max) {
-                        totem.state = 'conquered';
-                        if (showNotification) showNotification("TOTEM HARMONIZED!", "#4fc3f7");
-                    }
-                }
-            } else {
-                // Player not inside: check for enemy-only presence
-                let enemyInside = false;
-                for (const enemy of (enemies || [])) {
-                    if (enemy.hp > 0 && Math.hypot(enemy.x - totem.x, enemy.y - totem.y) < totem.radius) {
-                        enemyInside = true;
-                        break;
-                    }
-                }
-
-                if (enemyInside) {
-                    // Enemy alone: instant reset
-                    totem.progress = 0;
-                    totem.state = 'neutral';
-                } else if (totem.progress > 0) {
-                    // Abandoned: very slow decay (1 per 10 frames → ~100s to fully empty)
-                    totem.state = 'neutral';
-                    if ((frame || 0) % 10 === 0) {
-                        totem.progress = Math.max(0, totem.progress - 1);
-                    }
-                } else {
-                    totem.state = 'neutral';
-                }
-            }
-        });
-
-        window.SYMPHONY_STATE.totemsConquered = conqueredCount;
-
-        if (conqueredCount >= 2 && !SoundHero.isInSoundBiome() && window.SYMPHONY_STATE.triggerBiomeAssimilation) {
-            window.SYMPHONY_STATE.triggerBiomeAssimilation('sound');
-        }
-    }
-
     // Draw totems — called while camera transform IS active (world space coordinates)
     static drawTotems(ctx, player) {
-        if (!window.SYMPHONY_STATE.totems || !ctx) return;
+        const { totems } = runState.ritual;
+        if (!totems.length || !ctx) return;
         if (SoundHero.isInSoundBiome()) return; // No ritual needed once in Sound biome
 
         ctx.save();
 
-        window.SYMPHONY_STATE.totems.forEach(totem => {
+        totems.forEach(totem => {
             if (Math.abs(totem.x - player.x) > 1400 || Math.abs(totem.y - player.y) > 1400) return;
 
             // ── Territory circle ──
@@ -420,10 +372,8 @@ class SoundHero {
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-        const conquered = window.SYMPHONY_STATE.totemsConquered || 0;
-        const total = (window.SYMPHONY_STATE.totems || []).length;
-        const REQUIRED = 2;
-        const allDone = conquered >= REQUIRED && total > 0;
+        const conquered = conqueredTotems();
+        const allDone = conquered >= TOTEMS_NEEDED;
 
         const hudX = cvs.width / 2;
         const hudY = 52;
@@ -437,7 +387,7 @@ class SoundHero {
         ctx.font = 'bold 12px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(allDone ? '♫ RITUAL COMPLETE' : `♩ RITUAL: ${conquered} / ${REQUIRED} TOTEMS`, hudX, hudY);
+        ctx.fillText(allDone ? '♫ RITUAL COMPLETE' : `♩ RITUAL: ${conquered} / ${TOTEMS_NEEDED} TOTEMS`, hudX, hudY);
 
         ctx.restore();
     }
@@ -446,15 +396,7 @@ class SoundHero {
     // PASSIVE LOGIC (called each frame while camera transform IS active)
     // ─────────────────────────────────────────────────────────────────────────
 
-    static handlePassiveLogic(player, world) {
-        const _w = world ?? window._world;
-        const { saveData, frame } = _w ?? {};
-
-        const isStoryMode = (saveData && saveData.story && saveData.story.enabled);
-        if (isStoryMode && player.syncMeter > 80 && (frame || 0) % 60 === 0) {
-            window.SYMPHONY_STATE.biomeTransformation = Math.min(100, (window.SYMPHONY_STATE.biomeTransformation || 0) + 1);
-        }
-
+    static handlePassiveLogic(player) {
         // Beat pulse visual (always active for feel, regardless of biome)
         if (window.SYMPHONY_STATE && window.SYMPHONY_STATE.onBeat) {
             player.visualPulse = 10;
@@ -695,6 +637,13 @@ class SoundHero {
         }
     }
 
+    // Resonance Surge (so3): what was played on the beat hits resonating enemies twice as hard.
+    static surge(p, player, onBeat) {
+        if (!onBeat || !hasRune(player, 'so3')) return;
+        const dmg = p.damage;
+        p.onHit = function (enemy) { this.damage = isResonating(enemy) ? dmg * 2 : dmg; };
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // ATTACK: SHOOT NOTE (normal, beat-synced; fires waves in Sync State)
     // ─────────────────────────────────────────────────────────────────────────
@@ -737,12 +686,12 @@ class SoundHero {
         }
 
         // ── Normal attack: check beat timing ──
-        const isOnBeat = window.SYMPHONY_STATE && window.SYMPHONY_STATE.onBeat;
+        const isOnBeat = SoundHero.isOnBeat(player);
         const inSoundBiome = SoundHero.isInSoundBiome();
 
         let dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier;
         let color = '#4fc3f7';
-        let scale = 1.0;
+        let scale = player.stats.waveSize || 1;
 
         if (isOnBeat) {
             // Altar so2: On-Beat Bonus +25%
@@ -751,7 +700,7 @@ class SoundHero {
             const beatMult = has('so2') ? 2.25 : 2.0;
             dmg *= beatMult;
             color = '#00bcd4';
-            scale = 1.5;
+            scale *= 1.5;
             // Sync meter only fills in Sound biome
             if (inSoundBiome) {
                 // Altar cv_so_w: Sonar Current — fill Sync Meter 50% faster on beat
@@ -786,23 +735,12 @@ class SoundHero {
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) return;
             p.life = 60;
             p.owner = player;
+            SoundHero.surge(p, player, isOnBeat);
             p.update = function () {
                 const v = this.velocity;
                 this.x += v.x; this.y += v.y;
                 const l = this.life;
                 if (l !== null) this.life = l - 1;
-            };
-            p.draw = function () {
-                const ctx = window.ctx;
-                if (!ctx) return;
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                ctx.fillStyle = this.color;
-                ctx.font = (this.radius * 3) + 'px Arial';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText('♪', 0, 0);
-                ctx.restore();
             };
         });
 
@@ -819,6 +757,8 @@ class SoundHero {
 
         audioManager?.play('attack_sound_sync_' + (Math.floor(Math.random() * 4) + 1));
         const dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier * 1.8;
+        const onBeat = SoundHero.isOnBeat(player);
+        const size = player.stats.waveSize || 1;
         const baseAngle = Math.atan2(dy, dx);
 
         // Base fan of 3; extra outer waves per additional projectile
@@ -833,32 +773,19 @@ class SoundHero {
             const p = Projectile.acquire(
                 player.x, player.y,
                 { x: Math.cos(angle) * 7, y: Math.sin(angle) * 7 },
-                dmg, '#00e5ff', 8, 'WAVE', player.stats.knockback || 0, false
+                dmg, '#00e5ff', 8 * size, 'WAVE', player.stats.knockback || 0, false
             );
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) return;
             p.life = 48;
             p.owner = player;
+            p._grow = 0.4 * size;
+            SoundHero.surge(p, player, onBeat);
             p.update = function () {
                 const v = this.velocity;
                 this.x += v.x; this.y += v.y;
-                this.radius += 0.4;
+                this.radius += this._grow;
                 const l = this.life;
                 if (l !== null) this.life = l - 1;
-            };
-            p.draw = function () {
-                const ctx = window.ctx;
-                if (!ctx) return;
-                ctx.save();
-                const l = this.life;
-                ctx.globalAlpha = (l == null ? 0 : l) / 48;
-                ctx.strokeStyle = this.color;
-                ctx.lineWidth = 2.5;
-                ctx.shadowBlur = 10;
-                ctx.shadowColor = this.color;
-                ctx.beginPath();
-                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
             };
         });
 
@@ -880,7 +807,7 @@ class SoundHero {
             dx = Math.cos(angle); dy = Math.sin(angle);
         }
 
-        const isOnBeat = window.SYMPHONY_STATE && window.SYMPHONY_STATE.onBeat;
+        const isOnBeat = SoundHero.isOnBeat(player);
         const dmg = (player.stats.rangeDmg || 10) * player.damageMultiplier * (isOnBeat ? 3.5 : 2.5);
         const baseAngle = Math.atan2(dy, dx);
         const offsets = isOnBeat ? [-0.5, -0.25, 0, 0.25, 0.5, -0.75, 0.75] : [-0.4, -0.2, 0, 0.2, 0.4];
@@ -891,29 +818,20 @@ class SoundHero {
             const p = Projectile.acquire(
                 player.x, player.y,
                 { x: Math.cos(angle) * 11, y: Math.sin(angle) * 11 },
-                dmg, '#00e5ff', 11, 'FINALE_NOTE', player.stats.knockback || 0, false
+                dmg, '#00e5ff', 11 * (player.stats.waveSize || 1), 'FINALE_NOTE', player.stats.knockback || 0, false
             );
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) return;
             p.life = 65;
             p.owner = player;
+            SoundHero.surge(p, player, isOnBeat);
             p._note = note;
+            p._grow = 0.25;
             p.update = function () {
                 const v = this.velocity;
                 this.x += v.x; this.y += v.y;
-                this.radius += 0.25;
+                this.radius += this._grow;
                 const l = this.life;
                 if (l !== null) this.life = l - 1;
-            };
-            p.draw = function () {
-                const ctx = window.ctx; if (!ctx) return;
-                ctx.save();
-                ctx.shadowBlur = 18; ctx.shadowColor = '#00e5ff';
-                ctx.fillStyle = '#00e5ff';
-                ctx.font = (this.radius * 2.2) + 'px Arial';
-                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.fillText(this._note, this.x, this.y);
-                ctx.shadowBlur = 0;
-                ctx.restore();
             };
         });
 
@@ -934,29 +852,17 @@ class SoundHero {
             const p = Projectile.acquire(
                 player.x, player.y,
                 { x: Math.cos(angle) * 9, y: Math.sin(angle) * 9 },
-                dmg, '#ffffff', 9, 'OMNI_NOTE', player.stats.knockback || 0, false
+                dmg, '#ffffff', 9 * (player.stats.waveSize || 1), 'OMNI_NOTE', player.stats.knockback || 0, false
             );
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) continue;
             p.life = 55;
             p.owner = player;
+            SoundHero.surge(p, player, true);
             p.update = function () {
                 const v = this.velocity;
                 this.x += v.x; this.y += v.y;
                 const l = this.life;
                 if (l !== null) this.life = l - 1;
-            };
-            p.draw = function () {
-                const ctx = window.ctx; if (!ctx) return;
-                ctx.save();
-                const l = this.life;
-                ctx.globalAlpha = (l == null ? 0 : l) / 55;
-                ctx.shadowBlur = 12; ctx.shadowColor = '#ffffff';
-                ctx.fillStyle = '#ffffff';
-                ctx.font = '20px Arial';
-                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.fillText('♩', this.x, this.y);
-                ctx.shadowBlur = 0;
-                ctx.restore();
             };
         }
         audioManager?.play('attack_sound_sync_' + (Math.floor(Math.random() * 4) + 1));
@@ -965,7 +871,7 @@ class SoundHero {
     // ─────────────────────────────────────────────────────────────────────────
     // CRESCENDO: RESONANCE CASCADE — expanding shockwave ring
     // Sweeps outward across the entire arena, hitting each enemy exactly once,
-    // knocking them back, and applying a Resonating debuff (3s).
+    // knocking them back, and leaving them Resonating (3s, 5s with Resonance Surge).
     // While the player is in PERFORMER form, on-beat attacks auto-fire homing
     // echo notes toward the nearest enemy and resonating enemies pulse with damage.
     // ─────────────────────────────────────────────────────────────────────────
@@ -980,11 +886,13 @@ class SoundHero {
         // Altar checks (read once for the ring's lifetime via closure)
         const altarActive = (saveData && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
         const ringHas = (id) => altarActive.includes(id);
-        const hasSurge   = ringHas('so3');
+        const resonance  = ringHas('so3') ? 300 : 180; // Resonance Surge
         const hasFlame   = ringHas('cv_so_f');
         const hasCryo    = ringHas('cv_so_i');
         const hasRoots   = ringHas('cv_so_p');
         const hasToxFreq = ringHas('cv_so_po');
+        const hasHymn    = ringHas('cv_ror_lit_sound');       // Hymn of Light
+        const hasLullaby = !!runeHolder('cv_ror_drm_sound');  // Lullaby
         let ringHealCount = 0;
 
         const ring = Projectile.acquire(
@@ -994,12 +902,13 @@ class SoundHero {
         );
         if (!ring || (typeof ring._slotIdx === 'function' && ring._slotIdx() < 0)) return;
         ring.life = 120;
+        ring._grow = (950 - 30) / 120;
         ring.pierce = 9999;
         ring.owner = player;
         ring._hitEnemies = [];
         ring.onHit = function () { return 'STOP'; };
         ring.update = function () {
-            this.radius += (950 - 30) / 120;
+            this.radius += this._grow;
             const l = this.life;
             if (l !== null) this.life = l - 1;
             if ((this.life || 0) <= 0) return;
@@ -1014,19 +923,20 @@ class SoundHero {
                     if (saveData) {
                         saveData.global.sound_crescendo_hits = (saveData.global.sound_crescendo_hits || 0) + 1;
                     }
-                    let hitDmg = this.damage;
-                    if (hasSurge && e.resonating > 0) hitDmg *= 2;
+                    const hitDmg = this.damage;
                     if (typeof e.takeDamage === 'function') e.takeDamage(hitDmg);
                     else e.hp -= hitDmg;
-                    e.resonating = 180;
+                    resonate(e, resonance);
                     const a = Math.atan2(e.y - this.y, e.x - this.x);
                     e.x += Math.cos(a) * 80;
                     e.y += Math.sin(a) * 80;
-                    if (typeof createDamageNumber === 'function') createDamageNumber(e.x, e.y, Math.floor(hitDmg), '#00e5ff');
+                    floatingTexts.push(FloatingText.acquire(e.x, e.y, Math.floor(hitDmg), '#00e5ff', 16));
                     if (createExplosion) createExplosion(e.x, e.y, '#4fc3f7', 20);
-                    if (hasFlame) e.burnTimer = Math.max(e.burnTimer || 0, 120);
-                    if (hasCryo) e.frozen = Math.max(e.frozen || 0, 90);
-                    if (hasToxFreq) e.poisonStacks = Math.min((e.poisonStacks || 0) + 30, 100);
+                    if (hasFlame) burn(e, 120, player);
+                    if (hasCryo) freeze(e, 90);
+                    if (hasToxFreq) applyPoison(e, player, 30);
+                    if (hasHymn) reveal(e, 180);
+                    if (hasLullaby) refreshDrowsy(e, 120);
                     if (hasRoots) ringHealCount++;
                 }
             });
@@ -1037,27 +947,6 @@ class SoundHero {
                 }
                 ringHealCount = 0;
             }
-        };
-        ring.draw = function () {
-            const ctx = window.ctx; if (!ctx) return;
-            const l = this.life;
-            const t = (l == null ? 0 : l) / 120;
-            ctx.save();
-            ctx.globalAlpha = t * 0.85;
-            ctx.shadowBlur = 30; ctx.shadowColor = '#00e5ff';
-            ctx.strokeStyle = '#00e5ff';
-            ctx.lineWidth = 6 + (1 - t) * 6;
-            ctx.beginPath();
-            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.globalAlpha = t * 0.35;
-            ctx.lineWidth = 2;
-            ctx.shadowBlur = 0;
-            ctx.strokeStyle = '#b2ebf2';
-            ctx.beginPath();
-            ctx.arc(this.x, this.y, this.radius - 14, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
         };
     }
 

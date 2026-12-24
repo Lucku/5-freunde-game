@@ -1,3 +1,18 @@
+import { fillIcons } from './UI/menuIcons.js';
+import { openPage } from './UI/menuKit.js';
+
+const DLC_CHAPTERS = {
+    'btn-tutorial-rock': 'rise_of_the_rock',
+    'btn-tutorial-wind': 'waker_of_winds',
+    'btn-tutorial-thunder': 'tournament_of_thunder',
+    'btn-tutorial-chaos': 'champions_of_chaos',
+    'btn-tutorial-faith': 'faith_of_fortune',
+    'btn-tutorial-sickness': 'symphony_of_sickness',
+    'btn-tutorial-echos': 'echos_of_eternity',
+    'btn-tutorial-deception': 'disciples_of_deception',
+    'btn-tutorial-ruin': 'radiance_of_ruin',
+};
+
 const Manual = {
     state: {
         activeTab: 'basics',
@@ -12,8 +27,8 @@ const Manual = {
                 <p>5 Freunde is a top-down arena survival game. You fight endless waves of enemies, earn XP and Gold, and grow stronger between waves through upgrades. Each run ends when your HP reaches zero — then your permanent progress (Void Shop, Collector Cards, Achievements) carries forward into the next.</p>
 
                 <h3>Core Loop</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Every Wave</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Every Wave</div>
                     <p>Enemies spawn continuously until you kill enough to trigger the Boss. Defeat the Boss to end the wave. Every 4th wave a Shop opens — spend your run Gold on upgrades before continuing. Then the next wave begins in a new biome.</p>
                 </div>
 
@@ -40,8 +55,8 @@ const Manual = {
                 </div>
 
                 <h3>Dash</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Invincibility Dash</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Invincibility Dash</div>
                     <p>Dash in the direction you are moving. During the dash you are <b>completely invincible</b> for a short window — use it to dodge boss attacks, projectiles, or explosions. Cooldown: <b>3 seconds</b>. The dash does not deal damage; it is a defensive repositioning tool only. Some Chaos modifiers disable dashing entirely.</p>
                 </div>
 
@@ -52,8 +67,8 @@ const Manual = {
                 <p>Melee deals significantly more damage than ranged but requires you to be in close range. Each hero has a distinct melee shape — a radial explosion (Fire), a knockback shockwave (Water), a piercing sweep (Ice), or a massive ground slam (Metal). Melee damage and area size both scale with skill tree upgrades and shop pickups.</p>
 
                 <h3>Combo Multiplier</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Kill Streak → Gold Bonus</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Kill Streak → Gold Bonus</div>
                     <p>Each enemy you kill increments your combo counter. If you go <b>4 seconds</b> without a kill, the combo resets to zero. Higher combos multiply your Gold income:</p>
                     <ul>
                         <li><b>25+ combo:</b> ×1.5 Gold per enemy</li>
@@ -75,9 +90,9 @@ const Manual = {
                 <h2>Choose Your Hero</h2>
                 <p>Six elemental heroes are available from the start, each with distinct stats, a unique melee attack, a special ability, and an Ultimate transformation unlocked at level 10. Your hero determines your playstyle for the entire run.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#e74c3c;">🔥 Fire — Red</div>
-                    <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★☆☆☆ &nbsp;<span style="color:#2ecc71;"><b>2/5 — Easy</b></span></p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ea6557" data-icon="fire">Fire — Red</div>
+                    <p class="guide-difficulty"><b>Difficulty:</b> ★★☆☆☆ &nbsp;<span style="color: #2ecc71"><b>2/5 — Easy</b></span></p>
                     <p><b>Playstyle:</b> Balanced all-rounder. Solid speed, damage, and area attacks make Fire forgiving and effective at any wave.</p>
                     <ul>
                         <li><b>HP:</b> 60 &nbsp;|&nbsp; <b>Speed:</b> 4.0 &nbsp;|&nbsp; <b>Ranged Damage:</b> 25 &nbsp;|&nbsp; <b>Melee Damage:</b> 100</li>
@@ -89,9 +104,9 @@ const Manual = {
                     <p><i>Tip: The "Ram Damage" and "Explosion Chance" upgrades stack — late game you detonate on almost every shot.</i></p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#3498db;">💧 Water — Blue</div>
-                    <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★☆☆☆ &nbsp;<span style="color:#2ecc71;"><b>2/5 — Easy</b></span></p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #3498db" data-icon="water">Water — Blue</div>
+                    <p class="guide-difficulty"><b>Difficulty:</b> ★★☆☆☆ &nbsp;<span style="color: #2ecc71"><b>2/5 — Easy</b></span></p>
                     <p><b>Playstyle:</b> Crowd control specialist. The fastest base hero. Keeps enemies at bay with high knockback; trades burst damage for sustained harassment.</p>
                     <ul>
                         <li><b>HP:</b> 60 &nbsp;|&nbsp; <b>Speed:</b> 4.5 (fastest base) &nbsp;|&nbsp; <b>Ranged Damage:</b> 12 &nbsp;|&nbsp; <b>Melee Damage:</b> 80</li>
@@ -103,9 +118,9 @@ const Manual = {
                     <p><i>Tip: Speed + Knockback upgrades make you nearly untouchable — keep enemies perpetually staggered while peppering them with rapid ranged fire.</i></p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ecf0f1;">❄️ Ice — White</div>
-                    <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color:#f1c40f;"><b>3/5 — Medium</b></span></p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ecf0f1" data-icon="ice">Ice — White</div>
+                    <p class="guide-difficulty"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color: #f1c40f"><b>3/5 — Medium</b></span></p>
                     <p><b>Playstyle:</b> Control and burst. Slower attack speed, but piercing projectiles and Freeze let you line up devastating combos against immobilised enemies.</p>
                     <ul>
                         <li><b>HP:</b> 50 (lowest base) &nbsp;|&nbsp; <b>Speed:</b> 4.0 &nbsp;|&nbsp; <b>Ranged Damage:</b> 15 &nbsp;|&nbsp; <b>Melee Damage:</b> 90</li>
@@ -117,9 +132,9 @@ const Manual = {
                     <p><i>Tip: Use DEEP FREEZE then immediately melee into the frozen crowd — Ice's melee pierces through frozen rows for enormous burst damage.</i></p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#2ecc71;">🌿 Plant — Green</div>
-                    <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color:#f1c40f;"><b>3/5 — Medium</b></span></p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #2ecc71" data-icon="plant">Plant — Green</div>
+                    <p class="guide-difficulty"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color: #f1c40f"><b>3/5 — Medium</b></span></p>
                     <p><b>Playstyle:</b> Sustain tank. Highest melee damage and health. Excels at holding ground and recovering from bad situations via healing.</p>
                     <ul>
                         <li><b>HP:</b> 70 (highest base) &nbsp;|&nbsp; <b>Speed:</b> 3.5 (slower) &nbsp;|&nbsp; <b>Ranged Damage:</b> 10 &nbsp;|&nbsp; <b>Melee Damage:</b> 120 (2nd highest)</li>
@@ -131,9 +146,9 @@ const Manual = {
                     <p><i>Tip: Plant's 30s special cooldown is steep — invest in Cooldown reduction early so OVERGROWTH is available more than once per boss fight.</i></p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#95a5a6;">⚙️ Metal — Grey</div>
-                    <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color:#f1c40f;"><b>3/5 — Medium</b></span></p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #95a5a6" data-icon="metal">Metal — Grey</div>
+                    <p class="guide-difficulty"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color: #f1c40f"><b>3/5 — Medium</b></span></p>
                     <p><b>Playstyle:</b> Juggernaut. The slowest, toughest, hardest-hitting hero in the base roster. A high-risk, high-reward brawler built entirely around getting close.</p>
                     <ul>
                         <li><b>HP:</b> 100 (highest of all heroes) &nbsp;|&nbsp; <b>Speed:</b> 3.0 (slowest) &nbsp;|&nbsp; <b>Ranged Damage:</b> 40 &nbsp;|&nbsp; <b>Melee Damage:</b> 150 (highest base)</li>
@@ -146,8 +161,8 @@ const Manual = {
                     <p><i>Tip: Metal is the only hero where going directly into the boss and meleeing is consistently correct. Your HP pool and armor absorb hits that would one-shot other heroes.</i></p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#888;">☯️ Shadow — Black</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #909090" data-icon="void">Shadow — Black</div>
                     <p><b>Playstyle:</b> Unlockable secret hero. Dominant across all stat categories — but earning this hero requires progression or completing Daily Challenge runs.</p>
                     <ul>
                         <li><b>HP:</b> 150 &nbsp;|&nbsp; <b>Speed:</b> 5.0 &nbsp;|&nbsp; <b>Ranged Damage:</b> 50 &nbsp;|&nbsp; <b>Melee Damage:</b> 200</li>
@@ -161,12 +176,12 @@ const Manual = {
 
                 <h3>Stat Summary</h3>
                 <div class="control-grid">
-                    <div class="control-item"><b style="color:#e74c3c">Fire</b><span>60 HP · 4.0 spd · 25 dmg</span></div>
-                    <div class="control-item"><b style="color:#3498db">Water</b><span>60 HP · 4.5 spd · 12 dmg</span></div>
-                    <div class="control-item"><b style="color:#ecf0f1">Ice</b><span>50 HP · 4.0 spd · 15 dmg</span></div>
-                    <div class="control-item"><b style="color:#2ecc71">Plant</b><span>70 HP · 3.5 spd · 10 dmg</span></div>
-                    <div class="control-item"><b style="color:#95a5a6">Metal</b><span>100 HP · 3.0 spd · 40 dmg</span></div>
-                    <div class="control-item"><b style="color:#888">Shadow</b><span>150 HP · 5.0 spd · 50 dmg</span></div>
+                    <div class="control-item"><b style="color: #ea6557">Fire</b><span>60 HP · 4.0 spd · 25 dmg</span></div>
+                    <div class="control-item"><b style="color: #3498db">Water</b><span>60 HP · 4.5 spd · 12 dmg</span></div>
+                    <div class="control-item"><b style="color: #ecf0f1">Ice</b><span>50 HP · 4.0 spd · 15 dmg</span></div>
+                    <div class="control-item"><b style="color: #2ecc71">Plant</b><span>70 HP · 3.5 spd · 10 dmg</span></div>
+                    <div class="control-item"><b style="color: #95a5a6">Metal</b><span>100 HP · 3.0 spd · 40 dmg</span></div>
+                    <div class="control-item"><b style="color: #909090">Shadow</b><span>150 HP · 5.0 spd · 50 dmg</span></div>
                 </div>
             `
         },
@@ -175,8 +190,8 @@ const Manual = {
             html: `
                 <h2>Ways to Play</h2>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Standard Mode</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Standard Mode</div>
                     <p>The core survival experience. Waves of enemies scale in difficulty indefinitely. Every 4th wave, a Shop opens — spend run Gold on upgrades before continuing. There is no finish line: survive as long as possible and climb the score.</p>
                     <ul>
                         <li><b>30 enemies</b> must be killed per wave to trigger the Boss.</li>
@@ -187,8 +202,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Story Mode</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Story Mode</div>
                     <p>The full narrative campaign of the 5 Freunde. Story Mode adds structured events, unique boss encounters, and companion mechanics on top of Standard survival gameplay.</p>
                     <ul>
                         <li><b>Companion System:</b> Allied heroes can join and fight alongside you. Pairings: Fire/Ice, Plant/Metal, Water/Plant.</li>
@@ -199,8 +214,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Versus Mode</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Versus Mode</div>
                     <p>Go head-to-head against an AI opponent or a second player. Both fighters share the arena — last hero standing wins.</p>
                     <ul>
                         <li><b>Solo Versus:</b> Pick an opponent hero (or Random) and an arena biome (or Random), then fight a CPU-controlled rival.</li>
@@ -210,8 +225,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">2 Player Mode</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">2 Player Mode</div>
                     <p>Play any mode (Standard, Story, Daily, Weekly, or Versus) alongside a second local player on separate gamepads.</p>
                     <ul>
                         <li>Switch to <b>2 players</b> above the heroes in the main menu — connect two gamepads before starting.</li>
@@ -221,8 +236,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Chaos Shuffle Mode</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Chaos Shuffle Mode</div>
                     <p>A chaotic run where your hero changes every wave. Adapt on the fly — no two waves play the same.</p>
                     <ul>
                         <li>At the start of each wave a new random hero is assigned. A notification announces the swap.</li>
@@ -232,8 +247,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Daily Challenge</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Daily Challenge</div>
                     <p>A seeded run that resets every day at midnight UTC. Every player in the world plays the exact same conditions: same enemy spawn order, same mutators, same biomes.</p>
                     <ul>
                         <li><b>Mutators:</b> 2–3 random mutators are applied automatically (see below).</li>
@@ -243,8 +258,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Weekly Challenge</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Weekly Challenge</div>
                     <p>Like Daily, but harder and longer. Seed resets every Monday. Features 3–5 mutators and steeper enemy scaling.</p>
                     <ul>
                         <li><b>Reward:</b> 5 Chaos Shards on completion — the best source of shards in the game.</li>
@@ -280,13 +295,13 @@ const Manual = {
                 <h2>Pushing the Limits</h2>
 
                 <h3>Prestige</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">How to Prestige</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">How to Prestige</div>
                     <p>Each hero can be Prestiged independently. To unlock Prestige 1 for a hero, you must first <b>complete a Story Mode run</b> (reach Wave 50) at Prestige 0. Each further Prestige rank requires beating Story Mode at the current rank before advancing. The Prestige button appears in the Skill Tree screen once all conditions are met.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">What Resets on Prestige</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">What Resets on Prestige</div>
                     <ul>
                         <li><b>Skill Tree:</b> All unlocked nodes reset to 0. You re-earn them through levelling up again.</li>
                         <li><b>Prestige counter</b> increments by 1 for that hero.</li>
@@ -294,8 +309,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">What Persists Across Prestige</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">What Persists Across Prestige</div>
                     <ul>
                         <li>Total Gold collected (Void Shop eligibility)</li>
                         <li>Lifetime stats (kills, bosses defeated, damage dealt)</li>
@@ -306,8 +321,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Difficulty Scaling per Prestige</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Difficulty Scaling per Prestige</div>
                     <p>Prestige makes every run harder for that hero. Enemy and boss HP scale by the following formula:</p>
                     <p style="text-align:center;font-size:13px;margin:8px 0;"><b>HP multiplier = 1 + (Prestige Rank × 0.5)</b></p>
                     <ul>
@@ -319,8 +334,8 @@ const Manual = {
                 </div>
 
                 <h3>Altar of Mastery</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Unlock Condition</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Unlock Condition</div>
                     <p>The Altar of Mastery unlocks permanently once any hero reaches <b>Prestige 1</b>. It is a separate progression layer that lets you apply powerful passive rune buffs to specific hero abilities. Rune tiers unlock with further Prestige rank — higher tiers grant stronger effects like cooldown reduction, radius boosts, and special mechanics (projectile reflection, shatter damage, viral spread). Rune selection requires no Gold; it is purely Prestige-gated.</p>
                 </div>
             `
@@ -332,8 +347,8 @@ const Manual = {
                 <p>5 Freunde has four distinct progression layers: in-run upgrades (Level-Up Shop), permanent hero progression (Skill Tree), permanent meta upgrades (Void Shop), and advanced ability modifiers (Altar of Mastery).</p>
 
                 <h3>XP & Levelling</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">XP Sources & Level Scaling</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">XP Sources & Level Scaling</div>
                     <ul>
                         <li>Normal enemies: <b>10 XP</b> each</li>
                         <li>Elite enemies: <b>50 XP</b> each</li>
@@ -361,8 +376,8 @@ const Manual = {
                 <p>After completing every 4th wave, the Shop opens. Spend the Gold you earned that run on the same upgrade pool listed above. Upgrades stack — buying Haste twice reduces cooldown by 20%.</p>
 
                 <h3>Skill Tree (Permanent, Per Hero)</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">100 Nodes — Permanent Hero Growth</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">100 Nodes — Permanent Hero Growth</div>
                     <p>Each hero has its own 100-node skill tree. Nodes are earned by spending Skill Points, which are granted by levelling up. The tree resets on Prestige, allowing you to re-invest points into the same or a different build. Every 10th node is a <b>Major Node</b> with 5× the normal effect.</p>
                     <p>Node types available (hero-specific weightings determine how often each appears):</p>
                     <div class="control-grid">
@@ -382,8 +397,8 @@ const Manual = {
                 </div>
 
                 <h3>Void Shop (Permanent Meta Upgrades)</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Spend Lifetime Gold — Applies to All Heroes</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Spend Lifetime Gold — Applies to All Heroes</div>
                     <p>The Void Shop uses your <b>total Gold ever accumulated</b> across all runs. Purchases apply to every hero permanently. Each upgrade has an exponentially increasing cost — buy early and often. Prices never reset.</p>
                     <div class="control-grid">
                         <div class="control-item"><b>Void Heart</b><span>+5 starting HP · starts 1,000g · ×1.2/purchase</span></div>
@@ -408,13 +423,13 @@ const Manual = {
 
                 <h3>Museum Rooms</h3>
                 <div class="control-grid">
-                    <div class="control-item"><b>🔥 Fire Room</b><span>Blazing braziers, fire trophies</span></div>
-                    <div class="control-item"><b>💧 Water Room</b><span>Fountains, tidal decorations</span></div>
-                    <div class="control-item"><b>❄️ Ice Room</b><span>Mirrors, frozen exhibits</span></div>
-                    <div class="control-item"><b>🌿 Plant Room</b><span>Vines, nature dioramas</span></div>
-                    <div class="control-item"><b>⚙️ Metal Room</b><span>Workbenches, industrial displays</span></div>
-                    <div class="control-item"><b>🏛️ Gallery</b><span>Central hub — all defeated enemy types</span></div>
-                    <div class="control-item"><b>🔒 Creature Wing</b><span>Rare and elite enemy exhibits</span></div>
+                    <div class="control-item"><b data-icon="fire">Fire Room</b><span>Blazing braziers, fire trophies</span></div>
+                    <div class="control-item"><b data-icon="water">Water Room</b><span>Fountains, tidal decorations</span></div>
+                    <div class="control-item"><b data-icon="ice">Ice Room</b><span>Mirrors, frozen exhibits</span></div>
+                    <div class="control-item"><b data-icon="plant">Plant Room</b><span>Vines, nature dioramas</span></div>
+                    <div class="control-item"><b data-icon="metal">Metal Room</b><span>Workbenches, industrial displays</span></div>
+                    <div class="control-item"><b data-icon="museum">Gallery</b><span>Central hub — all defeated enemy types</span></div>
+                    <div class="control-item"><b data-icon="lock">Creature Wing</b><span>Rare and elite enemy exhibits</span></div>
                 </div>
                 <p>NPCs in each room offer hero-specific flavour dialogue. New exhibits appear as you unlock heroes and collect Collector Cards.</p>
 
@@ -422,20 +437,20 @@ const Manual = {
                 <p>Every enemy type has four collectible cards — Bronze, Silver, Gold, and Platinum. Cards drop randomly when you defeat that enemy. Collecting a card grants a <b>permanent, stackable bonus</b> against that enemy type across all future runs.</p>
 
                 <h3>Card Tiers & Drop Rates</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#cd7f32;">Bronze Card — 0.5% drop rate</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #cd7f32">Bronze Card — 0.5% drop rate</div>
                     <p><b>+10% Damage dealt</b> to this specific enemy type. The most common card and the starting bonus for mastery.</p>
                 </div>
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#c0c0c0;">Silver Card — 0.25% drop rate</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #c0c0c0">Silver Card — 0.25% drop rate</div>
                     <p><b>−10% Damage taken</b> from this specific enemy type. Particularly valuable for Shooters, Snipers, and Bombers that threaten you from range.</p>
                 </div>
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffd700;">Gold Card — 0.10% drop rate</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffd700">Gold Card — 0.10% drop rate</div>
                     <p><b>+20% XP gained</b> from this specific enemy type. Stack multiple Gold Cards to dramatically accelerate levelling in waves where that type is common.</p>
                 </div>
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#e5e4e2;">Platinum Card — 0.05% drop rate</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #e5e4e2">Platinum Card — 0.05% drop rate</div>
                     <p>A <b>unique special effect</b> per enemy type. Examples:</p>
                     <ul>
                         <li>Ghost card: Ghosts are always visible (removes the stealth mechanic)</li>
@@ -477,7 +492,7 @@ const Manual = {
                     <div class="control-item"><b>Ghost Town</b><span>Cost 3 · +20% Gold · Enemies partially transparent</span></div>
                     <div class="control-item"><b>Melee Only</b><span>Cost 5 · +40% Gold · Ranged attacks disabled</span></div>
                 </div>
-                <p style="color:#e74c3c"><b>Warning:</b> Effects stack — running Inverted Controls + Speed Demon + Tiny Player simultaneously is lethal unless you are extremely experienced. Start with one low-cost effect and build up.</p>
+                <p style="color: #ea6557"><b>Warning:</b> Effects stack — running Inverted Controls + Speed Demon + Tiny Player simultaneously is lethal unless you are extremely experienced. Start with one low-cost effect and build up.</p>
 
                 <h3>Chaos Objectives</h3>
                 <p>In certain Chaos modes, waves include a timed <b>Chaos Objective</b> — a challenge that, if completed, grants an immediate reward bonus for that wave.</p>
@@ -518,8 +533,8 @@ const Manual = {
                 <p>Enemies spawn in waves of 30. Type variety expands as waves progress — early waves are mostly Basic enemies; later waves mix in every type including dangerous elites. All enemies scale in HP and speed per wave.</p>
 
                 <h3>Scaling Formula</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Enemy Stat Scaling</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Enemy Stat Scaling</div>
                     <p><b>HP</b> = (25–50 base) × (1 + wave × 0.35) × (1 + prestige × 0.5)</p>
                     <p><b>Speed</b> = (1–2.5 base) × (1 + wave × 0.025)</p>
                     <p><b>Boss HP</b> = 1,500 × wave × type modifier × prestige modifier</p>
@@ -528,81 +543,81 @@ const Manual = {
 
                 <h3>Base Enemy Types</h3>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Basic</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Basic</div>
                     <p>The standard melee enemy. Moves directly toward you and deals contact damage. Spawns from wave 1. The most common enemy throughout the game — never underestimate them in large groups.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Shooter</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Shooter</div>
                     <p>Keeps distance and fires projectiles at you on a cooldown. Prioritise these over Basic enemies — their ranged fire can chip through your HP while you are occupied with melee threats.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Brute</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Brute</div>
                     <p>High HP, high contact damage, lower speed. Tanky frontliners that absorb a lot of punishment before going down. Excellent targets for melee combos once they are slowed or frozen.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Speedster — unlocks wave 3</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Speedster — unlocks wave 3</div>
                     <p>Low HP but very fast movement. Rushes you from range and closes the gap before you can react. Use AoE attacks or knockback to keep them controlled. Water hero's knockback trivialises this type.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Swarm — unlocks wave 1</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Swarm — unlocks wave 1</div>
                     <p>Small, low-HP enemies that arrive in large numbers. Individually harmless; collectively dangerous due to contact damage stacking. Explosion-chance upgrades and wide melee attacks excel here.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Summoner</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Summoner</div>
                     <p>Periodically spawns minion enemies. Left alive, a Summoner can flood the arena within seconds. Always kill Summoners before clearing normal enemies — their minions do not count toward the wave kill threshold.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Ghost — unlocks wave 6</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Ghost — unlocks wave 6</div>
                     <p>Partially invisible — you can only see a faint outline unless you have the Ghost Platinum Collector Card, which makes them always visible. Moves through normal pathing restrictions. Stay near the centre to give yourself room to react.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Sniper — unlocks wave 10</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Sniper — unlocks wave 10</div>
                     <p>Long-range, high-damage projectile attacks with a brief wind-up telegraph. Deals the highest single-hit ranged damage of all base enemies. Keep moving between shots — standing still makes you an easy target.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Bomber — unlocks wave 8</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Bomber — unlocks wave 8</div>
                     <p>Explodes on death, dealing AoE damage to anything nearby — including other enemies. Do not melee a Bomber at close range unless you have high HP or the Bomber Platinum Card (reduces explosion radius by 20%). Use ranged attacks to detonate them safely.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Toxic — unlocks wave 4</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Toxic — unlocks wave 4</div>
                     <p>Leaves poison trails and gas clouds on the ground as it moves. Walking through these zones deals ongoing damage. The Toxic Platinum Collector Card grants immunity to these trails.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Shielder — unlocks wave 12</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Shielder — unlocks wave 12</div>
                     <p>Projects a protective aura around nearby allies, reducing the damage they take. Always kill the Shielder first when one is present — your damage to shielded enemies is dramatically reduced until the Shielder goes down.</p>
                 </div>
 
                 <h3>Elite Enemies — unlocks wave 50+</h3>
                 <p>After wave 50, any non-boss enemy has a <b>5% chance</b> to spawn as an Elite variant with 3× HP, 1.2× size, and a powerful aura ability. Elites drop <b>50 XP</b> instead of the standard 10.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#e74c3c;">Commander (Speed Aura)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ea6557">Commander (Speed Aura)</div>
                     <p>Grants nearby enemies increased movement speed. Prioritise over regular enemies — letting a Commander live accelerates every enemy in its radius.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#2ecc71;">Mender (Heal Aura)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #2ecc71">Mender (Heal Aura)</div>
                     <p>Continuously regenerates HP for all nearby enemies. Can undo your damage output if left alive. The Mender Collector Card reduces its healing effectiveness by 50%.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f39c12;">Volatile (Exploder)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f39c12">Volatile (Exploder)</div>
                     <p>Moves 1.3× faster than the base enemy and explodes on death for massive AoE damage — more than a standard Bomber. Treat it as a high-priority ranged target. The Volatile Collector Card reduces explosion radius by 20%.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#95a5a6;">Juggernaut (Tank)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #95a5a6">Juggernaut (Tank)</div>
                     <p>2× HP on top of the Elite 3× multiplier (total 6× base HP), 0.7× speed. An extremely durable slow bruiser. The Juggernaut Collector Card reduces its total HP by 10%.</p>
                 </div>
 
@@ -625,22 +640,22 @@ const Manual = {
                 <h2>DLC: Rise of the Rock</h2>
                 <p>Harness the raw force of the earth itself. The Earth Hero is a versatile fighter who can unleash his true power by transforming into a rolling boulder — a slow, unstoppable juggernaut that grows more dangerous the longer it stays on course.</p>
 
-                <h3>New Hero: Earth — Brown 🪨</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color:#e74c3c;"><b>5/5 — Very Hard</b></span></p>
+                <h3 data-icon="earth">New Hero: Earth — Brown</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color: #ea6557"><b>5/5 — Very Hard</b></span></p>
                 <p>A two-mode brawler: walk and shoot like any other hero, or press <b>Dash</b> to enter Rolling Mode and become a momentum-fueled wrecking ball. Press Dash again to exit. Mastery means knowing when to roll and when to hold back.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#a1887f;">Rolling Mode (Dash to Toggle)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #a38b82">Rolling Mode (Dash to Toggle)</div>
                     <p>Press <b>Dash</b> to enter or exit Rolling Mode at any time. While rolling, movement becomes momentum-based: Momentum builds each frame you travel in a straight cardinal direction and decays when you stand still. Sharp turns are heavily punished — a full 180° reversal resets it entirely; a 90° turn cuts it in half. High Momentum directly scales your <b>Tremor radius</b> and <b>Ram Damage</b>. In normal mode you move freely at full speed but deal no ram damage.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#a1887f;">Melee: Tremor</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #a38b82">Melee: Tremor</div>
                     <p>A ground-shaking AoE attack centered on you. Radius and damage scale with current Momentum — at zero, it's a modest pulse; at max, it's an earthquake. Deals knockback proportional to your momentum ratio. Enemies caught in the blast are briefly staggered.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#a1887f;">Special: TECTONIC SHIELD</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #a38b82">Special: TECTONIC SHIELD</div>
                     <p>Encases you in rock armor equal to <b>50 + 50% of your max HP</b> for 5 seconds. While the shield is active, any enemy projectile that hits you is <b>reflected back</b> at 1.5× speed and 2× damage. Cooldown: 40 seconds — use it when you're about to commit to a ram through a tight cluster.</p>
                 </div>
 
@@ -666,12 +681,12 @@ const Manual = {
                 <h2>DLC: Tournament of Thunder</h2>
                 <p>Lightning rewards relentless movement and punishes standing still. Keep moving, build your charge, and release storms that shred entire groups at once.</p>
 
-                <h3>New Hero: Lightning — Yellow ⚡</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★☆☆☆ &nbsp;<span style="color:#2ecc71;"><b>2/5 — Easy</b></span></p>
+                <h3 data-icon="lightning">New Hero: Lightning — Yellow</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★☆☆☆ &nbsp;<span style="color: #2ecc71"><b>2/5 — Easy</b></span></p>
                 <p>A high-risk, high-reward hero who builds power passively just by moving. Normal attacks chain between enemies; a fully charged shot turns the whole field into a conductor.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffeb3b;">Static Charge</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffeb3b">Static Charge</div>
                     <p>Your passive resource (0–100). It builds automatically every frame you are moving — 1 per frame normally, 2 per frame in FLASH form. A yellow bar appears below your character showing your current charge. At 100, it turns white and your next shot becomes a <b>Charged Shot</b>.</p>
                     <p>
                         <b>Normal Shot</b> — 0.6× damage, arcs to 2 nearby enemies (within 350px), 30% stun chance.<br>
@@ -679,13 +694,13 @@ const Manual = {
                     </p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#00e5ff;">Chain Lightning</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #00e5ff">Chain Lightning</div>
                     <p>Every projectile you fire (normal or charged) automatically arcs to additional enemies within range. Chain damage decays 15% per bounce. Enemies in tight clusters take enormous total damage. Synergy with Frozen enemies via the Altar: frozen targets take 2× lightning damage (Superconductor).</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffeb3b;">Special: STORM</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffeb3b">Special: STORM</div>
                     <p>Calls down a 5-second lightning storm that auto-targets the nearest enemy within 500px roughly 7 times per second, each bolt dealing <b>3× your range damage</b> in a 60px blast radius. You also gain 1 second of brief invincibility on activation. Cooldown: 15 seconds. Use it the moment a large group clusters together.</p>
                 </div>
 
@@ -710,22 +725,22 @@ const Manual = {
                 <h2>DLC: Champions of Chaos</h2>
                 <p>Two heroes who break the rules of the game itself. Gravity bends physics to create inescapable voids; Void exploits corrupted reality to assassinate targets and glitch through defenses.</p>
 
-                <h3>New Hero: Gravity — Purple 🌑</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color:#f1c40f;"><b>3/5 — Medium</b></span></p>
+                <h3 data-icon="gravity">New Hero: Gravity — Purple</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color: #f1c40f"><b>3/5 — Medium</b></span></p>
                 <p>A slow-building powerhouse. Patience and kill-farming fuel an increasingly devastating singularity. Weak at the start of a wave; lethal by the middle of it.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8e44ad;">Mass</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #b278ca">Mass</div>
                     <p>Your special fuel (0–100). You gain +1 Mass per enemy killed. Spend <b>50 Mass</b> to create a Black Hole — it appears at your position and persists for up to 10 seconds.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8e44ad;">Black Hole</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #b278ca">Black Hole</div>
                     <p>Starts at 10px and grows up to 150px (and beyond with kills). Pulls all enemies within 3× its radius toward the center. Enemies closer than 20px are instantly consumed and absorbed — the hole grows +2px per kill, and the eventual detonation gets stronger. Bosses resist the pull (0.1× force) and take DoT instead of being consumed. When you trigger <b>Collapse</b>, the hole detonates for <b>500 + 50 × enemies eaten</b> damage in a radius twice its size.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8e44ad;">Passive: Gentle Pull</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #b278ca">Passive: Gentle Pull</div>
                     <p>All nearby enemies are always being slowly drawn toward you (0.5px/frame). Combined with a growing black hole, you can funnel enemies into a death spiral without firing a single shot.</p>
                 </div>
 
@@ -736,28 +751,28 @@ const Manual = {
                     <li><b>Event Horizon (level-up):</b> Adds +25% gravity pull radius instantly.</li>
                 </ul>
 
-                <h3 style="margin-top:28px;">New Hero: Void — Dark Gray 👾</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="void">New Hero: Void — Dark Gray</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>An assassin built around melee execution and glitch mechanics. Pathetically slow ranged attack; devastatingly fast and brutal at close range.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#00bcd4;">Melee: Rift Slash</div>
-                    <p>Dashes 30px forward and unleashes a 150px cone AoE. Enemies below <b>15% HP are instantly executed</b> — no matter how much health they had. The slash also spawns delayed <b>Echo clones</b> (1 + extra projectiles) that repeat the attack 200ms later in 80px radius. Chain-execute groups of weakened enemies in a single sweep.</p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #00bcd4">Melee: Rift Slash</div>
+                    <p>Dashes 30px forward and unleashes a 150px cone AoE that stuns 30% of the enemies it hits for half a second. The slash also spawns delayed <b>Echo clones</b> (1 + extra projectiles) that strike 200ms later in 80px radius for 25% of its damage. With Rune III, <b>Kernel Panic</b>, enemies below <b>15% HP are instantly executed</b> — no matter how much health they had. Chain-execute groups of weakened enemies in a single sweep.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#00bcd4;">Special: REALM SHIFT</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #00bcd4">Special: REALM SHIFT</div>
                     <p>Activates for 10 seconds: your speed doubles and every enemy you touch is marked <b>Glitched</b> (taking 2 damage per frame). When REALM SHIFT ends, all Glitched enemies simultaneously explode for <b>200 damage each</b>. The more enemies you tag during the window, the more catastrophic the chain detonation. Cooldown: 20 seconds.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#00bcd4;">Range: Glitch Bolt</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #00bcd4">Range: Glitch Bolt</div>
                     <p>An extremely slow projectile (3px/frame) that visually jitters and flickers. Only 1 bolt at base, but "Multi-Thread" level-up upgrades add more. Primarily a poke tool — Void is a melee-first hero and range is a last resort.</p>
                 </div>
 
                 <h3>Void Skill Tree Highlights</h3>
                 <ul>
-                    <li><b>Dash Speed:</b> Faster Rift Slash dash — reach your execute target before they recover.</li>
+                    <li><b>Dash Speed:</b> +3% per node — faster dashes, so you reach your target before they recover.</li>
                     <li><b>Rift Size:</b> Expands the cone AOE of each Rift Slash.</li>
                     <li><b>Multi-Thread (level-up):</b> +1 Glitch Bolt and +1 Echo per purchase.</li>
                 </ul>
@@ -773,28 +788,28 @@ const Manual = {
                 <h2>DLC: Waker of Winds</h2>
                 <p>The Air Hero turns mobility into its own weapon. Lower raw damage than other heroes, but unmatched speed, returning projectiles, and a dynamic weather system that rewards adaptability.</p>
 
-                <h3>New Hero: Air — Turquoise 🌀</h3>
+                <h3 data-icon="air">New Hero: Air — Turquoise</h3>
                 <p>An agile kiter who attacks with chakrams that curve and return to you. 20% faster base speed, 15% lower damage — your power comes from positioning, not brute force.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#40e0d0;">Flow</div>
-                    <p>Your passive resource (0–100). Flow decays at 0.5 per frame when you stand still, so constant movement is essential. Higher Flow increases your damage multiplier and helps fuel certain Wind Direction abilities. Think of it as a momentum reward: always be moving.</p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #40e0d0">Flow</div>
+                    <p>Your passive resource (0–100). Flow builds at 0.5 per frame while you move and decays just as fast when you stand still, so constant movement is essential. Every point adds 0.1% damage: +10% at 100 Flow. Think of it as a momentum reward: always be moving.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#40e0d0;">Chakram — Returning Projectile</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #40e0d0">Chakram — Returning Projectile</div>
                     <p>Your chakrams arc outward and curve back to your current position. Enemies can be hit on both the outward and return trip. Use your movement to guide the return path through clusters, effectively doubling each throw's damage output.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#40e0d0;">Special: TORNADO (ZEPHYR Form)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #40e0d0">Special: TORNADO (ZEPHYR Form)</div>
                     <p>Transforms you into ZEPHYR for a burst of enhanced movement. A powerful vortex spins out from your position, dealing area damage and knocking enemies back. Cooldown: 20 seconds. Use it to escape surrounded situations or to push enemies off ledges and into clusters.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#40e0d0;">Story Mode: The Weather Vane</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #40e0d0">Story Mode: The Weather Vane</div>
                     <p>In Story Mode, each wave is assigned a <b>Wind Direction</b> (North, East, South, West) that rotates each wave. The direction sets a wave objective you must complete before the wave boss appears:</p>
-                    <ul style="margin:8px 0 0;">
+                    <ul>
                         <li><b>North:</b> COLLECT — gather Wind Artifacts scattered around the map.</li>
                         <li><b>East:</b> KILL — defeat a specific enemy type.</li>
                         <li><b>South:</b> COMBO — chain attacks to build a hit streak.</li>
@@ -805,9 +820,10 @@ const Manual = {
 
                 <h3>Skill Tree Highlights</h3>
                 <ul>
-                    <li><b>Speed:</b> +5% movement speed per node — amplifies your already-superior mobility.</li>
-                    <li><b>Flow Cap:</b> Raises the max Flow ceiling, sustaining your damage multiplier at higher levels.</li>
-                    <li><b>Knockback:</b> +1 push per node — keep enemies at range and direct their movement.</li>
+                    <li><b>Damage:</b> +10% per node — the bulk of your damage comes from here.</li>
+                    <li><b>Speed:</b> +1% movement speed per node — amplifies your already-superior mobility.</li>
+                    <li><b>Flow Cap:</b> +10 max Flow per node, for +1% more damage at full Flow.</li>
+                    <li><b>Knockback:</b> +5% push per node — keep enemies at range and direct their movement.</li>
                 </ul>
                 <p><i>Tip: The "Wind Shift" level-up upgrade manually rotates your Weather Vane direction in Story Mode, letting you choose objectives that suit your playstyle.</i></p>
                 <p><i>Tip: Chakrams hit on the return path — position yourself so incoming chakrams sweep through tight groups behind you.</i></p>
@@ -822,48 +838,48 @@ const Manual = {
                 <h2>DLC: Faith of Fortune</h2>
                 <p>Two heroes at opposite ends of the spectrum: one demands discipline and stillness; the other embraces pure, wild randomness. Master either extreme for devastating results.</p>
 
-                <h3>New Hero: Spirit — Amber/Gold 🧘</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="spirit">New Hero: Spirit — Amber/Gold</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>A meditating monk with a deceptively weak baseline. Spirit's power is entirely resource-gated — patient, still players are rewarded with near-invincibility; aggressive, frantic play is punished hard.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f0d080;">Inner Peace</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f0d080">Inner Peace</div>
                     <p>Your core resource (0–100). It fills only while you are <b>standing completely still</b> (0.2 per frame, ~12 per second). It drains when you take damage (−15) or when you fire an attack (−5 per shot). Managing Peace is the entire game — never let it hit zero before activating your special.</p>
                     <p>Standing still for more than 2 seconds also triggers passive HP regeneration. The longer you hold position, the faster you fill.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f0d080;">Attack: Mantra</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f0d080">Attack: Mantra</div>
                     <p>A slow, golden orb (8px/frame) that deals damage scaling with your current Inner Peace: at 0 Peace it deals 50% base damage; at 100 Peace it deals 150%. Each shot costs 5 Peace, so spamming fire rapidly drains your resource. Upgrade <b>Mantra Pierce</b> to hit multiple enemies per shot — critical for making each costly shot count.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f0d080;">Special: TRANSCEND (Enlightened Form)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f0d080">Special: TRANSCEND (Enlightened Form)</div>
                     <p>Requires at least <b>30 Inner Peace</b> to activate. Converts 50% of your current Peace into an immediate HP heal, then enters ENLIGHTENED form: <b>full invincibility</b> for as long as Peace lasts (drains 0.5/frame). While Enlightened, a 150px damage aura pulses every 15 frames dealing 20 damage to everything nearby. No fixed cooldown — it ends when Peace is depleted.</p>
                 </div>
 
                 <h3>Spirit Skill Tree Highlights</h3>
                 <ul>
-                    <li><b>Peace Recharge Rate:</b> Fills Inner Peace faster while standing still — the most important node.</li>
+                    <li><b>Peace Recharge:</b> +10% per node — fills Inner Peace faster while standing still. The most important node.</li>
                     <li><b>Max Peace (level-up):</b> Increases the cap by +50, allowing longer TRANSCEND windows.</li>
                     <li><b>Shield (level-up):</b> 20% damage reduction whenever Peace exceeds 50 — rewards keeping it topped up.</li>
                     <li><b>Regen (level-up):</b> Gain 5 HP per frame while meditating — turns stillness into a heal station.</li>
                 </ul>
                 <p><i>Tip: Find a corner, fill Peace to 100, then activate TRANSCEND and sweep the center of the map with your aura. Rinse and repeat each wave.</i></p>
 
-                <h3 style="margin-top:28px;">New Hero: Chance — Magenta 🎲</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="chance">New Hero: Chance — Magenta</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>A gambler whose every aspect is driven by Luck. Every attack roll is randomized, every special activation is a gamble — but the higher your Luck stat, the more the odds tilt in your favor.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ff00ff;">Luck</div>
-                    <p>Your core stat (base: 10, no cap with upgrades). Luck affects: the damage range of your dice, the probability of good slot outcomes, your crit chance, and whether your RNG results get rerolled for better values. Every Luck Charm level-up and Skill Tree node adds +10 Luck. Invest heavily and often — Luck is everything.</p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ff00ff">Luck</div>
+                    <p>Your core stat (base: 10, no cap with upgrades). Luck affects: the damage range of your dice, the probability of good slot outcomes, your crit chance, and whether your RNG results get rerolled for better values. Every Luck Charm level-up adds +10 Luck, every Luck node in the Skill Tree +1. Invest heavily and often — Luck is everything.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ff00ff;">Attack: Dice Shots</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ff00ff">Attack: Dice Shots</div>
                     <p>Spinning dice projectiles with damage randomized between 1 and (Luck × 5). At Luck 10 that's 1–50; at Luck 100 that's 1–500. Matching dice earn bonuses:</p>
-                    <ul style="margin:8px 0 0;">
+                    <ul>
                         <li><b>All matching (EXPLOSIVE_DICE):</b> 2× damage + 60px explosion on impact.</li>
                         <li><b>Pair:</b> 1.5× damage, magenta color.</li>
                         <li><b>Single:</b> Base damage, white color.</li>
@@ -871,23 +887,23 @@ const Manual = {
                     <p>At 50+ Luck, low rolls have a 25% chance to be rerolled upward automatically.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ff00ff;">Special: SLOTS (Slot Machine)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ff00ff">Special: SLOTS (Slot Machine)</div>
                     <p>Spins for 2 seconds then resolves a luck-weighted outcome. Higher Luck shifts probability toward better results:</p>
-                    <div class="tut-flask-grid" style="grid-template-columns: 1fr 1fr;">
-                        <div class="tut-flask"><b style="color:#ffd700;">JACKPOT</b>7777 dmg to all enemies + permanent buff</div>
-                        <div class="tut-flask"><b style="color:#00bcd4;">DIAMOND</b>5s invincibility + 2× damage</div>
-                        <div class="tut-flask"><b style="color:#2ecc71;">GOOD</b>Full heal + gold drops</div>
-                        <div class="tut-flask"><b style="color:#aaa;">MEH</b>Small 50 dmg explosion</div>
-                        <div class="tut-flask"><b style="color:#e74c3c;">BAD</b>Self damage (10) or −25% max HP</div>
+                    <div class="guide-flasks" style="grid-template-columns: 1fr 1fr;">
+                        <div class="guide-flask"><b style="color: #ffd700">JACKPOT</b>7777 dmg to all enemies + permanent buff</div>
+                        <div class="guide-flask"><b style="color: #00bcd4">DIAMOND</b>5s invincibility + 2× damage</div>
+                        <div class="guide-flask"><b style="color: #2ecc71">GOOD</b>Full heal + gold drops</div>
+                        <div class="guide-flask"><b style="color: #aaaaaa">MEH</b>Small 50 dmg explosion</div>
+                        <div class="guide-flask"><b style="color: #ea6557">BAD</b>Self damage (10) or −25% max HP</div>
                     </div>
-                    <p style="margin-top:8px;">Cooldown: 15 seconds. At JACKPOT ultimate form, outcomes are forced GOOD or better.</p>
+                    <p>Cooldown: 15 seconds. At JACKPOT ultimate form, outcomes are forced GOOD or better.</p>
                 </div>
 
                 <h3>Chance Skill Tree Highlights</h3>
                 <ul>
-                    <li><b>Luck:</b> The single most important node — +10 Luck per purchase compounds across every system.</li>
-                    <li><b>Crit Chance:</b> +10% per node, stacks with the Luck-derived crit bonus.</li>
+                    <li><b>Luck:</b> The single most important node — +1 Luck per node, in every run and across every system.</li>
+                    <li><b>Crit Chance:</b> +1% per node, stacks with the Luck-derived crit bonus.</li>
                     <li><b>All In (level-up):</b> +20% maximum damage potential — raises the ceiling of your dice rolls.</li>
                     <li><b>High Roller (level-up):</b> +10% crit chance per purchase.</li>
                 </ul>
@@ -904,60 +920,61 @@ const Manual = {
                 <h2>DLC: Symphony of Sickness</h2>
                 <p>Two new heroes defined by timing, alchemy, and relentless attrition. Master the rhythm or brew the perfect poison — both demand patience and punish aggression.</p>
 
-                <h3>New Hero: Sound — Light Blue 🎵</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color:#e74c3c;"><b>5/5 — Very Hard</b></span></p>
+                <h3 data-icon="sound">New Hero: Sound — Light Blue</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color: #ea6557"><b>5/5 — Very Hard</b></span></p>
                 <p>A rhythm fighter who rewards well-timed attacks with escalating power. Weak without setup; unstoppable when in Sync.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#4fc3f7;">Ritual of Resonance</div>
-                    <p>Three <b>Resonance Totems</b> appear on the map each wave. Stand inside a totem's circle to capture it — enemies will contest your capture, turning it red. Capture all 3 to trigger a <b>Biome Transformation</b>, converting the current arena into the Sound Biome. This is required to use your Sync Meter.</p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #4fc3f7">Ritual of Resonance</div>
+                    <p>Three <b>Resonance Totems</b> appear on the map each wave. Stand inside a totem's circle to capture it — enemies will contest your capture, turning it red. Capture 2 of them to trigger a <b>Biome Transformation</b>, converting the current arena into the Sound Biome. This is required to use your Sync Meter.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#00e5ff;">Sync Meter &amp; Sync State</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #00e5ff">Sync Meter &amp; Sync State</div>
                     <p>Once inside the Sound Biome, every <b>on-beat attack</b> fills your Sync Meter. The beat is indicated by a pulsing ring around your character. Fill the meter to 100 to enter <b>Sync State</b> — a 10-second window where your damage and speed are greatly amplified. The meter decays slowly when idle.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#4fc3f7;">Special: CRESCENDO</div>
-                    <p>Releases an omnidirectional sound-wave burst that damages and applies a <b>Resonating</b> debuff to all nearby enemies. Simultaneously activates <b>Performer Form</b> for 10 seconds, during which your AoE pulses continuously. Cooldown: 15 seconds.</p>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #4fc3f7">Special: CRESCENDO</div>
+                    <p>Releases an omnidirectional sound-wave burst that damages and makes all nearby enemies <b>resonate</b> for 3 seconds. Simultaneously activates <b>Performer Form</b> for 10 seconds, during which your AoE pulses continuously. Cooldown: 15 seconds.</p>
                 </div>
 
                 <h3>Skill Tree Highlights</h3>
                 <ul>
-                    <li><b>Sync Cap:</b> Increases max Sync Meter size, giving more room to build before triggering Sync State.</li>
-                    <li><b>Beat Window:</b> Widens the on-beat timing window, making it easier to land rhythmic hits.</li>
+                    <li><b>Sync Cap:</b> Sync State lasts 0.2 seconds longer per node.</li>
+                    <li><b>Beat Window:</b> Widens the on-beat timing window by 4ms per node, making it easier to land rhythmic hits.</li>
+                    <li><b>Wave Size:</b> +2% per node — larger notes and waves.</li>
                 </ul>
                 <p><i>Tip: Upgrade the Metronome in the level-up shop to make on-beat attacks fire automatically.</i></p>
 
-                <h3 style="margin-top:30px;">New Hero: Poison — Toxic Green ⚗️</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color:#e74c3c;"><b>5/5 — Very Hard</b></span></p>
+                <h3 data-icon="poison">New Hero: Poison — Toxic Green</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color: #ea6557"><b>5/5 — Very Hard</b></span></p>
                 <p>An alchemist who trades raw damage for DoT build-up and flask chemistry. Direct damage is low — your power lies in layering effects and mixing the right brew.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#76ff03;">Poison Stacks &amp; DoT</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #76ff03">Poison Stacks &amp; DoT</div>
                     <p>Your gas clouds apply <b>Poison Stacks</b> to enemies. Each stack ticks for damage every 0.5 seconds. Stacks cap at 100 per enemy — the higher the stack count, the faster enemies melt. Stacks decay slowly over time if you stop applying them.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#76ff03;">Poison Flasks</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #76ff03">Poison Flasks</div>
                     <p>Flasks spawn in the Poison Biome — collect up to 2 at a time. Each combination produces a completely unique effect. Experiment to discover powerful synergies!</p>
-                    <div class="tut-flask-grid">
-                        <div class="tut-flask"><b style="color:#76ff03;">∅ NONE</b>Miasma Unleashed — rotating decay aura follows you, slowing &amp; poisoning all nearby enemies for 8s</div>
-                        <div class="tut-flask"><b style="color:#e74c3c;">🔴 RED</b>Sanguine Leech — blood vortex pulls enemies toward you and drains their life, healing you in return</div>
-                        <div class="tut-flask"><b style="color:#3498db;">🔵 BLUE</b>Cryogenic Burst — expanding ice shockwave freezes everything it touches, leaving a lingering frost zone</div>
-                        <div class="tut-flask"><b style="color:#2ecc71;">🟢 GREEN</b>Acid Rain — corrosive droplets rain down across a wide area, creating pools that shred enemy defense</div>
-                        <div class="tut-flask"><b style="color:#c0392b;">🔴🔴</b>Hemorrhage Chain — blood nova hits nearby enemies with bleed, then chain-detonates all bleeders for massive AoE</div>
-                        <div class="tut-flask"><b style="color:#00bfff;">🔵🔵</b>Absolute Zero — three staggered ice waves expand outward; already-frozen enemies are shattered for triple damage</div>
-                        <div class="tut-flask"><b style="color:#00e676;">🟢🟢</b>Toxic Tsunami — a rolling wave of poison surges in your aim direction, knocking back and drenching enemies in toxin</div>
-                        <div class="tut-flask"><b style="color:#9b59b6;">🔵🔴</b>Hallucinogen — psychedelic cloud causes enemies to attack each other and stumble in confusion for 6 seconds</div>
-                        <div class="tut-flask"><b style="color:#f39c12;">🟢🔴</b>Unstable Compound — a chemical vortex pulls enemies in, then detonates in a massive explosion amplified by their poison stacks</div>
-                        <div class="tut-flask"><b style="color:#1abc9c;">🔵🟢</b>Viral Mutation — infects nearby enemies, turning them into carriers that spread the mutation to anything they touch</div>
+                    <div class="guide-flasks">
+                        <div class="guide-flask"><b style="color: #76ff03">∅ NONE</b>Miasma Unleashed — rotating decay aura follows you, slowing &amp; poisoning all nearby enemies for 8s</div>
+                        <div class="guide-flask"><b style="color: #f59186"><i class="guide-dot" style="color: #ff6b5e"></i> RED</b>Sanguine Leech — blood vortex pulls enemies toward you and drains their life, healing you in return</div>
+                        <div class="guide-flask"><b style="color: #6db6f5"><i class="guide-dot" style="color: #5aa9f0"></i> BLUE</b>Cryogenic Burst — expanding ice shockwave freezes everything it touches, leaving a lingering frost zone</div>
+                        <div class="guide-flask"><b style="color: #2ecc71"><i class="guide-dot" style="color: #46d483"></i> GREEN</b>Acid Rain — corrosive droplets rain down across a wide area, creating pools that shred enemy defense</div>
+                        <div class="guide-flask"><b style="color: #dc6d61"><i class="guide-dot" style="color: #ff6b5e"></i><i class="guide-dot" style="color: #ff6b5e"></i></b>Hemorrhage Chain — blood nova hits nearby enemies with bleed, then chain-detonates all bleeders for massive AoE</div>
+                        <div class="guide-flask"><b style="color: #00bfff"><i class="guide-dot" style="color: #5aa9f0"></i><i class="guide-dot" style="color: #5aa9f0"></i></b>Absolute Zero — three staggered ice waves expand outward; already-frozen enemies are shattered for triple damage</div>
+                        <div class="guide-flask"><b style="color: #00e676"><i class="guide-dot" style="color: #46d483"></i><i class="guide-dot" style="color: #46d483"></i></b>Toxic Tsunami — a rolling wave of poison surges in your aim direction, knocking back and drenching enemies in toxin</div>
+                        <div class="guide-flask"><b style="color: #b07cc6"><i class="guide-dot" style="color: #5aa9f0"></i><i class="guide-dot" style="color: #ff6b5e"></i></b>Hallucinogen — psychedelic cloud causes enemies to attack each other and stumble in confusion for 6 seconds</div>
+                        <div class="guide-flask"><b style="color: #f39c12"><i class="guide-dot" style="color: #46d483"></i><i class="guide-dot" style="color: #ff6b5e"></i></b>Unstable Compound — a chemical vortex pulls enemies in, then detonates in a massive explosion amplified by their poison stacks</div>
+                        <div class="guide-flask"><b style="color: #1abc9c"><i class="guide-dot" style="color: #5aa9f0"></i><i class="guide-dot" style="color: #46d483"></i></b>Viral Mutation — infects nearby enemies, turning them into carriers that spread the mutation to anything they touch</div>
                     </div>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#76ff03;">Special: ALCHEMICAL MIX</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #76ff03">Special: ALCHEMICAL MIX</div>
                     <p>Triggers the effect matching your held flasks. Flasks are <b>not consumed</b> — you keep them between uses. Cooldown: 10 seconds. <i>Tip: Combos scale with your Poison Stacks, so build up DoT before detonating.</i></p>
                 </div>
 
@@ -977,43 +994,43 @@ const Manual = {
                 <p>The narrative and mechanical culmination of 5 Freunde. Reality is fracturing — timelines bleed into one another, and the echoes of every choice ever made are converging. This DLC introduces the <b>Time Hero</b>, the persistent <b>Maze of Time</b> branching map, a <b>Hunting List</b> of formidable foes, and a new endgame challenge unlike anything before it.</p>
                 <p><i>The DLC also contains a secret. Some paths through the Maze reveal more than others.</i></p>
 
-                <h3>New Hero: Time — Sand Gold ⌛</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="time">New Hero: Time — Sand Gold</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>Time bends the battlefield to his will. He does not simply fight — he reshapes encounters across multiple realities simultaneously. Mastering Time means riding the edge of chaos: the stronger you become, the more fractured your timeline grows.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#c8aa6e;">Chrono Energy (0–100)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #c8aa6e">Chrono Energy (0–100)</div>
                     <p>Your primary resource, shown as a golden arc around your character. Builds by shooting (+7 per shot) and using Chrono Strike (+14 per hit). At 70+, your ranged attack fires a bonus shot. Decays slowly when not attacking. Using the Eternal Paradox ultimate drains 30 Chrono Energy.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#e74c3c;">Timeline Burden (0–100)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ea6557">Timeline Burden (0–100)</div>
                     <p>A risk resource that rises passively during combat and when you use Timeline Fracture (+10 per use). At 20+ it spawns <b>Fracture Shadows</b> — ghostly enemy copies that hunt you. At 60+, a red warning ring pulses around you. If it reaches 100 the Eternal Paradox triggers automatically. Burden resets to 0 on Paradox activation.</p>
                     <p>Skilled play means staying at high burden for stronger shadows (and the damage boost Paradox brings) without losing control.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#c8aa6e;">Melee — Chrono Strike</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #c8aa6e">Melee — Chrono Strike</div>
                     <p>A temporal shockwave in a ~120px radius. Deals heavy melee damage and slows all hit enemies to 25% speed for 1.5 seconds. Each hit grants 14 Chrono Energy. Hitting multiple enemies multiplies the energy gain (capped at 3 hits). The slow timer stacks — hitting a slowed enemy resets their slow duration.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#c8aa6e;">Special — Timeline Fracture</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #c8aa6e">Special — Timeline Fracture</div>
                     <p>Immediately spawns a wave of Fracture Shadows based on your current Fracture tier. Slows all real enemies by 55% for 3 seconds. Grants a 30% damage boost for 4 seconds. Raises Timeline Burden by 10. Cooldown: 25 seconds. Use it offensively when you need burst damage, but watch your Burden — each use pushes you closer to Paradox.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffd700;">Temporal Echoes (Passive)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffd700">Temporal Echoes (Passive)</div>
                     <p>Up to 2 ghostly echoes orbit near you at all times. Each echo periodically fires at the nearest enemy for 35% of your ranged damage. They do not take damage from enemies, but are limited by range (~320px). Echoes spawn automatically on a timer and expire after a set duration. Altar upgrades can increase their count and lifetime.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffd700;">Fracture Shadows</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffd700">Fracture Shadows</div>
                     <p>When Timeline Burden reaches 20 (Fracture Tier 1), shadows begin spawning near enemies and drifting toward you. They have HP, can be destroyed by your attacks, and deal contact damage. Higher fracture tiers spawn more shadows, more frequently, with more HP. Killing a shadow with Altar node <b>Paradox Engine</b> active triggers an AoE explosion.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#fff5a0;">Ultimate — Eternal Paradox (Level 10)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #fff5a0">Ultimate — Eternal Paradox (Level 10)</div>
                     <p>Triggered automatically when Timeline Burden hits 100, or available as a Level 10 upgrade card. All existing Fracture Shadows simultaneously explode in AoE bursts. Timeline Burden resets to 0. You gain <b>+70% damage</b> and <b>+35% speed</b> for 10 seconds. All enemies are slowed to 40% speed for 5 seconds. The ultimate visual transforms your character gold.</p>
                     <p><i>Strategy: intentionally race your Burden toward 100 to guarantee a massive Paradox activation at the right moment.</i></p>
                 </div>
@@ -1031,7 +1048,6 @@ const Manual = {
                     <li><b>Chrono Gain:</b> Increases Chrono Energy earned per attack.</li>
                     <li><b>Echo Duration:</b> Extends how long Temporal Echoes stay active.</li>
                     <li><b>Slow Power:</b> Increases the duration of Chrono Strike's slow.</li>
-                    <li><b>Echo Count:</b> Adds additional orbiting echoes (up to 4 total).</li>
                 </ul>
 
                 <h3>Altar of Mastery — Time Nodes</h3>
@@ -1055,8 +1071,8 @@ const Manual = {
 
                 <h3>The Maze of Time</h3>
                 <p>After each wave in Story Mode, a <b>branching map</b> opens where you choose your next path. This is the heart of the Echos of Eternity DLC.</p>
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#c8aa6e;">How It Works</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #c8aa6e">How It Works</div>
                     <ul>
                         <li>Each node on the map represents a unique encounter or story chapter.</li>
                         <li>Undiscovered paths are marked with <b>?</b> until you choose them.</li>
@@ -1066,15 +1082,15 @@ const Manual = {
                         <li>The map has roughly 75 unique nodes spanning multiple strands (A through Omega).</li>
                     </ul>
                 </div>
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#c8aa6e;">Node Types</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #c8aa6e">Node Types</div>
                     <div class="control-grid">
-                        <div class="control-item"><b>⚔ Combat</b><span>Standard wave with unique modifiers or biome</span></div>
-                        <div class="control-item"><b>📖 Narrative</b><span>Story chapter — no combat, just revelation</span></div>
-                        <div class="control-item"><b>💀 Formidable Foe</b><span>Hunting List boss — see below</span></div>
-                        <div class="control-item"><b>⭐ Elite</b><span>Combat with stronger enemies and elite scaling</span></div>
-                        <div class="control-item"><b>🎁 Reward</b><span>Passive bonus or unlock</span></div>
-                        <div class="control-item"><b>🌀 Omega</b><span>The Maze Finale strand — the true ending</span></div>
+                        <div class="control-item"><b data-icon="sword">Combat</b><span>Standard wave with unique modifiers or biome</span></div>
+                        <div class="control-item"><b data-icon="book">Narrative</b><span>Story chapter — no combat, just revelation</span></div>
+                        <div class="control-item"><b data-icon="skull">Formidable Foe</b><span>Hunting List boss — see below</span></div>
+                        <div class="control-item"><b data-icon="star">Elite</b><span>Combat with stronger enemies and elite scaling</span></div>
+                        <div class="control-item"><b data-icon="gift">Reward</b><span>Passive bonus or unlock</span></div>
+                        <div class="control-item"><b data-icon="gravity">Omega</b><span>The Maze Finale strand — the true ending</span></div>
                     </div>
                 </div>
 
@@ -1107,78 +1123,78 @@ const Manual = {
                 <h2>DLC: Disciples of Deception</h2>
                 <p>The first <b>character-only</b> DLC. Three deception-themed heroes with their own biomes — but no story campaign. With any of these heroes, the large main-menu button starts a Standard run (no story chapters, no memory shards).</p>
 
-                <h3>New Hero: Psycho — Teal 🧠</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="psycho">New Hero: Psycho — Teal</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>A glass cannon who feeds on chaos. Low HP (45) and high speed (5.5) — Psycho thrives when the arena is on fire and dies fast when caught. The more damage he takes, the stronger he gets.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#1abc9c;">Hysteria Gauge</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #1abc9c">Hysteria Gauge</div>
                     <p>Fills as Psycho takes damage and kills enemies. When full (100), he automatically enters <b>Hysteria Mode</b> for 6 seconds: <b>+40% movement speed</b>, all projectiles split into <b>3 erratic shots</b>, and any enemy within 350px is <b>confused</b> — they walk away from Psycho instead of toward him. Confused enemies show a <b>swirling teal icon</b> above their head.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#1abc9c;">Special: Mind Fracture</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #1abc9c">Special: Mind Fracture</div>
                     <p>Fires a psychic bolt that bounces between up to <b>4 enemies</b> (each chain-target taking 140% range damage), applying a 2-second confusion debuff. 10-second cooldown. Skill-tree and altar nodes raise the bounce count and confusion radius.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffffff;">Ultimate — DELIRIUM</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffffff">Ultimate — DELIRIUM</div>
                     <p>At level 10, transform into <b>DELIRIUM</b> for <b>10 seconds</b>: every projectile splits into <b>5 erratic shots</b>, all enemies on screen become permanently confused for the duration, and Psycho's outline pulses white. No damage cap.</p>
                 </div>
 
-                <h3>New Hero: Mirror — Marine Blue 🪞</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color:#f1c40f;"><b>3/5 — Medium</b></span></p>
+                <h3 data-icon="mirror">New Hero: Mirror — Marine Blue</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color: #f1c40f"><b>3/5 — Medium</b></span></p>
                 <p>A reactive defender who punishes aggressive enemies. Slow base speed (3.5) and weak ranged damage (12), but devastating melee (140) and a special that turns enemy fire against them.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#1a5276;">Special: Mirror Shield</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #3796d3">Special: Mirror Shield</div>
                     <p>Activate to surround yourself with a hexagonal mirror shield for <b>3 seconds</b>. All enemy projectiles within 70px are <b>reflected back at 150% damage</b>, and each blocked projectile heals you for <b>5 HP</b>. Enemies in melee contact during the shield take an 80% melee-damage burst and are knocked back. The cast also fires a <b>Shatter shard</b> (slow projectile that explodes into 6 fragments). 12-second cooldown.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#1a5276;">Shatter Fragments</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #3796d3">Shatter Fragments</div>
                     <p>The Shatter shard splits into <b>6 fragments</b> in a star pattern when it hits a wall or enemy. Each fragment deals 60% of the shard's damage. Skill tree adds +1 fragment per "Shatterpoint" node.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffffff;">Ultimate — REFRACTION</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffffff">Ultimate — REFRACTION</div>
                     <p>At level 10, transform into <b>REFRACTION</b>: the Mirror Shield is <b>permanently active</b> until you take damage that breaks through. Four mirror panels rotate around you and continuously deflect ranged hits. Each reflected projectile heals 5 HP. Bring a tank build and you become unkillable to gunline waves.</p>
                 </div>
 
-                <h3>New Hero: Smoke — Slate Gray 🌫️</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color:#f1c40f;"><b>3/5 — Medium</b></span></p>
+                <h3 data-icon="smoke">New Hero: Smoke — Slate Gray</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★☆☆ &nbsp;<span style="color: #f1c40f"><b>3/5 — Medium</b></span></p>
                 <p>A control specialist built around area denial. Average stats across the board, but every dash is a tactical play — Smoke leaves the arena in pieces.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a5a6e;">Smoke Trail (Passive)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #8d8da1">Smoke Trail (Passive)</div>
                     <p>Every dash drops a <b>smoke cloud</b> at the origin point — radius 60, lasts 4 seconds. Enemies inside lose <b>40% movement speed</b> and walk in semi-random directions (lose targeting). Up to <b>3 simultaneous</b> clouds; oldest is replaced when the cap is exceeded.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a5a6e;">Special: Blackout</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #8d8da1">Special: Blackout</div>
                     <p>Releases a radius-120 burst centered on you. All caught enemies take ranged damage and are <b>blinded for 3 seconds</b> — they cannot target Smoke and shoot at empty space. Drops a large persistent cloud at the cast location. 12-second cooldown.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffffff;">Ultimate — INK STORM</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffffff">Ultimate — INK STORM</div>
                     <p>At level 10, transform into <b>INK STORM</b> for <b>10 seconds</b>: a radius-200 living cloud follows Smoke at all times, slowing every enemy that touches it and applying continuous Blind. All enemies in the arena are blinded for the full duration. Combine with the Toxic Haze upgrade and you out-DPS bosses simply by walking past them.</p>
                 </div>
 
                 <h3>New Biomes</h3>
                 <p>Three new biomes added to the standard random pool when the DLC is enabled — they appear for <b>any</b> hero in non-story runs.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#1abc9c;">The Mindscape (Psycho biome)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #1abc9c">The Mindscape (Psycho biome)</div>
                     <p>Unstable arena where 12–16 obstacles <b>shift position every 15 seconds</b> with a brief white glitch flash. Erratic teal sparks drift around the player; particle density quadruples during Hysteria Mode.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#1a5276;">The Hall of Mirrors (Mirror biome)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #3796d3">The Hall of Mirrors (Mirror biome)</div>
                     <p>Cold geometric maze with 8–12 tall mirror-panel obstacles in parallel rows. A <b>prismatic light streak</b> sweeps across the arena floor every 8 seconds (visual only). All obstacles pulse white when the Mirror Shield is active.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a5a6e;">The Smog Quarter (Smoke biome)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #8d8da1">The Smog Quarter (Smoke biome)</div>
                     <p>Industrial ruin choked by gray haze. 14–18 dense concrete blocks create chokepoints. <b>3–4 Smog Pockets</b> apply an extra 15% slow on top of any of Smoke's clouds. Wind direction shifts 90° every 20 seconds (notification appears).</p>
                 </div>
 
@@ -1197,27 +1213,27 @@ const Manual = {
                 <h2>DLC: Radiance of Ruin</h2>
                 <p>A character-pack DLC introducing three resource-driven heroes obsessed with a single fixation — radiance, the garden, and the threshold of sleep. Each one pays an escalating price for their power. No story mode, no memory shards, no new music — with any of these heroes, the large main-menu button starts a Standard run.</p>
 
-                <h3>New Hero: Light — Radiant Gold 👁️</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="light">New Hero: Light — Radiant Gold</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>A masked believer whose every action drains the gold thread that holds them together. Powerful when topped up, helpless when shattered.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f1c40f;">Mask Integrity (0–100)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f1c40f">Mask Integrity (0–100)</div>
                     <p>Your core resource. Refills to 100 at the start of every wave. <b>Every shot costs 2 Integrity, every melee 5, Revelation 25, and The Unveiling 80.</b> Standing still and idling slowly while moving spawns the <b>Aurum Burn</b> trail — a golden ground hazard that drains 1 Integrity/sec and deals 8 DPS to enemies that step in it.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#888;">Civilian Form (Mask Shatter)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #909090">Civilian Form (Mask Shatter)</div>
                     <p>If Integrity hits zero, your mask shatters and you collapse into <b>Civilian Form</b> for 8 seconds: HP capped at 25, speed cut to 2.0, all abilities disabled, ranged shots deal 40% damage. <b>If you die during Civilian Form, Light is locked out for the rest of the run.</b> Manage Integrity carefully — over-firing is a death sentence.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f1c40f;">Special: Revelation</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f1c40f">Special: Revelation</div>
                     <p>Casts a 400px sphere of light around you. All enemies inside are <b>revealed</b> (gold outline visible even through cover) and take <b>+30% damage</b> for 10 seconds. Cost: 25 Integrity. Cooldown: 14 seconds.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffffff;">Ultimate: The Unveiling</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffffff">Ultimate: The Unveiling</div>
                     <p>At Level 10: arena-wide stun, full ally heal, +50% ally damage for 6 seconds. Costs 80 Integrity and forces you into Civilian Form for 15 seconds afterward. The most powerful effect in the DLC, and the riskiest.</p>
                 </div>
 
@@ -1229,27 +1245,27 @@ const Manual = {
                 </ul>
                 <p><i>Tip: Feed the Flame (+3 Integrity per kill) is the difference between a one-shot Revelation per wave and continuous casting.</i></p>
 
-                <h3 style="margin-top:28px;">New Hero: Thorn — Vine Red 🌹</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color:#e74c3c;"><b>5/5 — Very Hard</b></span></p>
+                <h3 data-icon="thorn">New Hero: Thorn — Vine Red</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★★ &nbsp;<span style="color: #ea6557"><b>5/5 — Very Hard</b></span></p>
                 <p>A gardener who feeds the bloom with his own blood. <b>Every attack costs HP</b> (floor of 1). Self-damage is the entire game — and the only way to win is to bleed less than you reap.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8b1a1a;">Blood Bond — Self-Damage Attacks</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #e36a6a">Blood Bond — Self-Damage Attacks</div>
                     <p>Each ranged attack costs HP. Each melee costs HP. Crimson Garden costs 20 HP up-front. Skill-tree and level-up "Hardened Veins" reduce costs (minimum 1). Your survival comes entirely from <b>Lifebloom</b>: every kill heals you for a base amount + bonus per active Bleed stack on the enemy.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8b1a1a;">Bleed Stacks</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #e36a6a">Bleed Stacks</div>
                     <p>Your attacks apply <b>Bleed</b> to enemies (4 DPS per stack, 6-second duration, max 5 stacks). Stacks scale with the Open Wound and Lacerate upgrades. Higher stacks = higher Lifebloom heal when the target dies. Build them up, then reap.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8b1a1a;">Special: Crimson Garden</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #e36a6a">Special: Crimson Garden</div>
                     <p>Plant a Blood Rose at your position that pulses Bleed across a 250px radius for 8 seconds. Costs 20 HP. Cooldown: short. Use it on chokepoints to passively bleed entire spawn waves into Lifebloom fuel.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffffff;">Ultimate: The Reckoning</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffffff">Ultimate: The Reckoning</div>
                     <p>At Level 10: drop yourself to 1 HP, erupt arena-wide vines for 5 seconds — every enemy bleeds at maximum stacks regardless of past hits. A panic-button finisher that converts near-death into a wave-clear if you can survive the recovery window.</p>
                 </div>
 
@@ -1261,32 +1277,32 @@ const Manual = {
                 </ul>
                 <p><i>Tip: A Garden + ranged poke combo lets you stack Bleed on a dozen enemies at once. Walk in, kill the weakened ones, watch your HP refill faster than it drained.</i></p>
 
-                <h3 style="margin-top:28px;">New Hero: Dream — Twilight Indigo 🌙</h3>
-                <p style="margin:2px 0 8px; font-size:0.85em;"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color:#e67e22;"><b>4/5 — Hard</b></span></p>
+                <h3 data-icon="dream">New Hero: Dream — Twilight Indigo</h3>
+                <p class="guide-difficulty"><b>Difficulty:</b> ★★★★☆ &nbsp;<span style="color: #e67e22"><b>4/5 — Hard</b></span></p>
                 <p>A fragile sleepwalker who slows reality around them. Lowest HP (55) but highest base speed (5.0). Slow enemies, execute the drowsy, and slip out of lethal hits once per wave.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a3e9e;">Lucidity (0–100)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #9983ce">Lucidity (0–100)</div>
                     <p>Regenerates passively at <b>+2/sec</b> and gains <b>+1 per melee hit / +0.5 per ranged hit</b>. Lose 5 on damage taken. Spend Lucidity on Dreamscape (30) or The Long Sleep (90). Wakeful Mind upgrades raise the regen rate.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a3e9e;">Drowsy Debuff</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #9983ce">Drowsy Debuff</div>
                     <p>Every melee hit applies a Drowsy stack: 30% slow, 2 seconds, max 5 per enemy. Drowsy enemies are the primary target for Dreamscape bursts and The Long Sleep's execute window.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a3e9e;">Special: Dreamscape</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #9983ce">Special: Dreamscape</div>
                     <p>Spawn a 300px <b>dream pocket</b> at your position for 6 seconds. Enemies inside take −50% speed and +25% damage; allies inside regen 5 HP/sec. Drowsy enemies caught in the pocket take a burst on activation. Cost: 30 Lucidity.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a3e9e;">Lucid Step (Once per Wave)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #9983ce">Lucid Step (Once per Wave)</div>
                     <p>Automatic save: once per wave, lethal damage instead phases you for 3 seconds — untargetable, regen 5 HP/sec, full immunity. Cannot be triggered manually; it triggers <b>only</b> when an incoming hit would kill you.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#ffffff;">Ultimate: The Long Sleep</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #ffffff">Ultimate: The Long Sleep</div>
                     <p>At Level 10: convert the entire arena into a dreamscape for 8 seconds (all enemies slowed and vulnerable), then a 5-second <b>execute window</b> in which any enemy below 25% HP dies instantly. Cost: 90 Lucidity.</p>
                 </div>
 
@@ -1329,18 +1345,18 @@ const Manual = {
                 <h3>New Biomes</h3>
                 <p>Three new biomes added to the standard random pool whenever the DLC is active — they appear for <b>any</b> hero in non-story runs.</p>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#f1c40f;">The Reliquary (Light biome)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #f1c40f">The Reliquary (Light biome)</div>
                     <p>A vaulted museum hall after closing. Gold-dust shafts stream down from cathedral arches onto marble pedestals. <b>3–4 Light Shafts</b> act as healing zones — allies inside regen 1 HP/sec; Light gains an extra +2 Integrity/sec. Shafts pulse a heal burst every 12 seconds. No mechanical traps.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#8b1a1a;">The Crimson Greenhouse (Thorn biome)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #e36a6a">The Crimson Greenhouse (Thorn biome)</div>
                     <p>An abandoned glass conservatory overrun with blood-red foliage and shattered planters. The architecture funnels enemies into the rows where Crimson Garden chokeholds excel.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title" style="color:#5a3e9e;">The Dreamspace (Dream biome)</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title" style="color: #9983ce">The Dreamspace (Dream biome)</div>
                     <p>Floating geometry, starfields, drifting motes. Persistent <b>Dream Pockets</b> teleport enemies short distances when they pass through — use the disruption to space-out aggressive types.</p>
                 </div>
 
@@ -1361,8 +1377,8 @@ const Manual = {
                 <p>An account (username + password) is required to play online. Create one with <b>Sign in</b> at the top of the main menu.</p>
 
                 <h3>Getting Started</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Account & Login</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Account & Login</div>
                     <ul>
                         <li>Choose <b>Sign in</b> at the top of the main menu and register with a username and password.</li>
                         <li>Once logged in, your username appears in the menu and your save data syncs to the server automatically.</li>
@@ -1371,8 +1387,8 @@ const Manual = {
                 </div>
 
                 <h3>Private Lobby (1v1 Versus)</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Creating or Joining a Match</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Creating or Joining a Match</div>
                     <p>Open <b>Online</b> from the main menu to enter the lobby screen.</p>
                     <ul>
                         <li><b>Create Lobby:</b> One player clicks "Create" — a 6-character lobby code is displayed. Share it with your opponent.</li>
@@ -1381,8 +1397,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Online Versus Gameplay</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Online Versus Gameplay</div>
                     <ul>
                         <li>The <b>host</b> simulates the game. The guest sends inputs to the host and receives a live state snapshot every frame.</li>
                         <li>All heroes, abilities, and upgrades work exactly as in local play.</li>
@@ -1392,8 +1408,8 @@ const Manual = {
                 </div>
 
                 <h3>Global Lobby (Social Hub)</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">The Persistent Online World</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">The Persistent Online World</div>
                     <p>Click <b>Global Lobby</b> in the online menu to enter a shared museum space populated by all currently online players.</p>
                     <ul>
                         <li>All players walk around as their chosen hero in a 2400×2200 museum arena.</li>
@@ -1402,8 +1418,8 @@ const Manual = {
                     </ul>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Emotes</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Emotes</div>
                     <p>Express yourself with 5 emotes, triggered by keyboard or gamepad:</p>
                     <div class="control-grid">
                         <div class="control-item"><b>1 / LB</b><span>Wave 👋</span></div>
@@ -1415,8 +1431,8 @@ const Manual = {
                     <p>Emotes appear as floating text above your hero and are visible to all nearby players.</p>
                 </div>
 
-                <div class="tut-card">
-                    <div class="tut-card-title">Challenging Other Players</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Challenging Other Players</div>
                     <ul>
                         <li>Walk within <b>80px</b> of another player and the prompt <b>"Press E / A to challenge [name]"</b> appears.</li>
                         <li>The other player receives an invite popup — they can <b>Accept (Enter / A)</b> or <b>Decline (Esc / B)</b>.</li>
@@ -1435,8 +1451,8 @@ const Manual = {
                 </div>
 
                 <h3>Connection & Reconnection</h3>
-                <div class="tut-card">
-                    <div class="tut-card-title">Auto-Reconnect</div>
+                <div class="m-card guide-card">
+                    <div class="guide-card-title">Auto-Reconnect</div>
                     <p>If your connection drops, the client will automatically attempt to reconnect with exponential backoff (1s, 2s, 4s … up to 30s between attempts). Your lobby and in-progress match are preserved on the server for a short window — reconnecting within that window resumes exactly where you left off. A status indicator in the lobby UI shows <b>● Connected</b> or <b>○ Connecting…</b> at all times.</p>
                 </div>
             `
@@ -1444,39 +1460,12 @@ const Manual = {
     },
 
     open: function () {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('tutorial-screen').style.display = 'flex';
+        openPage('tutorial-screen');
 
-        // Check for DLCs and show buttons
-        if (window.dlcManager) {
-            const list = window.dlcManager.getDLCList();
-
-            const rock = list.find(d => d.id === 'rise_of_the_rock');
-            if (rock && rock.active) document.getElementById('btn-tutorial-rock').style.display = 'block';
-
-            const wind = list.find(d => d.id === 'waker_of_winds');
-            if (wind && wind.active) document.getElementById('btn-tutorial-wind').style.display = 'block';
-
-            const thunder = list.find(d => d.id === 'tournament_of_thunder');
-            if (thunder && thunder.active) document.getElementById('btn-tutorial-thunder').style.display = 'block';
-
-            const champions = list.find(d => d.id === 'champions_of_chaos');
-            if (champions && champions.active) document.getElementById('btn-tutorial-chaos').style.display = 'block';
-
-            const faith = list.find(d => d.id === 'faith_of_fortune');
-            if (faith && faith.active) document.getElementById('btn-tutorial-faith').style.display = 'block';
-
-            const sickness = list.find(d => d.id === 'symphony_of_sickness');
-            if (sickness && sickness.active) document.getElementById('btn-tutorial-sickness').style.display = 'block';
-
-            const echos = list.find(d => d.id === 'echos_of_eternity');
-            if (echos && echos.active) document.getElementById('btn-tutorial-echos').style.display = 'block';
-
-            const deception = list.find(d => d.id === 'disciples_of_deception');
-            if (deception && deception.active) document.getElementById('btn-tutorial-deception').style.display = 'block';
-
-            const ruin = list.find(d => d.id === 'radiance_of_ruin');
-            if (ruin && ruin.active) document.getElementById('btn-tutorial-ruin').style.display = 'block';
+        // Chapters of DLCs that are switched on.
+        const list = window.dlcManager?.getDLCList() || [];
+        for (const [button, dlc] of Object.entries(DLC_CHAPTERS)) {
+            document.getElementById(button).style.display = list.some(d => d.id === dlc && d.active) ? '' : 'none';
         }
 
         Manual.showTab('basics');
@@ -1492,49 +1481,12 @@ const Manual = {
         Manual.state.activeTab = tabId;
         const data = Manual.content[tabId];
 
-        // Update Content
         const contentDiv = document.getElementById('tutorial-content');
         contentDiv.innerHTML = data.html;
+        fillIcons(contentDiv);
         contentDiv.scrollTop = 0; // Reset scroll
 
-        // Update Sidebar Buttons
-        const buttons = document.querySelectorAll('.tab-btn');
-        buttons.forEach(btn => {
-            btn.classList.remove('active');
-            if (btn.getAttribute('onclick').includes(tabId)) {
-                btn.classList.add('active');
-                btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-        });
-    },
-
-    // Controller Navigation
-    handleInput: function (gamepad) {
-        const tabs = Object.keys(this.content);
-        let currentIndex = tabs.indexOf(this.state.activeTab);
-
-        // Navigate Tabs (Up/Down)
-        if (gamepad.axes[1] < -0.5 && uiDebounce <= 0) { // Up
-            currentIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-            Manual.showTab(tabs[currentIndex]);
-            uiDebounce = 10;
-        } else if (gamepad.axes[1] > 0.5 && uiDebounce <= 0) { // Down
-            currentIndex = (currentIndex + 1) % tabs.length;
-            Manual.showTab(tabs[currentIndex]);
-            uiDebounce = 10;
-        }
-
-        // Scroll Content (Right Stick)
-        if (Math.abs(gamepad.axes[3]) > 0.1) {
-            const contentDiv = document.getElementById('tutorial-content');
-            contentDiv.scrollTop += gamepad.axes[3] * 10;
-        }
-
-        // Close (B Button)
-        if (gamepad.buttons[1].pressed && uiDebounce <= 0) { // B button
-            this.close();
-            uiDebounce = 20;
-        }
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tabId));
     }
 };
 

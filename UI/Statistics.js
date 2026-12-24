@@ -1,59 +1,41 @@
+import { fmt, openPage } from './menuKit.js';
+
 class StatisticsUI {
     openStatistics() {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('highscore-screen').style.display = 'flex';
+        openPage('highscore-screen');
 
-        const labels = {
-            missilesFired: "Missiles Fired",
-            timeSurvived: "Longest Run",
-            wavesCleared: "Max Waves",
-            damageTaken: "Damage Taken",
-            damageDealt: "Damage Dealt",
-            levelReached: "Max Level",
-            moneyGained: "Max Gold (Run)",
-            moneySpent: "Max Spent (Run)",
-            enemiesKilled: "Max Kills (Run)",
-            bossesKilled: "Max Bosses (Run)",
-            maxCombo: "Max Combo"
-        };
+        const { stats, global } = window.gameContext.saveData;
+        const time = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        const lifetime = this.calculateTotalTimeAndHeroes();
 
-        let html = `
-        <h2 style="color:#f1c40f;">BEST RUN RECORDS</h2>
-        <table class="stats-table">
-            <thead><tr><th>Statistic</th><th style="text-align:right">Best Record</th></tr></thead>
-            <tbody>`;
+        const records = [
+            ['Longest run', time(stats.timeSurvived || 0)],
+            ['Waves cleared', fmt(stats.wavesCleared)],
+            ['Level reached', fmt(stats.levelReached)],
+            ['Enemies killed', fmt(stats.enemiesKilled)],
+            ['Bosses killed', fmt(stats.bossesKilled)],
+            ['Best combo', fmt(stats.maxCombo)],
+            ['Damage dealt', fmt(stats.damageDealt)],
+            ['Damage taken', fmt(stats.damageTaken)],
+            ['Shots fired', fmt(stats.missilesFired)],
+            ['Gold gained', fmt(stats.moneyGained)],
+            ['Gold spent', fmt(stats.moneySpent)],
+        ];
+        const totals = [
+            ['Play time', lifetime.formattedTime],
+            ['Runs', fmt(global.totalGames)],
+            ['Highest wave', fmt(global.maxWave)],
+            ['Enemies killed', fmt(global.totalKills)],
+            ['Bosses killed', fmt(global.totalBosses)],
+            ['Damage dealt', fmt(global.totalDamage)],
+            ['Gold in the void shop', fmt(global.totalGold)],
+            ['Most played hero', lifetime.mostPlayed],
+            ['Least played hero', lifetime.leastPlayed],
+        ];
+        const table = (title, rows) => `<section><h2 class="m-h2">${title}</h2><table class="m-table">${
+            rows.map(([name, value]) => `<tr class="stat-row"><td>${name}</td><td>${value}</td></tr>`).join('')}</table></section>`;
+        document.getElementById('highscore-content').innerHTML = table('Best in a single run', records) + table('All runs together', totals);
 
-        // 1. Best Run Stats
-        for (const key in labels) {
-            let val = window.gameContext.saveData.stats[key] || 0;
-            if (key === 'timeSurvived') {
-                val = `${Math.floor(val / 60)}:${(val % 60).toString().padStart(2, '0')}`;
-            }
-            html += `<tr class="stat-row"><td>${labels[key]}</td><td class="stats-val">${val}</td></tr>`;
-        }
-        html += `</tbody></table>`;
-
-        // 2. Lifetime Totals
-        const timeAndHero = this.calculateTotalTimeAndHeroes();
-
-        html += `
-        <h2 style="color:#3498db;">LIFETIME TOTALS</h2>
-        <table class="stats-table">
-            <thead><tr><th>Statistic</th><th style="text-align:right">Total</th></tr></thead>
-            <tbody>
-                <tr class="stat-row"><td>Total Play Time</td><td class="stats-val" style="color:#2ecc71">${timeAndHero.formattedTime}</td></tr>
-                <tr class="stat-row"><td>Most Favorite Hero</td><td class="stats-val" style="color:#f1c40f">${timeAndHero.mostPlayed}</td></tr>
-                <tr class="stat-row"><td>Least Favorite Hero</td><td class="stats-val" style="color:#e74c3c">${timeAndHero.leastPlayed}</td></tr>
-                <tr class="stat-row"><td>Total Games Played</td><td class="stats-val" style="color:#fff">${window.gameContext.saveData.global.totalGames || 0}</td></tr>
-                <tr class="stat-row"><td>Total Kills</td><td class="stats-val" style="color:#3498db">${window.gameContext.saveData.global.totalKills}</td></tr>
-                <tr class="stat-row"><td>Total Gold Collected</td><td class="stats-val" style="color:#f1c40f">${window.gameContext.saveData.global.totalGold}</td></tr>
-                <tr class="stat-row"><td>Total Bosses Slain</td><td class="stats-val" style="color:#e74c3c">${window.gameContext.saveData.global.totalBosses}</td></tr>
-                <tr class="stat-row"><td>Total Damage Dealt</td><td class="stats-val" style="color:#9b59b6">${(window.gameContext.saveData.global.totalDamage / 1000000).toFixed(2)}M</td></tr>
-                <tr class="stat-row"><td>Highest Wave Ever</td><td class="stats-val" style="color:#2ecc71">${window.gameContext.saveData.global.maxWave}</td></tr>
-            </tbody>
-        </table>`;
-
-        document.getElementById('highscore-content').innerHTML = html;
         if (window.setUIState) window.setUIState('HIGHSCORE');
     }
 

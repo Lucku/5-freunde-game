@@ -4,6 +4,8 @@
 
 import { drawHeroSprite } from './Utils.js';
 import { WorkshopPanel } from './UI/WorkshopPanel.js'; // Was window.WorkshopPanel
+import { drawMenuIcon } from './UI/menuIcons.js';
+import { BASE_HERO_STATS } from './Constants.js';
 
 const GLOBAL_EMOTES = [
     { key: '1', label: 'Wave',  emoji: '👋' },
@@ -21,7 +23,7 @@ const HERO_COLORS = {
 };
 
 function getHeroColor(type) {
-    return HERO_COLORS[type] || '#f1c40f';
+    return HERO_COLORS[type] || BASE_HERO_STATS[type]?.color || '#f1c40f';
 }
 
 // Hero list for the in-scene selector (mirrors the hidden-set in OnlineLobby)
@@ -486,10 +488,9 @@ class GlobalLobbyScene {
         ctx.strokeStyle = color + '88';
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.roundRect(x, y, 54, 40, 8); ctx.fill(); ctx.stroke();
-        ctx.font = '18px Arial';
         ctx.textAlign = 'center';
-        const emoji = (typeof _HERO_EMOJI !== 'undefined' && _HERO_EMOJI[hero]) || '⚔️';
-        ctx.fillText(emoji, x + 27, y + 25);
+        ctx.fillStyle = '#fff';
+        drawMenuIcon(ctx, hero, x + 27, y + 17, 20);
         ctx.font = 'bold 9px Arial';
         ctx.fillStyle = 'rgba(255,255,255,0.4)';
         const heroHint = window.inputManager?.lastInputType === 'GAMEPAD' ? '[Y]' : '[TAB]';
@@ -665,11 +666,9 @@ class GlobalLobbyScene {
             ctx.lineWidth = isSelected ? 2.5 : 1;
             ctx.beginPath(); ctx.roundRect(x, startY, slotW, slotH, 10); ctx.fill(); ctx.stroke();
 
-            const emoji = (typeof _HERO_EMOJI !== 'undefined' && _HERO_EMOJI[h]) || '⚔️';
-            ctx.font = '24px Arial';
             ctx.textAlign = 'center';
             ctx.fillStyle = '#fff';
-            ctx.fillText(emoji, x + slotW / 2, startY + 36);
+            drawMenuIcon(ctx, h, x + slotW / 2, startY + 27, 26);
             ctx.font = isSelected ? 'bold 10px Arial' : '10px Arial';
             ctx.fillStyle = isSelected ? color : 'rgba(255,255,255,0.6)';
             ctx.fillText(h.toUpperCase(), x + slotW / 2, startY + 56);

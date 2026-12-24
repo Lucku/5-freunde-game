@@ -239,9 +239,9 @@ const TOURNAMENT_OF_THUNDER = {
     injectAltar: function () {
         if (typeof ALTAR_TREE !== 'undefined') {
             ALTAR_TREE['lightning'] = [
-                { id: 'l1', req: 1, type: 'stat', stat: 'cooldown', val: 0.9, desc: 'Lightning Strike Cooldown -10%' },
-                { id: 'l2', req: 3, type: 'stat', stat: 'chains', val: 2.0, desc: 'Chain Lightning +2 Bounces' },
-                { id: 'l3', req: 5, type: 'unique', desc: 'Thunder Lord: Attacks have 20% chance to stun' }
+                { id: 'lg1', req: 1, type: 'stat', stat: 'cooldown', val: 0.9, desc: 'Lightning Strike Cooldown -10%' },
+                { id: 'lg2', req: 3, type: 'stat', stat: 'chains', val: 2.0, desc: 'Chain Lightning +2 Bounces' },
+                { id: 'lg3', req: 5, type: 'unique', desc: 'Thunder Lord: Attacks have 20% chance to stun' }
             ];
 
             // CONVERGENCES

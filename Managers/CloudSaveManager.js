@@ -1,5 +1,6 @@
 // Explicit import replaces bare-name `SaveManager` global read.
 import { SaveManager } from './SaveManager.js';
+import { setStatusLine } from '../UI/menuKit.js';
 
 class CloudSaveManager {
     static _syncing = false;
@@ -219,6 +220,7 @@ class CloudSaveManager {
             return;
         }
 
+        SaveManager._migrate(data); // saving stamps the current version
         const def = window._defaultSaveData || {};
         const merged = { ...def, ...data, global: { ...(def.global || {}), ...data.global } };
         if (!merged.story) merged.story = { unlockedChapters: [], enabled: true };
@@ -249,7 +251,7 @@ class CloudSaveManager {
 
     static _metaLine(meta) {
         if (!meta) return '—';
-        return `Wave ${meta.maxWave} · ${meta.unlockedHeroes} heroes · ${meta.totalKills.toLocaleString()} kills · ${meta.metaPoints} meta pts`;
+        return `Wave ${meta.maxWave}, ${meta.unlockedHeroes} heroes, ${meta.totalKills.toLocaleString()} kills, ${meta.metaPoints} meta pts`;
     }
 
     static _showConflictModal(cloudSavedAt, cloudMeta, localMeta) {
@@ -288,7 +290,7 @@ class CloudSaveManager {
         const passInput = document.getElementById('cloud-password');
         if (passInput) passInput.value = '';
         const statusEl = document.getElementById('cloud-login-status');
-        if (statusEl) { statusEl.textContent = ''; statusEl.style.color = '#aaa'; }
+        setStatusLine(statusEl, '');
         modal.style.display = 'flex';
         // Track previous UI state so we can restore it on close
         this._prevUIState = window.uiState || 'MENU';
@@ -308,10 +310,10 @@ class CloudSaveManager {
         const statusEl = document.getElementById('cloud-login-status');
 
         if (!username || !password) {
-            if (statusEl) { statusEl.textContent = 'Please fill in username and password.'; statusEl.style.color = '#ff7777'; }
+            setStatusLine(statusEl, 'Please fill in username and password.', 'is-bad');
             return;
         }
-        if (statusEl) { statusEl.textContent = isRegister ? 'Creating account…' : 'Logging in…'; statusEl.style.color = '#aaa'; }
+        setStatusLine(statusEl, isRegister ? 'Creating account…' : 'Signing in…');
 
         try {
             if (isRegister) {
@@ -319,14 +321,14 @@ class CloudSaveManager {
             } else {
                 await this.login(username, password);
             }
-            if (statusEl) { statusEl.textContent = `Logged in as ${this._account().username}`; statusEl.style.color = '#77ff88'; }
+            setStatusLine(statusEl, `Signed in as ${this._account().username}`, 'is-good');
             setTimeout(() => {
                 this.hideLoginModal();
                 if (typeof updateOptionButtons === 'function') updateOptionButtons();
                 if (typeof updateMenuAccountBadge === 'function') updateMenuAccountBadge();
             }, 700);
         } catch (e) {
-            if (statusEl) { statusEl.textContent = e.message; statusEl.style.color = '#ff7777'; }
+            setStatusLine(statusEl, e.message, 'is-bad');
         }
     }
 }

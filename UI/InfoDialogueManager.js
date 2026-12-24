@@ -1,3 +1,5 @@
+import { menuIcon } from './menuIcons.js';
+
 class InfoDialogueManager {
     constructor() {
         this._queue = [];
@@ -58,13 +60,10 @@ class InfoDialogueManager {
     _render() {
         document.getElementById('info-dialogue-title').textContent = this._current.title;
         document.getElementById('info-dialogue-body').innerHTML = this._current.body;
-        const checkboxRow = document.getElementById('info-dialogue-checkbox-row');
-        if (this._current.checkboxLabel) {
-            checkboxRow.style.display = 'flex';
-            document.getElementById('info-dialogue-checkbox-label').textContent = this._current.checkboxLabel;
-        } else {
-            checkboxRow.style.display = 'none';
-        }
+        document.getElementById('info-dialogue-body').scrollTop = 0;
+        const checkbox = document.getElementById('info-dialogue-checkbox');
+        checkbox.textContent = this._current.checkboxLabel || '';
+        checkbox.hidden = !this._current.checkboxLabel;
         this._updateCheckbox();
     }
 
@@ -74,12 +73,7 @@ class InfoDialogueManager {
     }
 
     _updateCheckbox() {
-        const btn = document.getElementById('info-dialogue-checkbox-btn');
-        if (!btn) return;
-        const checked = this._dontShowAgain;
-        btn.textContent = checked ? '☑' : '☐';
-        btn.style.borderColor = checked ? '#f1c40f' : '#666';
-        btn.style.color = checked ? '#f1c40f' : '#888';
+        document.getElementById('info-dialogue-checkbox')?.setAttribute('aria-checked', this._dontShowAgain);
     }
 
     showNow(title, body, returnState = 'MENU') {
@@ -131,78 +125,70 @@ window.infoDialogueManager = new InfoDialogueManager();
 
 // ── Built-in dialogues ────────────────────────────────────────────────────────
 
+const ULTIMATES = [
+    ['fire', 'Fire', 'Inferno Incarnate'], ['water', 'Water', 'Ocean Form'], ['ice', 'Ice', 'Absolute Zero'],
+    ['plant', 'Plant', 'Ancient Grove'], ['metal', 'Metal', 'Iron Fortress'], ['lightning', 'Lightning', 'Absolute Discharge'],
+    ['gravity', 'Gravity', 'Dark Star'], ['void', 'Void', 'System Collapse'], ['spirit', 'Spirit', 'Divine Radiance'],
+    ['chance', 'Chance', 'All In'], ['air', 'Air', 'Storm Incarnate'], ['sound', 'Sound', 'Grand Finale'],
+    ['poison', 'Poison', 'Pandemic Protocol'],
+];
+
 infoDialogueManager.register({
     id: 'patch_notes_1_1_0',
-    title: '✦ VERSION 1.1.0 — PATCH NOTES ✦',
+    title: 'Version 1.1.0 patch notes',
     body: `
-        <div style="line-height:1.7; font-size:13px;">
-            <div style="color:#f1c40f; font-size:11px; letter-spacing:0.12em; margin-bottom:10px;">APRIL 2026</div>
-
-            <div style="color:#e0c97f; font-weight:bold; margin-bottom:4px;">ULTIMATE FORMS</div>
-            <div style="color:rgba(255,255,255,0.75); margin-bottom:12px;">
-                Every hero now has a unique <strong>Level 10 Ultimate</strong>. When you reach level 10, pick the transform card to unleash it:
-                <br>🔥 Fire — <em>Inferno Incarnate</em> &nbsp;|&nbsp; 💧 Water — <em>Ocean Form</em> &nbsp;|&nbsp; ❄️ Ice — <em>Absolute Zero</em>
-                <br>🌿 Plant — <em>Ancient Grove</em> &nbsp;|&nbsp; ⚙️ Metal — <em>Iron Fortress</em> &nbsp;|&nbsp; ⚡ Lightning — <em>Absolute Discharge</em>
-                <br>🌀 Gravity — <em>Dark Star</em> &nbsp;|&nbsp; ☯️ Void — <em>System Collapse</em> &nbsp;|&nbsp; ✨ Spirit — <em>Divine Radiance</em>
-                <br>🎲 Chance — <em>All In</em> &nbsp;|&nbsp; 🌪️ Air — <em>Storm Incarnate</em> &nbsp;|&nbsp; 🎵 Sound — <em>Grand Finale</em>
-                <br>☠️ Poison — <em>Pandemic Protocol</em>
-            </div>
-
-            <div style="color:#e0c97f; font-weight:bold; margin-bottom:4px;">GAME FEEL</div>
-            <div style="color:rgba(255,255,255,0.75); margin-bottom:12px;">
-                • Hit flash on every enemy hit &nbsp;·&nbsp; directional death burst on kill<br>
-                • Hit stop on heavy melee &amp; crits for satisfying impact<br>
-                • Combo milestone animation at ×10 / ×25 / ×50 / ×100<br>
-                • Low-HP heartbeat pulse on health bar &amp; screen vignette<br>
-                • Poison-stacked enemies now show a visible toxic glow
-            </div>
-
-            <div style="color:#e0c97f; font-weight:bold; margin-bottom:4px;">BUG FIXES</div>
-            <div style="color:rgba(255,255,255,0.75);">
-                • Void Hero ultimate (ENTROPY) now works correctly<br>
-                • Void biome obstacles now render with the correct cyberpunk style<br>
-                • Void special icon now shows 👻 as intended<br>
-                • Memory shards now glow in each hero's correct color<br>
-                • Time &amp; Love heroes now appear in correct colors in the Museum<br>
-                • Hero voice lines are now clearly audible over music<br>
-                • DLC menu no longer plays the battle theme
-            </div>
-        </div>
+        <p class="m-note">April 2026</p>
+        <h3>Ultimate forms</h3>
+        <p>Every hero now has a unique <strong>Level 10 Ultimate</strong>. When you reach level 10, pick the transform card to unleash it:</p>
+        <ul class="ultimates">${ULTIMATES.map(([icon, hero, name]) => `<li>${menuIcon(icon)}<span>${hero}: <em>${name}</em></span></li>`).join('')}</ul>
+        <h3>Game feel</h3>
+        <ul>
+            <li>Hit flash on every enemy hit, directional death burst on kill</li>
+            <li>Hit stop on heavy melee &amp; crits for satisfying impact</li>
+            <li>Combo milestone animation at ×10 / ×25 / ×50 / ×100</li>
+            <li>Low-HP heartbeat pulse on health bar &amp; screen vignette</li>
+            <li>Poison-stacked enemies now show a visible toxic glow</li>
+        </ul>
+        <h3>Bug fixes</h3>
+        <ul>
+            <li>Void Hero ultimate (ENTROPY) now works correctly</li>
+            <li>Void biome obstacles now render with the correct cyberpunk style</li>
+            <li>Void special icon now shows 👻 as intended</li>
+            <li>Memory shards now glow in each hero's correct color</li>
+            <li>Time &amp; Love heroes now appear in correct colors in the Museum</li>
+            <li>Hero voice lines are now clearly audible over music</li>
+            <li>DLC menu no longer plays the battle theme</li>
+        </ul>
     `,
     checkboxLabel: "Don't show this again"
 });
 
 infoDialogueManager.register({
     id: 'dlc_available_v1',
-    title: '✦ DLCS AVAILABLE ✦',
-    body: 'New DLC expansions are waiting in the <strong>DLCs</strong> section of the main menu.<br><br>Each expansion adds a new hero, biome, enemies, and story chapter. Head to <strong>DLCs</strong> to enable them.',
+    title: 'DLCs available',
+    body: `
+        <p>New DLC expansions are waiting in the <strong>DLCs</strong> section of the main menu.</p>
+        <p>Each expansion adds a new hero, biome, enemies, and story chapter. Head to <strong>DLCs</strong> to enable them.</p>
+    `,
     checkboxLabel: "Don't show this again"
 });
 
 infoDialogueManager.register({
     id: 'cloud_save_v1',
-    title: '☁ CLOUD SAVE',
+    title: 'Cloud save',
     body: `
-        <div style="line-height:1.75; font-size:13px; color:rgba(255,255,255,0.78);">
-            Your progress can now be synced across devices using a personal cloud save server.
-            <br><br>
-            <div style="color:#5dade2; font-weight:bold; margin-bottom:4px;">HOW IT WORKS</div>
-            Run the included server on any machine on your network — a Raspberry Pi works great.
-            Once it's up, head to <strong>Options → Cloud Save</strong>, enter the server address,
-            create an account, and turn on <strong>Cloud Sync</strong>.
-            <br><br>
-            From that point on your save is uploaded automatically after every game and loaded
-            fresh each time you start — on any device that can reach the server.
-            <br><br>
-            <div style="color:#5dade2; font-weight:bold; margin-bottom:4px;">CONFLICT HANDLING</div>
-            If saves on two devices have diverged, the game will ask you which version to keep
-            before the menu loads. The other copy is overwritten, so you're always in control.
-            <br><br>
-            <div style="color:rgba(255,255,255,0.4); font-size:11px;">
-                The server files are in the <em>server/</em> folder of the game directory.
-                See <em>server/README.md</em> for setup instructions.
-            </div>
-        </div>
+        <p>Your progress can now be synced across devices using a personal cloud save server.</p>
+        <h3>How it works</h3>
+        <p>Run the included server on any machine on your network — a Raspberry Pi works great.
+            Once it's up, head to <strong>Options → Server &amp; account</strong>, enter the server address,
+            create an account, and turn on <strong>Cloud sync</strong> under <strong>Cloud save</strong>.</p>
+        <p>From that point on your save is uploaded automatically after every game and loaded
+            fresh each time you start — on any device that can reach the server.</p>
+        <h3>Conflict handling</h3>
+        <p>If saves on two devices have diverged, the game will ask you which version to keep
+            before the menu loads. The other copy is overwritten, so you're always in control.</p>
+        <p class="m-note">The server files are in the <em>server/</em> folder of the game directory.
+            See <em>server/README.md</em> for setup instructions.</p>
     `,
     checkboxLabel: "Don't show this again"
 });

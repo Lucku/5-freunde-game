@@ -528,9 +528,9 @@ const ECHOS_OF_ETERNITY = {
             { id: 'cl2', req: { love: 5, ice: 5 }, type: 'mutation', name: 'Frozen Heart', desc: 'Heart Arrows freeze enemies briefly instead of charming them' },
             { id: 'cl3', req: { love: 5, lightning: 5 }, type: 'mutation', name: 'Charged Connection', desc: 'Resonance links also fire chain lightning between linked enemies' },
             { id: 'cl4', req: { love: 5, void: 5 }, type: 'mutation', name: 'Void Bond', desc: 'Emotional Resonance creates an unstable link that pulls linked enemies toward each other' },
-            { id: 'cl5', req: { love: 5, plant: 5 }, type: 'mutation', name: 'Growing Bond', desc: 'Love Companion also occasionally drops a healing flower on the ground' },
+            { id: 'cl5', req: { love: 5, plant: 5 }, type: 'mutation', name: 'Growing Bond', desc: 'Love Companion also drops a flower every 4s that heals whoever picks it up' },
             { id: 'cl6', req: { love: 5, gravity: 5 }, type: 'mutation', name: 'Gravity of Love', desc: 'Embrace pulls enemies twice as far and roots them briefly after landing' },
-            { id: 'cl7', req: { love: 5, time: 5 }, type: 'mutation', name: 'Timeless Love', desc: 'Charmed enemies stay charmed even after Time hero uses Chrono Strike on them' },
+            { id: 'cl7', req: { love: 5, time: 5 }, type: 'mutation', name: 'Timeless Love', desc: 'Charms last 30% longer, and Chrono Strike restarts them' },
         ];
 
         if (ALTAR_TREE.convergence) {
@@ -638,15 +638,6 @@ const ECHOS_OF_ETERNITY = {
                         });
                     }
                 }
-            };
-        }
-
-        // Memory shard color for love
-        if (typeof MemoryShard !== 'undefined') {
-            const orig2 = MemoryShard.prototype.getColorByType;
-            MemoryShard.prototype.getColorByType = function (type) {
-                if (type === 'love') return '#ff6b9d';
-                return orig2.call(this, type);
             };
         }
 

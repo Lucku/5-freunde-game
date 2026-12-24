@@ -3,8 +3,10 @@ import { FloatingText } from '../../Entities/FloatingText.js';
 import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 
+import { runState } from '../../RunState.js';
 import { cachedRadial, drawHeroSprite } from '../../Utils.js';
 import { viewNow } from '../../core/viewClock.js';
+import { heroInPlay, runeHolder, sap } from '../../core/systems/statusEffects.js';
 
 // Echos of Eternity — Time Hero Logic  (Phase 2)
 //
@@ -50,13 +52,17 @@ class TimeHero {
         player.paradoxTimer = 0;
         player._paradoxBackup = null;  // { damageMultiplier, speedMultiplier }
 
-        // Override base stats
-        player.stats.speed = 4.2;
-        player.stats.rangeCd = 28;
-        player.stats.meleeCd = 90;
 
         // Attach hooks
         player.customUpdate = (dx, dy, world) => TimeHero.update(player, dx, dy, world);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            chronoEnergy: 1, timelineBurden: 1, paradoxActive: true, paradoxTimer: 'timer',
+            _fractureBoostActive: true, _fractureBoostTimer: 'timer',
+            fractureShadows: [['~x', '~y', 'radius', '-life', 'maxLife', 'hp', 'maxHp']],
+            activeEchoes: [['~x', '~y', '-life', 'maxLife']],
+        };
+        player.ownView = { fractureShadows: player.netView.fractureShadows, chronoEnergy: 1 };
         player.customDraw = (ctx) => TimeHero.draw(player, ctx);
         player.customSpecial = (world) => TimeHero.useSpecial(player, world);
         player.melee = (world) => TimeHero.melee(player, world);
@@ -83,9 +89,9 @@ class TimeHero {
         player._mutCt2 = has('ct2');  // Time Dilation: Chrono Strike creates gravity well
         player._mutCt3 = has('ct3');  // Burning Moment: slowed enemies take fire DOT
         player._mutCt4 = has('ct4');  // Frozen Timeline: Chrono Strike freezes instead of slowing
-        player._mutCt5 = has('ct5');  // Void Echo: echo bolts deal bonus void damage
-        player._mutCt6 = has('ct6');  // Stone Moment: Chrono Strike also briefly freezes (roots)
-        player._mutCt7 = has('ct7');  // Temporal Gust: echo bolts slower but double range
+        player._mutCt5 = has('ct5');  // Void Echo: stronger echo bolts, enemies hit deal 15 % less
+        player._mutCt6 = has('ct6');  // Stone Moment: Chrono Strike and Timeline Fracture root
+        player._mutCt7 = has('ct7');  // Temporal Gust: echoes drift to enemies, double range
         if (player._mutCt1) player._delayedLightnings = [];
         if (player._mutCt2) player._gravWells = [];
     }
@@ -110,29 +116,33 @@ class TimeHero {
         player.activeEchoes = player.activeEchoes.filter(e => {
             e.life--;
             e.fireCd--;
-            if (e.fireCd <= 0 && enemies && enemies.length > 0) {
-                let nearest = null, bestDist = 320;
+            const gust = player._mutCt7; // Temporal Gust: seeks enemies, twice the range
+            if ((e.fireCd <= 0 || gust) && enemies && enemies.length > 0) {
+                let nearest = null, bestDist = gust ? 640 : 320;
                 for (const en of enemies) {
                     const d = Math.hypot(en.x - e.x, en.y - e.y);
                     if (d < bestDist) { nearest = en; bestDist = d; }
                 }
+                if (gust && nearest && bestDist > 80) {
+                    e.x += (nearest.x - e.x) / bestDist;
+                    e.y += (nearest.y - e.y) / bestDist;
+                }
+                if (e.fireCd > 0) return e.life > 0;
                 if (nearest && typeof Projectile !== 'undefined') {
                     const a = Math.atan2(nearest.y - e.y, nearest.x - e.x);
-                    // ct7 Temporal Gust: echo moves at half speed (double range)
-                    const projSpd = player._mutCt7 ? eSpd * 0.5 : eSpd;
                     // ct5 Void Echo: bonus damage + purple void color
                     const projDmg = player._mutCt5 ? echoFireDmg * 1.4 : echoFireDmg;
                     const projColor = player._mutCt5 ? '#9b59b6' : '#c8aa6e';
                     const echoProj = Projectile.acquire(
                         e.x, e.y,
-                        { x: Math.cos(a) * projSpd, y: Math.sin(a) * projSpd },
+                        { x: Math.cos(a) * eSpd, y: Math.sin(a) * eSpd },
                         projDmg, projColor, 5, 'player', 0, false
                     );
-                    // ct1 Delayed Lightning: schedule chain lightning at hit position
-                    if (player._mutCt1) {
+                    if (player._mutCt1 || player._mutCt5) {
                         echoProj.onHit = (enemy) => {
-                            player._delayedLightnings = player._delayedLightnings || [];
-                            player._delayedLightnings.push({ x: enemy.x, y: enemy.y, timer: 120 });
+                            // ct1 Delayed Lightning: schedule chain lightning at hit position
+                            if (player._mutCt1) player._delayedLightnings.push({ x: enemy.x, y: enemy.y, timer: 120 });
+                            if (player._mutCt5) sap(enemy); // ct5 Void Echo
                         };
                     }
                     projectiles.push(echoProj);
@@ -141,14 +151,13 @@ class TimeHero {
                         saveData.global.echo_shots = (saveData.global.echo_shots || 0) + 1;
                     }
                 }
-                // ct7 Temporal Gust: echo fires less often (trades rate for range)
-                e.fireCd = player._mutCt7 ? 150 : 75;
+                e.fireCd = 75;
             }
             return e.life > 0;
         });
 
         // 3. Auto-spawn fracture shadows based on fracture level
-        if (fl > 0 && enemies && enemies.length > 0) {
+        if (fl > 0 && enemies && enemies.length > 0 && !runState.isOnlineGuest) {
             player._fractureShadowTimer--;
             if (player._fractureShadowTimer <= 0) {
                 const interval = Math.max(120, 550 - fl * 85); // level 1→465f … level 5→125f
@@ -160,9 +169,9 @@ class TimeHero {
             }
         }
 
-        // 4. Update fracture shadows
+        // 4. Update fracture shadows (online the server does: player.ownView)
         const shadowFireDmg = 8 + fl * 7;
-        player.fractureShadows = player.fractureShadows.filter(shadow => {
+        if (!runState.isOnlineGuest) player.fractureShadows = player.fractureShadows.filter(shadow => {
             // Move toward player
             const ang = Math.atan2(player.y - shadow.y, player.x - shadow.x);
             shadow.x += Math.cos(ang) * shadow.speed;
@@ -324,7 +333,7 @@ class TimeHero {
 
     // ─── Fracture shadow helpers ──────────────────────────────────────────────
     static _spawnFractureShadow(player) {
-        if (typeof enemies === 'undefined' || enemies.length === 0) return;
+        if (typeof enemies === 'undefined' || enemies.length === 0 || runState.isOnlineGuest) return;
         const fl = Math.floor((player.timelineBurden || 0) / 20);
         const src = enemies[Math.floor(Math.random() * enemies.length)];
 
@@ -454,9 +463,11 @@ class TimeHero {
                         }
                         e._timeSlowTimer = slowDur;
                     }
-                    // ct6 Stone Moment: brief freeze (root — no knockback) on top of slow
-                    if (player._mutCt6) {
-                        e.frozenTimer = Math.max(e.frozenTimer || 0, 45);
+                    if (player._mutCt6) TimeHero._root(e);
+                    // cl7 Timeless Love: a charm starts over
+                    if (e._loveCharmed > 0 && runeHolder('cl7')) {
+                        e._loveCharmed = Math.max(e._loveCharmed, e._loveCharmFull);
+                        e.frozenTimer = Math.max(e.frozenTimer || 0, e._loveCharmFull);
                     }
                     // Count toward objective
                     if (typeof window._timeObjectiveHit !== 'undefined') window._timeObjectiveHit++;
@@ -496,6 +507,9 @@ class TimeHero {
         }
 
         if (typeof createExplosion === 'function') createExplosion(player.x, player.y, '#c8aa6e');
+        // Eternal Mask: Light gets 5 Integrity back per enemy hit
+        const light = hitCount > 0 && runeHolder('cv_ror_lit_time') && heroInPlay('light');
+        if (light && !light.civilianForm) light.integrity = Math.min(light.maxIntegrity, light.integrity + 5 * hitCount);
         if (hitCount > 0) {
             const gainMult = player.stats.chronoGainMult || 1;
             player.chronoEnergy = Math.min(100, player.chronoEnergy + 14 * Math.min(hitCount, 3) * gainMult);
@@ -506,6 +520,11 @@ class TimeHero {
 
         player.meleeCooldown = player.stats.meleeCd * (player.cooldownMultiplier || 1);
         if (typeof audioManager !== 'undefined') audioManager.play('melee_time');
+    }
+
+    // ct6 Stone Moment: rooted for 0.75 s, by Chrono Strike and Timeline Fracture
+    static _root(e) {
+        e.frozenTimer = Math.max(e.frozenTimer || 0, 45);
     }
 
     // ─── Special — Timeline Fracture ─────────────────────────────────────────
@@ -522,6 +541,7 @@ class TimeHero {
                     e._timeSlowed = true;
                 }
                 e._timeSlowTimer = 180;
+                if (player._mutCt6) TimeHero._root(e);
             });
         }
 

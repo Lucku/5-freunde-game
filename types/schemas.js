@@ -272,6 +272,7 @@
  * @property {boolean} crashReportsEnabled
  * @property {boolean} telemetryEnabled
  * @property {boolean} telemetryConsentSeen
+ * @property {number}  telemetryConsentVersion
  * @property {string|null} telemetryInstanceId
  * @property {string|null} lastSeenVersion
  * @property {boolean} minimapEnabled

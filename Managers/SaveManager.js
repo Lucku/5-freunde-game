@@ -1,3 +1,5 @@
+import { showMessage } from '../UI/dialog.js';
+
 /**
  * Persisted save management — HMAC-signed encode/decode, ring-buffer backups,
  * schema migrations. Top-level shape is documented in `types/schemas.js` as
@@ -23,7 +25,7 @@ class SaveManager {
 
     // Schema version. Bump when adding a migration that changes structure.
     // Saves without a `version` field are treated as v0 (pre-migration era).
-    static SCHEMA_VERSION = 1;
+    static SCHEMA_VERSION = 2;
 
     // Sequential migrations applied on load when stored version < SCHEMA_VERSION.
     // Each entry: { from, to, fn(data) -> data }. Pure transforms only; do not
@@ -35,6 +37,26 @@ class SaveManager {
                 // v0 → v1: stamp version field on legacy saves. Defensive merge in
                 // loadGame backfills missing top-level keys (story, altar, weekly),
                 // so no structural changes are needed here.
+                return data;
+            }
+        },
+        {
+            from: 1, to: 2, fn(data) {
+                // v1 → v2: Plant and Psycho shared the rune ids p1–p3, Love and
+                // Lightning l1–l3, so one switch turned on both. Psycho now has
+                // py1–py3 and Lightning lg1–lg3. A rune that was on stays on for
+                // each of the two heroes that has earned it.
+                const active = data.altar && data.altar.active;
+                if (!Array.isArray(active)) return data;
+                const earned = (hero, level) => ((data[hero] && data[hero].prestige) || 0) >= level;
+                const split = (id) => {
+                    const m = /^([pl])([123])$/.exec(id);
+                    if (!m) return [id];
+                    const level = m[2] * 2 - 1; // runes 1, 2, 3 need hard mode 1, 3, 5
+                    const [oldHero, newHero, prefix] = m[1] === 'p' ? ['plant', 'psycho', 'py'] : ['love', 'lightning', 'lg'];
+                    return [...(earned(oldHero, level) ? [id] : []), ...(earned(newHero, level) ? [prefix + m[2]] : [])];
+                };
+                data.altar.active = active.flatMap(split);
                 return data;
             }
         }
@@ -486,13 +508,13 @@ class SaveManager {
                 // required `json.unlocks`, which never existed, so every export
                 // failed to re-import.
                 if (json.global && json.metaUpgrades) {
-                    callback(json);
+                    callback(SaveManager._migrate(json)); // saving stamps the current version
                 } else {
-                    alert('Invalid save file format!');
+                    showMessage('Invalid save file', 'This file is not a 5 Freunde save.');
                 }
             } catch (err) {
                 console.error(err);
-                alert('Failed to parse save file.');
+                showMessage('Failed to read save file', 'The file may be damaged.');
             }
         };
         reader.readAsText(file);

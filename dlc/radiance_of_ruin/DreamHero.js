@@ -1,5 +1,8 @@
 // Explicit renderer imports (was: window-shim lookup).
-import { Enemy } from '../../Enemy.js';
+import { runState } from '../../RunState.js';
+import {
+    applyDrowsy, clearDrowsy, daze, doom, dreaming, drowsyStacks, harm, hasRune, heroInPlay, playersInPlay, runeHolder, slow,
+} from '../../core/systems/statusEffects.js';
 
 // Dream Hero Logic — Radiance of Ruin
 // Color: Twilight Indigo (#5a3e9e)
@@ -113,7 +116,8 @@ window.HERO_LOGIC['dream'] = {
         player.lucidity            = 0;
         player.lucidityRegenBonus  = player.stats.lucidityRegenBonus || 0;
         player.lucidityCostMult    = player.stats.lucidityCostMult || 1;
-        player.dreamscapeRadiusMult = player.stats.dreamscapeRadiusMult || 1;
+        player.dreamscapeRadiusMult = (player.stats.dreamscapeRadiusMult || 1) * (hasRune(player, 'dr2') ? 1.25 : 1);
+        if (hasRune(player, 'dr1')) player.cooldownMultiplier *= 0.9;
         player.dreamscapeDurationBonus = 0;
         player.drowsySlowBonus     = player.stats.drowsySlowBonus || 0;
         player.drowsyDurationBonus = player.stats.drowsyDurationBonus || 0;
@@ -126,7 +130,7 @@ window.HERO_LOGIC['dream'] = {
         player.longSleepExecuteTimer = 0;
 
         // Lucid Step (once-per-wave revive phase)
-        player.lucidStepUsed       = false;
+        player.lucidStepsUsed      = 0;
         player.lucidStepPhase      = false;
         player.lucidStepTimer      = 0;
 
@@ -168,8 +172,7 @@ window.HERO_LOGIC['dream'] = {
                     _w.enemies.forEach(e => {
                         if (e.hp <= 0) return;
                         if (Math.hypot(e.x - player.x, e.y - player.y) < (player.meleeRange || 100)) {
-                            e._dreamDrowsy = Math.min(5, (e._dreamDrowsy || 0) + 1);
-                            e._dreamDrowsyTimer = 120 + (player.drowsyDurationBonus || 0); // 2s + bonus
+                            applyDrowsy(e, player);
                             player.lucidity = Math.min(player.maxLucidity, player.lucidity + 1);
                         }
                     });
@@ -188,40 +191,37 @@ window.HERO_LOGIC['dream'] = {
             }
         };
 
-        // Hook takeDamage — Lucidity drain + Lucid Step lethal-save
-        const origTakeDamage = player.takeDamage ? player.takeDamage.bind(player) : null;
-        if (origTakeDamage) {
-            player.takeDamage = function (amount, ...args) {
-                if (player.lucidStepPhase) return; // untargetable
-                // Compute what the resulting HP would be
-                const hpBefore = player.hp;
-                const reduced  = (typeof amount === 'number') ? amount * (1 - (player.damageReduction || 0)) : 0;
-                const wouldBe  = hpBefore - reduced;
-                if (wouldBe <= 0 && !player.lucidStepUsed) {
-                    // Trigger Lucid Step instead
-                    player.lucidStepUsed  = true;
-                    player.lucidStepPhase = true;
-                    player.lucidStepTimer = 180; // 3s
-                    player.hp = 1;
-                    if (typeof audioManager !== 'undefined') audioManager.play('lucid_step_phase');
-                    if (typeof showNotification === 'function') showNotification("LUCID STEP", "#5a3e9e");
-                    if (typeof createExplosion === 'function') createExplosion(player.x, player.y, '#5a3e9e', 60);
-                    return;
-                }
-                const result = origTakeDamage(amount, ...args);
-                if (typeof amount === 'number' && amount > 0) {
-                    player.lucidity = Math.max(0, player.lucidity - 5);
-                }
-                if (typeof player.setupSpecial === 'function') player.setupSpecial();
-                return result;
-            };
-        }
+        // A hit wakes the dreamer up a little
+        player.onDamaged = function () {
+            player.lucidity = Math.max(0, player.lucidity - 5);
+            player.setupSpecial();
+        };
+
+        // Lucid Step: asked by every death check, whatever the damage came from.
+        // Voidstep allows it twice per wave.
+        player.onLethal = function () {
+            if (!player.lucidStepPhase) {
+                if (player.lucidStepsUsed >= (hasRune(player, 'cv_ror_drm_void') ? 2 : 1)) return false;
+                player.lucidStepsUsed++;
+                player.lucidStepPhase = true;
+                player.lucidStepTimer = hasRune(player, 'dr3') ? 240 : 180; // Sleepwalker: 4 s instead of 3
+                if (typeof audioManager !== 'undefined') audioManager.play('lucid_step_phase');
+                if (typeof showNotification === 'function') showNotification("LUCID STEP", "#5a3e9e");
+                if (typeof createExplosion === 'function') createExplosion(player.x, player.y, '#5a3e9e', 60);
+            }
+            player.isInvincible = true;
+            player.hp = 1;
+            return true;
+        };
 
         // Lucid Step resets at wave start (via global window.eventBus)
         const _bus = (typeof window !== 'undefined') ? window.eventBus : null;
         if (_bus && typeof _bus.on === 'function') {
             const onAdvance = () => {
-                player.lucidStepUsed = false;
+                // The bus outlives the run (and on the server serves every match)
+                if (player !== runState.player && player !== runState.player2) return;
+                player.lucidStepsUsed = 0;
+                if (player.lucidStepPhase) player.isInvincible = false;
                 player.lucidStepPhase = false;
                 player.lucidStepTimer = 0;
             };
@@ -237,6 +237,12 @@ window.HERO_LOGIC['dream'] = {
         player.customSpecial = () => _self.useSpecial(player);
         player.customUpdate  = (dx, dy) => { _self.update(player, dx, dy); return false; };
 
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            lucidity: 1, longSleepActive: true, longSleepExecuteTimer: 'timer',
+            dreamPocket: ['x', 'y', 'radius', '-life'],
+        };
+        player.ownView = { lucidity: 1 };
         // Draw-pass hook: Dreamscape aura / drowsy Zz / dream-pool / Long Sleep
         // tint were inlined in update() → wiped by the draw-phase clear. customDraw
         // replaces the whole draw, so the normal figure is drawn here too.
@@ -278,8 +284,9 @@ window.HERO_LOGIC['dream'] = {
         if (player.lucidity < cost) return;
         player.lucidity -= cost;
         player.longSleepActive       = true;
-        player.longSleepTimer        = 480; // 8s
-        player.longSleepExecuteTimer = 480 + 300; // total window before execute ends
+        const longer = hasRune(player, 'cv_ror_drm_time') ? 180 : 0; // Slow Dream: +3s each
+        player.longSleepTimer        = 480 + longer; // 8s
+        player.longSleepExecuteTimer = player.longSleepTimer + 300 + longer; // total window before execute ends
 
         if (typeof audioManager !== 'undefined') audioManager.play('long_sleep_activate');
         if (typeof showNotification === 'function') showNotification("THE LONG SLEEP", "#5a3e9e");
@@ -320,13 +327,11 @@ window.HERO_LOGIC['dream'] = {
             enemies.forEach(e => {
                 if (e.hp <= 0) return;
                 if (Math.hypot(e.x - player.x, e.y - player.y) < radius) {
-                    if (e._dreamDrowsy && e._dreamDrowsy > 0) {
+                    const stacks = drowsyStacks(e);
+                    if (stacks > 0) {
                         const baseDmg = (player.stats.rangeDmg || 30) * 1.0 * (player.damageMultiplier || 1);
-                        const burst = baseDmg * 0.25 * e._dreamDrowsy;
-                        e.hp -= burst;
-                        e._dreamDrowsy = 0;
-                        e._dreamDrowsyTimer = 0;
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
+                        harm(e, baseDmg * 0.25 * stacks, player);
+                        clearDrowsy(e);
                     }
                 }
             });
@@ -368,22 +373,6 @@ window.HERO_LOGIC['dream'] = {
             ctx.arc(player.x, player.y, r, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
-        }
-
-        // Drowsy "Zz" stacks above affected enemies
-        if (enemies) {
-            enemies.forEach(e => {
-                if (!e._dreamDrowsy || e._dreamDrowsy <= 0) return;
-                ctx.save();
-                ctx.translate(e.x, e.y - (e.radius || 18) - 22);
-                ctx.fillStyle = 'rgba(180, 160, 240, 0.85)';
-                ctx.font = 'bold 12px sans-serif';
-                ctx.textAlign = 'center';
-                for (let i = 0; i < e._dreamDrowsy; i++) {
-                    ctx.fillText('z', i * 6 - (e._dreamDrowsy - 1) * 3, -Math.sin(f * 0.1 + i) * 2);
-                }
-                ctx.restore();
-            });
         }
 
         // Dreamscape pocket
@@ -463,7 +452,11 @@ window.HERO_LOGIC['dream'] = {
 
         // Passive Lucidity regen (+2/sec base + bonus)
         if (!player.civilianForm) {
-            const regenPerFrame = (2 + (player.lucidityRegenBonus || 0)) / 60;
+            let regen = 2 + (player.lucidityRegenBonus || 0);
+            // Meditative Veil, Dream Bond: a partner's Enlightenment or companion helps
+            if (runeHolder('cv_ror_drm_spirit') && heroInPlay('spirit')?.currentForm === 'ENLIGHTENED') regen += 0.5;
+            if (runeHolder('cv_ror_drm_love') && heroInPlay('love')?._loveCompanion?.life > 0) regen += 1;
+            const regenPerFrame = regen / 60;
             player.lucidity = Math.min(player.maxLucidity, player.lucidity + regenPerFrame);
         }
 
@@ -471,8 +464,8 @@ window.HERO_LOGIC['dream'] = {
         if (player.lucidStepPhase) {
             player.lucidStepTimer--;
             player.isInvincible = true;
-            // Regen 5 HP/sec
-            if (f % 12 === 0) player.hp = Math.min(player.maxHp || player.hp, player.hp + 1);
+            // Regen 5 HP/sec (Sleepwalker: 10)
+            if (f % 12 === 0) player.hp = Math.min(player.maxHp || player.hp, player.hp + (hasRune(player, 'dr3') ? 2 : 1));
             // Visual (dissolved purple smoke) drawn in the draw pass — see draw().
             if (player.lucidStepTimer <= 0) {
                 player.lucidStepPhase = false;
@@ -481,47 +474,22 @@ window.HERO_LOGIC['dream'] = {
             }
         }
 
-        // Drowsy decay + visual
-        if (enemies) {
-            enemies.forEach(e => {
-                if (e._dreamDrowsy && e._dreamDrowsy > 0) {
-                    e._dreamDrowsyTimer = (e._dreamDrowsyTimer || 0) - 1;
-                    // Slow tag + apply
-                    const slow = 0.30 + (player.drowsySlowBonus || 0);
-                    e._dreamSlowFactor = 1 - slow;
-                    if (e._dreamDrowsyTimer <= 0) {
-                        e._dreamDrowsy = 0;
-                        e._dreamSlowFactor = 1;
-                    }
-                    // Drowsy "Zz" stacks drawn in the draw pass — see draw().
-                    // Apply slow to velocity components if present
-                    if (e._dreamSlowFactor && e._dreamSlowFactor < 1) {
-                        if (typeof e.vx === 'number') e.vx *= e._dreamSlowFactor;
-                        if (typeof e.vy === 'number') e.vy *= e._dreamSlowFactor;
-                    }
-                }
-            });
-        }
-
         // Dreamscape pocket tick
         if (player.dreamPocket) {
             const dp = player.dreamPocket;
             dp.life--;
             if (enemies) {
                 enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    if (Math.hypot(e.x - dp.x, e.y - dp.y) < dp.radius) {
-                        e._dreamPocketSlow = 6;
-                        e._dreamPocketVuln = 6;
-                        // Slow movement
-                        if (typeof e.vx === 'number') e.vx *= 0.5;
-                        if (typeof e.vy === 'number') e.vy *= 0.5;
-                    } else {
-                        // decay tags
-                        if (e._dreamPocketSlow && e._dreamPocketSlow > 0) e._dreamPocketSlow--;
-                        if (e._dreamPocketVuln && e._dreamPocketVuln > 0) e._dreamPocketVuln--;
-                    }
+                    if (Math.hypot(e.x - dp.x, e.y - dp.y) >= dp.radius) return;
+                    dreaming(e, 6);
+                    slow(e, 0.5, 6);
                 });
+            }
+            // Sky Walker: allies inside move 25 % faster (read by Player.update)
+            if (hasRune(player, 'cv_ror_drm_air')) {
+                for (const p of playersInPlay()) {
+                    if (Math.hypot(p.x - dp.x, p.y - dp.y) < dp.radius) p.dreamSpeedTimer = 6;
+                }
             }
             // Ally regen +5 HP/s for player inside own pocket
             if (f % 12 === 0 && Math.hypot(player.x - dp.x, player.y - dp.y) < dp.radius) {
@@ -531,17 +499,6 @@ window.HERO_LOGIC['dream'] = {
             if (dp.life <= 0) player.dreamPocket = null;
         }
 
-        // Install global Enemy.takeDamage hook for +25% Dreamscape vuln (lazy, once)
-        if (!window._dreamVulnInstalled && typeof Enemy !== 'undefined' && Enemy.prototype && Enemy.prototype.takeDamage) {
-            const origET = Enemy.prototype.takeDamage;
-            Enemy.prototype.takeDamage = function (amount, ...args) {
-                let amt = amount;
-                if (this._dreamPocketVuln && this._dreamPocketVuln > 0 && typeof amt === 'number') amt *= 1.25;
-                return origET.call(this, amt, ...args);
-            };
-            window._dreamVulnInstalled = true;
-        }
-
         // Long Sleep tick
         if (player.longSleepActive) {
             player.longSleepTimer--;
@@ -549,11 +506,8 @@ window.HERO_LOGIC['dream'] = {
             // Apply slow + miss to all enemies
             if (enemies) {
                 enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    e._dreamLongSlow = 5;
-                    e._dreamMiss     = 5;
-                    if (typeof e.vx === 'number') e.vx *= 0.4;
-                    if (typeof e.vy === 'number') e.vy *= 0.4;
+                    slow(e, 0.4, 5);
+                    daze(e, 5);
                 });
             }
             // Phase-step: allies untargetable / pass through enemies — approximate via invincibility
@@ -568,34 +522,9 @@ window.HERO_LOGIC['dream'] = {
             player.longSleepExecuteTimer--;
             if (enemies) {
                 enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    if (e.maxHp && e.hp / e.maxHp < 0.25) {
-                        e._dreamAsleep = 12;
-                    }
+                    if (e.maxHp && e.hp / e.maxHp < 0.25) doom(e, 12);
                 });
             }
-            // Install one-shot kill hook (lazy)
-            if (!window._dreamAsleepInstalled && typeof Enemy !== 'undefined' && Enemy.prototype && Enemy.prototype.takeDamage) {
-                const origET = Enemy.prototype.takeDamage;
-                Enemy.prototype.takeDamage = function (amount, ...args) {
-                    if (this._dreamAsleep && this._dreamAsleep > 0 && typeof amount === 'number' && amount > 0) {
-                        return origET.call(this, this.hp + 1, ...args); // execute
-                    }
-                    return origET.call(this, amount, ...args);
-                };
-                window._dreamAsleepInstalled = true;
-            }
-        }
-
-        // Decay one-frame tags
-        if (enemies) {
-            enemies.forEach(e => {
-                if (e._dreamPocketSlow && e._dreamPocketSlow > 0) e._dreamPocketSlow--;
-                if (e._dreamPocketVuln && e._dreamPocketVuln > 0) e._dreamPocketVuln--;
-                if (e._dreamLongSlow && e._dreamLongSlow > 0) e._dreamLongSlow--;
-                if (e._dreamMiss && e._dreamMiss > 0) e._dreamMiss--;
-                if (e._dreamAsleep && e._dreamAsleep > 0) e._dreamAsleep--;
-            });
         }
 
         if (typeof player.setupSpecial === 'function' && f % 10 === 0) player.setupSpecial();

@@ -6,6 +6,7 @@
  *   - telemetryEnabled       : user has explicitly opted in
  *   - telemetryConsentSeen   : first-launch modal has been answered
  *   - telemetryInstanceId    : random UUID generated on first opt-in
+ * and, per event, telemetryConsentVersion: the consent text they answered.
  *
  * No PII is ever sent: no username, no account token, no IP. Field whitelist
  * is hardcoded; unknown fields on track() are dropped before send.
@@ -18,6 +19,13 @@
 class TelemetryManager {
     static _ALLOWED_EVENTS = ['run_start', 'wave_completed', 'level_up', 'run_end'];
     static _ALLOWED_FIELDS = ['hero', 'mode', 'biome', 'wave', 'timeSec', 'outcome', 'upgradePicked', 'deathSource', 'dailySeed'];
+
+    // Version of the consent text (#telemetry-consent-modal in game.html), kept
+    // in gameConfig.telemetryConsentVersion once answered. Raise it when an
+    // event is added that the old text does not name, and list the event below:
+    // it is held back until the player has answered the new text.
+    static CONSENT_VERSION = 2;
+    static _EVENT_CONSENT = { level_up: 2 };
 
     static _BUFFER_MAX = 100;
     static _FLUSH_THRESHOLD = 20;
@@ -54,6 +62,11 @@ class TelemetryManager {
     static _enabled() {
         const cfg = (typeof window !== 'undefined') ? window.gameConfig : null;
         return !!(cfg && cfg.telemetryEnabled === true && cfg.telemetryConsentSeen === true);
+    }
+
+    /** Agreed to an older text: ask once more. */
+    static needsNewConsent() {
+        return this._enabled() && (window.gameConfig.telemetryConsentVersion || 1) < this.CONSENT_VERSION;
     }
 
     static _instanceId() {
@@ -106,6 +119,7 @@ class TelemetryManager {
     static track(event, fields) {
         if (!this._enabled()) return;
         if (!this._ALLOWED_EVENTS.includes(event)) return;
+        if ((this._EVENT_CONSENT[event] || 1) > (window.gameConfig.telemetryConsentVersion || 1)) return;
         if (this._rateLimited()) { this._dropped++; return; }
 
         const cleaned = { event, ts: Date.now() };

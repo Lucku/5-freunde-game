@@ -68,6 +68,11 @@ window.V = {
 
 const q = s => JSON.stringify(s);
 
+const OPEN_REMAP = `[...document.querySelectorAll('#options-categories button')].find(b => b.textContent === 'Accessibility').click(); document.getElementById('opt-remap-btn').click();`;
+const NO_SERVER = `V.net = { connect: networkManager.connect, connected: networkManager.connected, role: networkManager.role, account: gameConfig.account };
+    networkManager.connect = () => {}; networkManager.connected = true; gameConfig.account = { username: 'Host', token: 'x' };`;
+const SERVER_BACK = `gameConfig.account = V.net.account; delete networkManager.connect; networkManager.connected = V.net.connected; networkManager.role = V.net.role;`;
+
 // Screens reachable from the main menu: [id, open, close].
 const MENU_SCREENS = [
     ['options', 'openOptions()', 'closeOptions()'],
@@ -82,8 +87,19 @@ const MENU_SCREENS = [
     ['completion', 'openCompletion()', 'closeCompletion()'],
     ['dlc-vault', 'openDLCMenu()', 'closeDLCMenu()'],
     ['versus', 'openVersusMenu()', 'closeVersusMenu()'],
-    ['remap', 'openOptions(); openRemap()', 'closeRemap(); closeOptions()'],
+    ['remap', `openOptions(); ${OPEN_REMAP}`, 'closeRemap(); closeOptions()'],
     ['daily', 'startDailyChallenge()', 'closeDailyInfo()'],
+    ['manual', 'Manual.open()', 'Manual.close()'],
+    ['custom-maps', 'openCustomMaps()', 'customMapsPanel.close()'],
+    ['server', 'openServerConfigModal()', 'closeServerConfigModal()'],
+    ['bug-report', 'openBugReport()', 'closeBugReport()'],
+    // No server needed: the messages it would send are handed in.
+    ['online-connect', `${NO_SERVER} await onlineLobby.open();`, `onlineLobby.close(); ${SERVER_BACK}`],
+    ['online-lobby', `${NO_SERVER} await onlineLobby.open(); networkManager._dispatch({ type: 'LOBBY_CREATED', code: 'ABC123' }); networkManager._dispatch({ type: 'GUEST_JOINED', guestUsername: 'Partner', guestHero: 'ice' });`,
+        `onlineLobby.close(); ${SERVER_BACK}`],
+    ['online-pre-game', `${NO_SERVER} networkManager.role = 'host'; versusMenu.openOnlinePreGame({ hostHero: 'fire', guestHero: 'ice', hostUsername: 'Host', guestUsername: 'Partner' });`,
+        `versusMenu.closeOnline(); initMenu(); ${SERVER_BACK}`],
+    ['lobby-menu', 'initMenu(); toggleLobbyMenu();', 'toggleLobbyMenu();'],
     ['login', 'openLoginModal()', 'closeLoginModal()'],
     ['save-backups', 'openSaveBackups()', 'closeSaveBackups()'],
 ];
@@ -139,7 +155,14 @@ function buildShots(inv) {
     arena('ui/shop', `V.stage('fire'); __vis.step(5); player.gold = 500; openShop();`, 30);
     arena('ui/game-over', `V.stage('fire'); __vis.step(5); gameOver();`, 60);
 
-    // The only shot that differs between runs (~0.1 %): its drifting dots start on real time.
+    arena('ui/victory', `V.stage('fire'); __vis.step(5); runState.wave = 101; gameOver(true);`, 60);
+    arena('ui/chaos-shuffle', `V.stage('fire'); __vis.step(5); openChaosGamble();`, 30);
+    const story = (id, more) => arena(`ui/${id}`, `V.stage('fire'); __vis.step(5); openStory({ id: 'visual', hero: 'FIRE', wave: 12, title: 'The bridge', type: 'NARRATIVE', text: 'The five friends reach the bridge. Below them the river burns, and on the other side somebody is waiting.'${more} });`, 60,
+        { after: `document.getElementById('story-screen').style.display = 'none';` });
+    story('story', '');
+    story('story-choice', `, choices: [{ text: 'Cross the bridge', effect: 'HEAL' }, { text: 'Wait for the night', effect: 'DAMAGE' }]`);
+
+    // The shots without an arena differ between runs (~0.1 %): the drifting dots start on real time.
     shots.push({ id: 'ui/main-menu', run: 'initMenu();', steps: 30 });
     // The menu's other shapes, put back afterwards.
     const menu = (id, run, undo) => shots.push({ id: `ui/main-menu-${id}`, run: `${run} initMenu();`, after: `${undo} initMenu();`, steps: 30 });

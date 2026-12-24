@@ -278,7 +278,6 @@ const TestingGrounds = {
         // Enemy/Projectile.acquire is invisible/non-colliding (see EvilMode).
         for (let i = enemies.length - 1; i >= 0; i--) enemies.splice(i, 1);
         for (let i = projectiles.length - 1; i >= 0; i--) {
-            if (typeof Projectile !== 'undefined') Projectile.release(projectiles[i]);
             projectiles.splice(i, 1);
         }
         bossActive = false;

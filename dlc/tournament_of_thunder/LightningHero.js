@@ -1,6 +1,8 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { applyDrowsy, hasRune, isRevealed, runeHolder, stun } from '../../core/systems/statusEffects.js';
 
 // `projectiles.push(new LightningProjectile(...))` is a no-op on the
 // post-ECS proxy sentinel (same root cause as the Spirit fix in the
@@ -33,12 +35,10 @@ function _spawnLightningProjectile(args) {
     p._range = range;
     p._ignored = ignored;
     p._canPierce = canPierce;
-    p._color = color;
     p._segments = [];
     p._world = (typeof window !== 'undefined') ? window._world : null;
     _lightningGenerateSegments(p);
     p.update = function () { _lightningUpdate(this); };
-    p.draw   = function () { _lightningDraw(this); };
     p.onHit  = function (enemy) { return _lightningOnHit(this, enemy); };
     return p;
 }
@@ -80,16 +80,16 @@ function _lightningOnHit(p, enemy) {
 
 function _lightningHit(p, target) {
     let dmg = p.damage;
-    const color = p._color || '#ffeb3b';
+    const owner = p.owner;
+    const color = p.color;
 
     // Superconductor (c17): 2× damage on frozen targets
-    if (target.frozenTimer > 0 && typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active && saveData.altar.active.includes('c17')) {
+    if (target.frozenTimer > 0 && hasRune(owner, 'c17')) {
         dmg *= 2;
         if (typeof floatingTexts !== 'undefined') floatingTexts.push(FloatingText.acquire(target.x, target.y - 60, 'CONDUCT', '#00ffff', 16));
     }
 
     let isCrit = false;
-    const owner = p.owner;
     if (owner && owner.critChance && Math.random() < owner.critChance) {
         dmg *= 2;
         isCrit = true;
@@ -112,10 +112,13 @@ function _lightningHit(p, target) {
     // Shock / stun
     if (p._isSuper || Math.random() < 0.3) {
         target.frozenTimer = 45;
+        if (hasRune(owner, 'cv_ror_drm_lightning')) applyDrowsy(target, owner, 2); // Static Drowse
         if (typeof floatingTexts !== 'undefined') {
             floatingTexts.push(FloatingText.acquire(target.x, target.y - 40, 'SHOCK', '#ffff00', 16));
         }
     }
+
+    if (hasRune(owner, 'lg3') && Math.random() < 0.2) stun(target, 45); // Thunder Lord
 
     // Chain
     if ((p._chainsLeft || 0) > 0) {
@@ -169,9 +172,8 @@ function _lightningFindNextTarget(p, excludeEnemy) {
     return best;
 }
 
-function _lightningDraw(p) {
-    if (typeof ctx === 'undefined') return;
-    const color = p._color || '#ffeb3b';
+function _lightningDraw(p, ctx) {
+    const color = p.color;
     const segs = p._segments || [];
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -197,6 +199,11 @@ function _lightningDraw(p) {
     ctx.restore();
 }
 
+// What the bolts look like (core/systems/projectileLooks.js)
+registerLooks({
+    LIGHTNING: { sent: ['_isSuper'], step: _lightningGenerateSegments, draw: _lightningDraw },
+});
+
 class LightningHero {
     static init(player) {
         // Unique Resource: Static Charge
@@ -207,6 +214,9 @@ class LightningHero {
         player.customUpdate = (dx, dy, world) => LightningHero.update(player, dx, dy, world);
         player.shoot = (dx, dy, world) => LightningHero.shoot(player, dx, dy, false, world);
         player.customSpecial = (world) => LightningHero.useSpecial(player, world);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = { staticCharge: 1, maxStaticCharge: 1 };
+        player.ownView = { staticCharge: 1 };
         // customDraw replaces the whole draw, so the normal figure is drawn here too.
         player.customDraw = function (ctx) {
             LightningHero.draw(player, ctx);
@@ -217,7 +227,7 @@ class LightningHero {
         // This is the active spacebar ability.
         player.specialName = "STORM";
         // Cooldown: 15 seconds (900 frames @ 60 fps)
-        player.specialMaxCooldown = 900;
+        player.specialMaxCooldown = hasRune(player, 'lg1') ? 810 : 900;
 
         if (!player.isCPU) {
             const iconEl = document.getElementById('special-icon');
@@ -331,14 +341,18 @@ class LightningHero {
         // Damage Area
         const blastRadius = 60;
         const damage = player.stats.rangeDmg * 3; // Heavy Damage
+        // Heliokeraunos: +50 % against Revealed enemies
+        const blessed = !!runeHolder('cv_ror_lit_lightning');
+        const boltDamage = (e) => (blessed && isRevealed(e) ? damage * 1.5 : damage);
 
         if (targetEnemy) {
             // Instant Hit logic
-            targetEnemy.hp -= damage;
+            const dealt = boltDamage(targetEnemy);
+            targetEnemy.hp -= dealt;
             // Visuals
             if (typeof createExplosion !== 'undefined') createExplosion(tx, ty, '#00ffff', 10);
             if (typeof FloatingText !== 'undefined' && typeof floatingTexts !== 'undefined') {
-                floatingTexts.push(FloatingText.acquire(tx, ty - 20, Math.floor(damage), "#00ffff", 24));
+                floatingTexts.push(FloatingText.acquire(tx, ty - 20, Math.floor(dealt), "#00ffff", 24));
             }
         } else {
             // AOE Check (if ground strike hit anyone). : route secondary
@@ -347,8 +361,8 @@ class LightningHero {
             const ad = (typeof window !== 'undefined' && window.applyDamage) ? window.applyDamage : null;
             targets.forEach(e => {
                 if (e.hp > 0 && Math.hypot(e.x - tx, e.y - ty) < blastRadius) {
-                    if (ad) ad(e, damage, { label: 'Lightning AOE', color: '#00ffff', noFloatText: true, sfx: null });
-                    else e.hp -= damage;
+                    if (ad) ad(e, boltDamage(e), { label: 'Lightning AOE', color: '#00ffff', noFloatText: true, sfx: null });
+                    else e.hp -= boltDamage(e);
                 }
             });
             if (typeof createExplosion !== 'undefined') createExplosion(tx, ty, '#fff', 8);
@@ -400,11 +414,12 @@ class LightningHero {
         let baseCd = 1000;
         if (player.currentForm === 'FLASH') baseCd = 400; // Slower auto-fire (was 250)
 
-        // Treat rangeCd as a reduction in MS, but clamp to safe minimum
-        const cdReduct = player.stats.rangeCd || 0;
+        // The hero's rangeCd is a reduction in ms; every cooldown bonus shortens what is left.
+        const heroCd = BASE_HERO_STATS.lightning.rangeCd;
+        const haste = (player.stats.rangeCd / heroCd) * player.cooldownMultiplier;
 
         // Safer minimum to prevent overflow
-        const finalCd = Math.max(150, baseCd - cdReduct);
+        const finalCd = Math.max(150, (baseCd - heroCd) * haste);
 
         // ENFORCE COOLDOWN
         if (!isAuto && player.lastShotTime && (now - player.lastShotTime < finalCd)) {
@@ -473,9 +488,7 @@ class LightningHero {
         // CHECK RAILGUN (c18)
         const hasRailgun = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active && saveData.altar.active.includes('c18'));
 
-        // CHAIN BONUS (Skill Tree)
-        const chainBonus = (player.stats && player.stats.chainCount) ? player.stats.chainCount : 0;
-        const chainCount = (isSuper ? 5 : 2) + chainBonus;
+        const chainCount = (isSuper ? 5 : 2) + LightningHero.chainBonus(player);
 
         const _spawn = (vx, vy, dmg) => {
             const proj = _spawnLightningProjectile({
@@ -523,6 +536,11 @@ class LightningHero {
             player.lastShotTime = now;
             currentRunStats.missilesFired++;
         }
+    }
+
+    /** Extra jumps from the skill tree and Lightning Rune II. */
+    static chainBonus(player) {
+        return (player.stats.chainCount || 0) + (hasRune(player, 'lg2') ? 2 : 0);
     }
 
     static useSpecial(player, world) {
@@ -620,7 +638,7 @@ class LightningHero {
                 damage: dmg,
                 radius: 20,
                 isSuper: true,
-                chainsLeft: 5,
+                chainsLeft: 5 + LightningHero.chainBonus(player),
                 range: 600,
                 ignored: [],
                 canPierce: false

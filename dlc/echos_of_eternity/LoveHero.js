@@ -5,6 +5,7 @@ import { Particle } from '../../Entities/Particle.js';
 import { Projectile } from '../../Entities/Projectile.js';
 import { drawHeroSprite } from '../../Utils.js';
 import { viewNow } from '../../core/viewClock.js';
+import { hasRune, playersInPlay } from '../../core/systems/statusEffects.js';
 
 // Echos of Eternity — Love Hero Logic (Phase 5)
 //
@@ -22,7 +23,24 @@ import { viewNow } from '../../core/viewClock.js';
 // Level-up uses standard cards — Love is the easy hero.
 // Charm mechanic piggybacks on frozenTimer so existing Enemy movement/attack suppression applies automatically.
 
+const FLOWER_LIFE = 600; // 10 s
+const FLOWER_HEAL = 8;
+
 class LoveHero {
+
+    // ─── Skill tree ──────────────────────────────────────────────────────────
+    static getSkillTreeWeights() {
+        return { HEALTH: 0.25, DAMAGE: 0.25, COOLDOWN: 0.20, SPEED: 0.15, CHARM: 0.15 };
+    }
+
+    static getSkillNodeDetails(type, val, desc) {
+        if (type === 'CHARM') return { val: 0.05, desc: '+0.05s Charm Duration' };
+        return { val, desc };
+    }
+
+    static applySkillNode(base, node) {
+        if (node.type === 'CHARM') base.charmDuration = (base.charmDuration || 0) + node.value * 60;
+    }
 
     // ─── Init ────────────────────────────────────────────────────────────────
     static init(player) {
@@ -42,17 +60,19 @@ class LoveHero {
         player._heartburstStreak = 0;       // consecutive bursts without taking a hit
         player._prevHp = -1;      // -1 = uninitialized (skip first frame check)
 
-        // Override base stats — easy hero, generous stats
-        player.stats.speed = 4.8;
-        player.stats.rangeDmg = 32;
-        player.stats.meleeDmg = 62;
-        player.stats.rangeCd = 22;
-        player.stats.meleeCd = 65;
-        player.stats.projectileSpeed = 12;
-        player.stats.projectileSize = 10;
+        player._loveFlowers = []; // Growing Bond: { x, y, life }
 
         // Hooks
         player.customUpdate = (dx, dy, world) => LoveHero.update(player, dx, dy, world);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            affection: 1, _heartburstStreak: 1, _heartUnityActive: true, _heartUnityTimer: 'timer',
+            _resonanceLinks: [['#a', '#b', '-life', 'maxLife', '-pulseTimer']],
+            _loveFlowers: [['x', 'y', '-life']],
+            _loveCompanion: ['~x', '~y', 'radius', 'life'],
+            _loveMeleeRing: ['~r', '~alpha'],
+        };
+        player.ownView = { affection: 1 };
         player.customDraw = (ctx) => LoveHero.draw(player, ctx);
         player.customSpecial = (world) => LoveHero.useSpecial(player, world);
         player.melee = (world) => LoveHero.melee(player, world);
@@ -71,7 +91,8 @@ class LoveHero {
         const active = (saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
         const has = id => active.includes(id);
         if (has('l1')) player.stats.charmDuration = (player.stats.charmDuration || 0) + 45;
-        if (has('l2')) player._loveCompSpawn = 60;   // companion spawns much faster
+        player._loveCompRespawn = has('l2') ? 150 : 300;
+        if (has('l2')) player._loveCompSpawn = 1;   // companion is there from the start
         if (has('l3')) player.stats.resonancePulseExtra = true; // resonance pulses also heal
 
         // Convergence mutations
@@ -106,6 +127,8 @@ class LoveHero {
         if (player._loveCompanion && player._loveCompanion.life > 0) {
             LoveHero._updateCompanion(player, _w);
         }
+
+        LoveHero._updateFlowers(player, _w);
 
         // 2. Tick charm timers (visual only — frozenTimer handles gameplay suppression)
         if (typeof enemies !== 'undefined') {
@@ -272,7 +295,7 @@ class LoveHero {
             fireCooldown: 50,
             radius: 12,
         };
-        player._loveCompSpawn = 300;  // respawn check in 5s if companion dies
+        player._loveCompSpawn = player._loveCompRespawn;  // respawn check if companion dies
         if (typeof floatingTexts !== 'undefined' && typeof FloatingText !== 'undefined') {
             floatingTexts.push(FloatingText.acquire(player.x, player.y - 50, '💖 COMPANION', '#ff9dbf', 1.8));
         }
@@ -280,7 +303,7 @@ class LoveHero {
 
     static _updateCompanion(player, world) {
         const _w = world ?? window._world;
-        const { enemies, projectiles, createExplosion, floatingTexts } = _w ?? {};
+        const { enemies, projectiles, createExplosion } = _w ?? {};
         const comp = player._loveCompanion;
         if (!comp || comp.life <= 0) return;
 
@@ -304,7 +327,9 @@ class LoveHero {
             if (nearest && typeof Projectile !== 'undefined' && typeof projectiles !== 'undefined') {
                 const a = Math.atan2(nearest.y - comp.y, nearest.x - comp.x);
                 const spd = (player.stats.projectileSpeed || 12) * 0.85;
-                const dmg = player.stats.rangeDmg * player.damageMultiplier * 0.35;
+                let dmg = player.stats.rangeDmg * player.damageMultiplier * 0.35;
+                // Sacrificial Bond: +50 % below 30 % HP
+                if (hasRune(player, 'cv_ror_thr_love') && player.hp < player.maxHp * 0.3) dmg *= 1.5;
                 const proj = Projectile.acquire(
                     comp.x, comp.y,
                     { x: Math.cos(a) * spd, y: Math.sin(a) * spd },
@@ -324,15 +349,28 @@ class LoveHero {
             comp.fireCooldown = 65;
         }
 
-        // cl5 Growing Bond: companion periodically heals player and leaves a healing burst
+        // cl5 Growing Bond: the companion drops a healing flower
         comp._flowerTimer = (comp._flowerTimer || 0) - 1;
         if (player._mutCl5 && comp._flowerTimer <= 0) {
             comp._flowerTimer = 240;  // every 4 s
-            player.hp = Math.min(player.maxHp, player.hp + 8);
+            player._loveFlowers.push({ x: comp.x, y: comp.y, life: FLOWER_LIFE });
             if (typeof createExplosion === 'function') createExplosion(comp.x, comp.y, '#90ee90', 12);
-            if (typeof floatingTexts !== 'undefined' && typeof FloatingText !== 'undefined') {
-                floatingTexts.push(FloatingText.acquire(comp.x, comp.y - 24, '+8', '#90ee90', 1.4));
+        }
+    }
+
+    // A flower heals whoever walks over it.
+    static _updateFlowers(player, world) {
+        const { floatingTexts, createExplosion } = world ?? {};
+        const flowers = player._loveFlowers;
+        for (let i = flowers.length - 1; i >= 0; i--) {
+            const f = flowers[i];
+            const finder = playersInPlay().find(p => p.hp < p.maxHp && Math.hypot(p.x - f.x, p.y - f.y) < p.radius + 14);
+            if (finder) {
+                finder.hp = Math.min(finder.maxHp, finder.hp + FLOWER_HEAL);
+                floatingTexts?.push(FloatingText.acquire(finder.x, finder.y - 40, `+${FLOWER_HEAL}`, '#90ee90', 18));
+                createExplosion?.(f.x, f.y, '#90ee90', 8);
             }
+            if (finder || --f.life <= 0) flowers.splice(i, 1);
         }
     }
 
@@ -340,8 +378,9 @@ class LoveHero {
     static _charmEnemy(player, e) {
         if (!e || e.isBoss) return;  // bosses are immune to charm
         let dur = 90 + (player.stats.charmDuration || 0);
-        // cl7 Timeless Love: charms last 30% longer
-        if (player._mutCl7) dur = Math.round(dur * 1.3);
+        if (player._mutCl7) dur *= 1.3; // cl7 Timeless Love
+        dur = Math.round(dur);
+        e._loveCharmFull = dur; // Chrono Strike restarts the charm with it (Timeless Love)
         // Re-use frozenTimer — this suppresses all enemy movement/attacks automatically
         if ((e.frozenTimer || 0) < dur) e.frozenTimer = dur;
         e._loveCharmed = dur;
@@ -408,7 +447,7 @@ class LoveHero {
             projectiles.push(proj);
         });
 
-        player.rangeCooldown = player.stats.rangeCd;
+        player.rangeCooldown = player.stats.rangeCd * player.cooldownMultiplier;
 
         if (typeof audioManager !== 'undefined') audioManager.play('attack_love');
     }
@@ -465,18 +504,17 @@ class LoveHero {
             player.affection = Math.min(100, player.affection + killCount * 15);
         }
 
-        player.meleeCooldown = player.stats.meleeCd;
+        player.meleeCooldown = player.meleeMaxCooldown * player.cooldownMultiplier;
     }
 
     // ─── Special — Emotional Resonance ───────────────────────────────────────
     static useSpecial(player, world) {
         const _w = world ?? window._world;
         const { enemies, createExplosion, floatingTexts, audioManager } = _w ?? {};
-        if (player.specialCooldown > 0) return;
-        if (!enemies) return;
+        if (!enemies) return false;
 
         const nonBoss = enemies.filter(e => !e.isBoss);
-        if (nonBoss.length === 0) return;
+        if (nonBoss.length === 0) return false;
 
         // Sort by distance from player, take nearest 10
         const sorted = nonBoss.slice().sort((a, b) =>
@@ -510,15 +548,23 @@ class LoveHero {
         }
 
         player.affection = Math.min(100, player.affection + 25);
-        player.specialCooldown = player.specialMaxCooldown;
         if (typeof audioManager !== 'undefined') audioManager.play('special_love');
+        return true; // starts the cooldown
     }
 
     // ─── Heart of Unity (Ultimate) ───────────────────────────────────────────
-    // Triggered separately — e.g. from level-up Ultimate card or game.js hook
+    // The Ultimate card at level-up
+    static applyUpgrade(player, type) {
+        if (type !== 'transform') return false;
+        LoveHero.triggerUltimate(player);
+        return true;
+    }
+
     static triggerUltimate(player) {
         if (player._heartUnityActive) return;
 
+        player.transformActive = true;
+        player.currentForm = 'HEART OF UNITY';
         player._heartUnityActive = true;
         player._heartUnityTimer = 600;  // 10 seconds
 
@@ -612,6 +658,8 @@ class LoveHero {
         const _w = world ?? window._world;
         const { enemies } = _w ?? {};
         player._heartUnityActive = false;
+        player.transformActive = false;
+        player.currentForm = null;
         // Restore boss speeds
         if (typeof enemies !== 'undefined') {
             enemies.forEach(e => {
@@ -624,6 +672,29 @@ class LoveHero {
     }
 
     // ─── Draw ────────────────────────────────────────────────────────────────
+    static _drawFlower(ctx, { x, y, life }) {
+        const sway = Math.sin(viewNow() * 0.003 + x) * 0.12;
+        const open = Math.min(1, (FLOWER_LIFE - life) / 20); // grows out of the ground
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(sway);
+        ctx.scale(open, open);
+        if (life < 120) ctx.globalAlpha = life / 120;
+        ctx.strokeStyle = '#3f9b52';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.fillStyle = '#ff9dbf';
+        for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * 6, Math.sin(a) * 6 - 4, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.fillStyle = '#90ee90';
+        ctx.beginPath(); ctx.arc(0, -4, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+    }
+
     static draw(player, ctx) {
         const r = player.radius;
 
@@ -660,6 +731,8 @@ class LoveHero {
             ctx.globalAlpha = 1;
             ctx.restore();
         }
+
+        for (const f of player._loveFlowers) LoveHero._drawFlower(ctx, f);
 
         // Draw Love Companion (world-space)
         if (player._loveCompanion && player._loveCompanion.life > 0) {

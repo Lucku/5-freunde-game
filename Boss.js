@@ -4,9 +4,15 @@ import { FloatingText } from './Entities/FloatingText.js';
 import { Projectile } from './Entities/Projectile.js';
 import { shadeColor } from './Utils.js';
 import { runState, hazardTargets } from './RunState.js';
+import { hpAfterHit } from './core/systems/enemySystem.js';
+import { tookHit } from './core/systems/statusEffects.js';
 
 
 class Boss {
+    // Extra damage from status effects, as for enemies (see hpAfterHit).
+    get hp() { return this._hp; }
+    set hp(v) { this._hp = this._fxOn ? hpAfterHit(this._hp, v, this) : v; }
+
     constructor(type) {
         this.isBoss = true; // Flag for special interactions (e.g. Void Biome)
         // Same id space as enemies: online snapshots, melee hit lists and
@@ -330,6 +336,7 @@ class Boss {
                             if (!_t.isInvincible && (_t.invincibleTimer || 0) <= 0) {
                                 const _dmg = this.damage * 1.6 * (1 - (_t.damageReduction || 0));
                                 _t.hp -= _dmg;
+                                tookHit(_t, _dmg);
                                 floatingTexts.push(FloatingText.acquire(_t.x, _t.y - 20, Math.ceil(_dmg), "#e74c3c", 20));
                                 if (typeof audioManager !== 'undefined') audioManager.play('damage');
                             }
@@ -726,6 +733,7 @@ class Boss {
                             if (dist < this.telegraphData.radius) {
                                 const _dmg = this.damage * 2;
                                 _sp.hp -= _dmg;
+                                tookHit(_sp, _dmg);
                                 if (typeof window.recordPlayerDamage === 'function') window.recordPlayerDamage(_sp, this.name || 'BOSS', _dmg);
                                 floatingTexts.push(FloatingText.acquire(_sp.x, _sp.y - 20, Math.ceil(_dmg), "#e74c3c", 20));
                             }

@@ -16,6 +16,7 @@
  *     from the browser-only Constants.js.
  */
 
+const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '../../');
 
@@ -197,7 +198,7 @@ global.audioManager     = undefined; // undefined → `typeof audioManager !== '
 global.createExplosion   = () => {};
 global.showNotification  = () => {};
 global.getDecoyTarget    = () => null;
-global.getBiomeEnemyType = () => null;
+// getBiomeEnemyType: see section 8b.
 // getCoopTarget / getCollectionBonuses are defined once, in the stub block
 // further down — a duplicate here was silently overridden by it.
 global.isChaosActive     = () => false;
@@ -211,8 +212,7 @@ global.TutorialMode      = null;
 global.HERO_LOGIC        = {};
 global.ENEMY_LOGIC       = {};
 global.BIOME_LOGIC       = {};
-// SoundHero reads window.SYMPHONY_STATE for its totem system
-global.SYMPHONY_STATE    = { _lastWave: null, totems: [], totemsConquered: 0, onBeat: false };
+
 
 // Real skill tree (shared pure module) — online players' stats are computed
 // here from their uploaded progression and must match the client's exactly.
@@ -266,6 +266,12 @@ g('dlc/tournament_of_thunder/LightningHero');
 g('dlc/echos_of_eternity/LoveHero');
 g('dlc/rise_of_the_rock/EarthHero');
 g('dlc/echos_of_eternity/TimeHero');
+g('dlc/disciples_of_deception/PsychoHero');
+g('dlc/disciples_of_deception/MirrorHero');
+g('dlc/disciples_of_deception/SmokeHero');
+g('dlc/radiance_of_ruin/LightHero');
+g('dlc/radiance_of_ruin/ThornHero');
+g('dlc/radiance_of_ruin/DreamHero');
 
 // Files that expose via window.XxxHero but don't self-register to HERO_LOGIC
 // (their DLC index.js does that in the browser — we do it here instead).
@@ -275,6 +281,40 @@ if (global.TimeHero)      global.HERO_LOGIC['time']      = global.TimeHero;
 // LightningHero.js sets window.LightningHero but then overwrites HERO_LOGIC['lightning']
 // with only { applyUpgrade }; restore the full class so Player.init() finds init().
 if (global.LightningHero) global.HERO_LOGIC['lightning'] = global.LightningHero;
+
+// ── 8b. The packs' tables: hero stats, achievements, cards, altar runes ──────
+// The packs add these to the shared tables in their index.js. A hand-kept copy
+// of the hero stats missed changes (online, Spirit dealt less than half its
+// damage). Without the other tables the server dropped every achievement and
+// card bonus of a pack from an uploaded loadout, and could not tell a real rune
+// id from an invented one. Nothing else of a pack may start here: its timers
+// wait for a page, and its bosses are not simulated online yet.
+{
+    const { setInterval: realSetInterval, _DLC_BOSS_REGISTRY: bosses } = global;
+    const realLog = console.log;
+    global.setInterval = () => 0;
+    console.log = () => {};
+    try {
+        const dlcDir = path.join(ROOT, 'dlc');
+        for (const name of fs.readdirSync(dlcDir)) {
+            if (fs.existsSync(path.join(dlcDir, name, 'index.js'))) g(`dlc/${name}/index`);
+        }
+        for (const pack of Object.values(global.DLC_REGISTRY)) {
+            (pack.injectHero || pack.injectHeroes)?.call(pack);
+            pack.injectAchievements?.();
+            pack.injectCards?.();
+            pack.injectAltar?.();
+        }
+    } finally {
+        global.setInterval = realSetInterval;
+        console.log = realLog;
+        global._DLC_BOSS_REGISTRY = bosses;
+    }
+}
+// Sound's and Poison's biome bring their own enemies, whether a wave plays in
+// it or a ritual turned the arena.
+const { biomeSpawn } = g('core/systems/ritual.js');
+global.getBiomeEnemyType = () => biomeSpawn() ?? null;
 
 // ── 9. Renderer helper stubs ──────────────────────────────────────────
 // game.js exports _updateGameplayPre / _updateGameplayMid / _drawGameplayMid /

@@ -68,9 +68,10 @@ export function generateHeroSkillTree(type) {
         if (t === 'EXPLODE_CHANCE') { val = 0.05; desc = "+5% Explode Chance"; }
         if (t === 'KNOCK') { val = 0.05; desc = "+5% Knockback"; }
         if (t === 'PIERCE') { val = 1; desc = "+1 Pierce Count"; }
-        if (t === 'SPLIT') { val = 1; desc = "+1 Proj / -20% Dmg"; }
+        if (t === 'SPLIT') { val = 1; desc = "+1 Proj / -17% Dmg"; }
         if (t === 'ARMOR') { val = 0.01; desc = "+1% Dmg Reduction"; }
         if (t === 'MELEE') { val = 0.05; desc = "+5% Melee Size"; }
+        if (t === 'CRIT') { val = 0.01; desc = "+1% Crit Chance"; }
 
         const _hlNode = _heroLogic(type);
         if (_hlNode && _hlNode.getSkillNodeDetails) {
@@ -80,8 +81,10 @@ export function generateHeroSkillTree(type) {
         }
 
         if ((i + 1) % 10 === 0) {
-            if (t === 'PIERCE' || t === 'SPLIT') val += 1;
-            else val *= 5;
+            const factor = (t === 'PIERCE' || t === 'SPLIT') ? 2 : 5;
+            val *= factor;
+            if (t === 'SPLIT') desc = "+2 Proj / -29% Dmg";
+            else desc = desc.replace(/\d+(\.\d+)?/, n => +(n * factor).toFixed(2)); // the text shows what the node gives
             desc = "MAJOR: " + desc;
         }
         tree.push({ id: i, type: t, value: val, desc: desc });

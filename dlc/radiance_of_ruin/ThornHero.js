@@ -1,5 +1,7 @@
 // Explicit renderer imports (was: window-shim lookup).
-import { Enemy } from '../../Enemy.js';
+import { runState } from '../../RunState.js';
+import { applyBleed, harm, hasRune, holdReduction } from '../../core/systems/statusEffects.js';
+import { createGarden, drawGarden, tickGarden } from '../../core/systems/crimsonGarden.js';
 
 // Thorn Hero Logic — Radiance of Ruin
 // Color: Vine-Red (#8b1a1a)
@@ -119,7 +121,8 @@ window.HERO_LOGIC['thorn'] = {
         player.bleedDpsPerStack    = player.stats.bleedDpsPerStack || 4;
         player.bleedDurationFrames = player.stats.bleedDurationFrames || 360;
         player.maxBleedStacks      = player.stats.maxBleedStacks || 5;
-        player.bleedDmgMult        = player.stats.bleedDmgMult || 1;
+        player.bleedDmgMult        = (player.stats.bleedDmgMult || 1) * (hasRune(player, 'th2') ? 1.25 : 1);
+        if (hasRune(player, 'th1')) player.cooldownMultiplier *= 0.9;
         player.attackCostReduction = player.stats.attackCostReduction || 0;
         player.lifebloomBase       = player.stats.lifebloomBase || 5;
         player.lifebloomPerStack   = player.stats.lifebloomPerStack || 3;
@@ -137,11 +140,9 @@ window.HERO_LOGIC['thorn'] = {
 
         // Helper — safe self-damage flooring at 1
         const _selfCost = (raw) => Math.max(1, raw - (player.attackCostReduction || 0));
-        const _bleed = (e, src) => {
+        const _bleed = (e) => {
             if (!e || e.hp <= 0) return;
-            e._thornBleedStacks   = Math.min(player.maxBleedStacks, (e._thornBleedStacks || 0) + 1);
-            e._thornBleedTimer    = player.bleedDurationFrames;
-            e._thornBleedOwner    = player;
+            applyBleed(e, player);
             // Counter for achievement
             if (typeof saveData !== 'undefined' && saveData.global) {
                 saveData.global.thorn_bleed_applied = (saveData.global.thorn_bleed_applied || 0) + 1;
@@ -168,9 +169,8 @@ window.HERO_LOGIC['thorn'] = {
             }
             const cost = _selfCost(3);
             if (player.hp > 1) player.hp = Math.max(1, player.hp - cost);
-            // Mark thorn projectiles so collision can apply Bleed
             for (let i = initialLen; i < finalLen; i++) {
-                if (projectiles[i]) projectiles[i]._thornBleed = true;
+                if (projectiles[i]) projectiles[i].onHit = _bleed;
             }
         };
 
@@ -193,7 +193,7 @@ window.HERO_LOGIC['thorn'] = {
                     _w.enemies.forEach(e => {
                         if (e.hp <= 0) return;
                         if (Math.hypot(e.x - player.x, e.y - player.y) < (player.meleeRange || 110)) {
-                            _bleed(e, player);
+                            _bleed(e);
                         }
                     });
                 }
@@ -211,12 +211,12 @@ window.HERO_LOGIC['thorn'] = {
         };
 
         // Hook onKill — Lifebloom: base + per-stack heal
-        // Guard for kills where the caller passed no enemy reference.
         const origOnKill = player.onKill ? player.onKill.bind(player) : () => {};
         player.onKill = function (enemy) {
             origOnKill(enemy);
             const stacks = (enemy && enemy._thornBleedStacks) || 0;
-            const heal = (player.lifebloomBase || 5) + stacks * (player.lifebloomPerStack || 3);
+            let heal = (player.lifebloomBase || 5) + stacks * (player.lifebloomPerStack || 3);
+            if (hasRune(player, 'cv_ror_thr_chance') && runState.rng() < 0.25) heal *= 2; // Lucky Reap
             player.hp = Math.min(player.maxHp || player.hp + heal, player.hp + heal);
             if (typeof audioManager !== 'undefined' && stacks > 0) audioManager.play('lifebloom_heal');
             // Reckoning kill refund
@@ -225,23 +225,12 @@ window.HERO_LOGIC['thorn'] = {
             }
         };
 
-        // Projectile-impact bleed application: lazy install Enemy.takeDamage wrap
-        if (!window._thornBleedInstalled && typeof Enemy !== 'undefined' && Enemy.prototype && Enemy.prototype.takeDamage) {
-            const origET = Enemy.prototype.takeDamage;
-            Enemy.prototype.takeDamage = function (amount, sourceProjectile, ...args) {
-                const result = origET.call(this, amount, sourceProjectile, ...args);
-                if (sourceProjectile && sourceProjectile._thornBleed && this.hp > 0 && window.player && window.player.type === 'thorn') {
-                    window.player._thornApplyBleed(this, window.player);
-                }
-                return result;
-            };
-            window._thornBleedInstalled = true;
-        }
-
         player.getFormName = function () { return 'THE RECKONING'; };
 
         player.customSpecial = () => _self.useSpecial(player);
         player.customUpdate  = (dx, dy) => { _self.update(player, dx, dy); return false; };
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = { reckoningActive: true, bloodRose: ['x', 'y', 'radius', '-life'] };
         // Draw-pass hook: Crimson Garden (bloodRose) + The Reckoning vine ring +
         // low-HP pulse were drawn from update() via window.ctx, so the draw-phase
         // canvas clear wiped them — the ultimate "did nothing" on screen even
@@ -303,14 +292,11 @@ window.HERO_LOGIC['thorn'] = {
         if (typeof audioManager !== 'undefined') audioManager.play('special_thorn');
         if (typeof showNotification === 'function') showNotification("CRIMSON GARDEN", "#8b1a1a");
 
-        player.bloodRose = {
-            x: player.x,
-            y: player.y,
-            life: 480 + (player.gardenDurationBonus || 0),
-            maxLife: 480 + (player.gardenDurationBonus || 0),
-            radius: 250 + (player.gardenRadiusBonus || 0),
-            pulseTimer: 0
-        };
+        let radius = 250 + (player.gardenRadiusBonus || 0);
+        if (hasRune(player, 'cv_ror_thr_plant')) radius *= 1.5; // Carnivorous Bloom
+        const endless = hasRune(player, 'th3'); // Endless Bloom
+        player.bloodRose = createGarden(player.x, player.y, radius,
+            (480 + (player.gardenDurationBonus || 0)) * (endless ? 1.5 : 1), endless ? 2 : 1);
 
         if (typeof createExplosion === 'function') {
             createExplosion(player.x, player.y, '#c0392b', 60);
@@ -328,36 +314,7 @@ window.HERO_LOGIC['thorn'] = {
         if (!ctx) return;
         const f = (typeof window.frame !== 'undefined' ? window.frame : 0);
 
-        // Crimson Garden (Blood Rose)
-        const rose = player.bloodRose;
-        if (rose) {
-            ctx.save();
-            ctx.translate(rose.x, rose.y);
-            const pulse = 0.7 + 0.3 * Math.sin(f * 0.2);
-            const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, rose.radius);
-            grad.addColorStop(0,   `rgba(139, 26, 26, ${0.45 * pulse})`);
-            grad.addColorStop(0.5, `rgba(80, 12, 12, ${0.25 * pulse})`);
-            grad.addColorStop(1,   'rgba(50, 0, 0, 0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(0, 0, rose.radius, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.rotate(f * 0.01);
-            ctx.fillStyle = `rgba(192, 57, 43, ${0.7 * pulse})`;
-            for (let i = 0; i < 6; i++) {
-                ctx.save();
-                ctx.rotate(i * Math.PI / 3);
-                ctx.beginPath();
-                ctx.ellipse(0, -14, 8, 18, 0, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.restore();
-            }
-            ctx.fillStyle = '#1a0606';
-            ctx.beginPath();
-            ctx.arc(0, 0, 5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-        }
+        if (player.bloodRose) drawGarden(ctx, player.bloodRose);
 
         // The Reckoning — synchronized vine ring + red overlay tint
         if (player.reckoningActive) {
@@ -393,24 +350,6 @@ window.HERO_LOGIC['thorn'] = {
             }
         }
 
-        // Bleeding enemies — one orbiting blood drop per stack
-        const enemies = (window._world && window._world.enemies) || window.enemies;
-        if (enemies) {
-            ctx.save();
-            ctx.fillStyle = 'rgba(192, 57, 43, 0.9)';
-            enemies.forEach(e => {
-                if (!(e._thornBleedStacks > 0)) return;
-                const r = (e.radius || 18) + 6;
-                for (let i = 0; i < e._thornBleedStacks; i++) {
-                    const ang = (i / Math.max(1, player.maxBleedStacks)) * Math.PI * 2 + f * 0.03;
-                    ctx.beginPath();
-                    ctx.arc(e.x + Math.cos(ang) * r, e.y + Math.sin(ang) * r, 2.5, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            });
-            ctx.restore();
-        }
-
         // Low-HP pulse ring
         if (player.hp <= 1 && f % 30 < 10) {
             ctx.save();
@@ -427,57 +366,10 @@ window.HERO_LOGIC['thorn'] = {
         const _w = world ?? window._world;
         const { enemies } = _w ?? window;
 
-        const f = (typeof frame !== 'undefined' ? frame : 0);
+        if (player.bloodRose && !tickGarden(player, player.bloodRose)) player.bloodRose = null;
 
-        // Bleed ticks on enemies
-        if (enemies) {
-            enemies.forEach(e => {
-                if (e.hp <= 0) return;
-                if (e._thornBleedStacks && e._thornBleedStacks > 0) {
-                    if (e._thornBleedTimer && e._thornBleedTimer > 0) {
-                        e._thornBleedTimer--;
-                        if (f % 60 === 0) {
-                            const dps = e._thornBleedStacks * (player.bleedDpsPerStack || 4) * (player.bleedDmgMult || 1) * (player.damageMultiplier || 1);
-                            e.hp -= dps;
-                            if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                        }
-                        if (e._thornBleedTimer <= 0) {
-                            e._thornBleedStacks = 0;
-                        }
-                    } else {
-                        e._thornBleedStacks = 0;
-                    }
-                }
-            });
-        }
-
-        // Crimson Garden tick — pulse every 0.5s
-        if (player.bloodRose) {
-            const rose = player.bloodRose;
-            rose.life--;
-            rose.pulseTimer++;
-            if (rose.pulseTimer >= 30 && enemies) {
-                rose.pulseTimer = 0;
-                let dmgThisPulse = 0;
-                enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    if (Math.hypot(e.x - rose.x, e.y - rose.y) < rose.radius) {
-                        player._thornApplyBleed(e, player);
-                        // Per-pulse direct bleed damage (1 stack tick spread)
-                        const pulseDmg = (player.bleedDpsPerStack || 4) * (player.bleedDmgMult || 1) * 0.5 * (player.damageMultiplier || 1);
-                        e.hp -= pulseDmg;
-                        dmgThisPulse += pulseDmg;
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                    }
-                });
-                // 50% heal of damage dealt
-                if (dmgThisPulse > 0) {
-                    player.hp = Math.min(player.maxHp || player.hp, player.hp + dmgThisPulse * 0.5);
-                }
-            }
-            if (rose.life <= 0) player.bloodRose = null;
-            // Blood Rose visual drawn in draw() (draw pass) — see init().
-        }
+        // Iron Bramble: half damage during The Reckoning
+        holdReduction(player, '_brambleBonus', 0.5, player.reckoningActive && hasRune(player, 'cv_ror_thr_earth'));
 
         // The Reckoning tick — distribute damage arena-wide
         if (player.reckoningActive) {
@@ -488,10 +380,7 @@ window.HERO_LOGIC['thorn'] = {
                 const live = enemies.filter(e => e.hp > 0);
                 if (live.length > 0) {
                     const each = perFrameTotal / live.length * (player.damageMultiplier || 1);
-                    live.forEach(e => {
-                        e.hp -= each;
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                    });
+                    live.forEach(e => harm(e, each, player));
                 }
             }
             // Reckoning vine-ring + red tint drawn in draw() (draw pass) — see init().

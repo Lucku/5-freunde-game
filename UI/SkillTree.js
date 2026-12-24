@@ -1,11 +1,22 @@
+import { SKILL_TREE_SIZE } from '../Constants.js';
 import { generateHeroSkillTree } from '../core/skillTree.js';
+import { askConfirm } from './dialog.js';
+import { getHeroProfile } from './heroRoster.js';
+import { menuIcon } from './menuIcons.js';
+import { heroSymbol, openPage, sentence } from './menuKit.js';
+
+// What a skill improves → symbol. ULT_DAMAGE and ULT_SPEED share one.
+const ICONS = {
+    HEALTH: 'heart', SPEED: 'shoe', COOLDOWN: 'time', ARMOR: 'shield', PIERCE: 'arrows', SPLIT: 'arrows',
+    KNOCK: 'burst', MELEE: 'fist', EXPLODE_CHANCE: 'bomb', BLAST: 'bomb', CRIT: 'target', CHARM: 'love', CHANCE_LUCK: 'clover',
+};
 
 class SkillTreeUI {
     openSkillTree() {
         if (typeof audioManager !== 'undefined') audioManager.play('menu');
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('skill-tree-screen').style.display = 'flex';
+        openPage('skill-tree-screen');
         this.renderSkillTree();
+        document.querySelector('#skill-tree-container .is-next')?.scrollIntoView({ block: 'center' });
         if (window.setUIState) window.setUIState('SKILLTREE');
     }
 
@@ -15,140 +26,67 @@ class SkillTreeUI {
     }
 
     renderSkillTree() {
-        // Safety for selectedHeroType
         const heroType = window.selectedHeroType || 'fire';
-        const container = document.getElementById('skill-tree-container');
-        if (!container) return;
-        container.innerHTML = '';
-
         const heroData = window.gameContext.saveData[heroType];
-        const pointsAvailable = heroData.level - heroData.unlocked;
-        // Assume generateHeroSkillTree is global. If not, we moved it? 
-        // We found it in game.js in Phase 2. We should assume it stays there or we need to move it.
-        // It's a logic function.
-        if (typeof window.generateHeroSkillTree !== 'function') {
-            console.error("generateHeroSkillTree not found");
-            return;
-        }
-        const treeData = window.generateHeroSkillTree(heroType);
+        const points = heroData.level - heroData.unlocked;
 
-        let title = heroType.toUpperCase() + " SKILL TREE";
-        if (heroData.prestige > 0) title += ` (HARD MODE ${heroData.prestige})`;
-        const titleEl = document.getElementById('skill-tree-title');
-        if (titleEl) titleEl.innerText = title;
+        document.getElementById('skill-tree-symbol').innerHTML = heroSymbol(heroType);
+        document.getElementById('skill-tree-title').textContent = getHeroProfile(heroType).name
+            + (heroData.prestige > 0 ? `, hard mode ${heroData.prestige}` : '');
+        document.getElementById('skill-tree-progress').textContent = `${heroData.unlocked} / ${SKILL_TREE_SIZE}`;
+        document.getElementById('skill-points-display').textContent = Math.max(0, points);
+        document.getElementById('skill-points-fact').classList.toggle('is-gold', points > 0);
 
-        // Update points display
-        const ptsEl = document.getElementById('skill-points-display');
-        if (ptsEl) {
-            const ST_SIZE_pts = (typeof SKILL_TREE_SIZE !== 'undefined') ? SKILL_TREE_SIZE : 100;
-            if (pointsAvailable > 0) {
-                ptsEl.textContent = `${heroData.unlocked}/${ST_SIZE_pts}  ·  ${pointsAvailable} pt${pointsAvailable !== 1 ? 's' : ''}`;
-                ptsEl.style.borderColor = 'rgba(241,196,15,0.45)';
-                ptsEl.style.color = '#f1c40f';
-            } else {
-                ptsEl.textContent = `${heroData.unlocked}/${ST_SIZE_pts}`;
-                ptsEl.style.borderColor = 'rgba(255,255,255,0.1)';
-                ptsEl.style.color = 'rgba(255,255,255,0.4)';
-            }
-        }
-
-        // Update progress bar
-        const progressFill = document.getElementById('skill-tree-progress-fill');
-        if (progressFill) {
-            const ST_SIZE_prog = (typeof SKILL_TREE_SIZE !== 'undefined') ? SKILL_TREE_SIZE : 100;
-            progressFill.style.width = `${(heroData.unlocked / ST_SIZE_prog * 100).toFixed(1)}%`;
-        }
-
-        treeData.forEach((node, index) => {
-            const el = document.createElement('div');
-            el.className = 'skill-node';
-
-            const isUnlocked = index < heroData.unlocked;
-            const isAvailable = index === heroData.unlocked && pointsAvailable > 0;
-            const isMilestone = (index + 1) % 10 === 0;
-
-            if (isUnlocked) el.classList.add('unlocked');
-            else if (isAvailable) el.classList.add('available');
-            else el.classList.add('locked');
-            if (isMilestone) el.classList.add('milestone');
-
-            // Determine icon based on type
-            let icon = "⚔️";
-            if (node.type === 'HEALTH') icon = "❤️";
-            else if (node.type === 'SPEED') icon = "👟";
-            else if (node.type === 'COOLDOWN') icon = "⏳";
-            else if (node.type === 'ARMOR') icon = "🛡️";
-            else if (node.type === 'PIERCE' || node.type === 'SPLIT') icon = "🏹";
-            else if (node.type.includes('ULT')) icon = "✨";
-            else if (node.type === 'KNOCK') icon = "💥";
-            else if (node.type === 'MELEE') icon = "🥊";
-            else if (node.type === 'EXPLODE_CHANCE' || node.type === 'BLAST') icon = "💣";
-
-            // Strip "MAJOR: " prefix for the inline label — tooltip keeps full text
-            const shortDesc = node.desc.replace(/^MAJOR:\s*/i, '');
-
+        document.getElementById('skill-tree-container').replaceChildren(...generateHeroSkillTree(heroType).map((node, index) => {
+            const next = index === heroData.unlocked;
+            const available = next && points > 0;
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.className = `skill-node ${index < heroData.unlocked ? 'unlocked' : available ? 'available' : 'locked'}`;
+            el.classList.toggle('is-next', next);
+            el.classList.toggle('milestone', (index + 1) % 10 === 0);
+            el.setAttribute('aria-disabled', !available);
             el.innerHTML = `
-                <span class="skill-level">${index + 1}</span>
-                <div class="skill-icon">${icon}</div>
-                <div class="skill-desc">${shortDesc}</div>
-                <div class="skill-tooltip">${node.desc}</div>
+                <span class="skill-head">${menuIcon(ICONS[node.type] || (node.type.includes('ULT') ? 'sparkle' : 'sword'))}<small>${index + 1}</small></span>
+                <span>${node.desc.replace(/^MAJOR:\s*/i, '') || sentence(node.type)}</span>
             `;
+            if (available) el.onclick = () => this._unlock(heroData, index);
+            return el;
+        }));
 
-            if (isAvailable) {
-                el.onclick = () => {
-                    window.gameContext.saveData[heroType].unlocked++;
-                    if (window.saveGame) window.saveGame();
-                    this.renderSkillTree();
-
-                    setTimeout(() => {
-                        // Assuming uiManager or global methods exist
-                        // We check if uiManager exists on window
-                        if (typeof uiManager !== 'undefined' && uiManager.getFocusables) {
-                            const focusables = uiManager.getFocusables();
-                            if (index + 1 < focusables.length) {
-                                if (uiManager.uiSelectionIndex !== undefined) uiManager.uiSelectionIndex = index + 1;
-                                if (uiManager.updateUIHighlight) uiManager.updateUIHighlight();
-                            }
-                        }
-                    }, 50);
-                };
-            }
-            container.appendChild(el);
-        });
-
-        const prestigeBtn = document.getElementById('prestige-container');
-        if (prestigeBtn) {
-            const hasBeatenRank = (heroData.maxWinPrestige ?? -1) >= heroData.prestige;
-            // SKILL_TREE_SIZE global constant
-            const ST_SIZE = (typeof SKILL_TREE_SIZE !== 'undefined') ? SKILL_TREE_SIZE : 100;
-
-            if (heroData.unlocked >= ST_SIZE && hasBeatenRank) {
-                prestigeBtn.style.display = 'block';
-                const btn = prestigeBtn.querySelector('button');
-                btn.innerText = `UNLOCK HARD MODE ${heroData.prestige + 1}`;
-                btn.disabled = false;
-                btn.title = "Reset tree, increase difficulty, gain base stats.";
-            } else if (heroData.unlocked >= ST_SIZE && !hasBeatenRank) {
-                prestigeBtn.style.display = 'block';
-                const btn = prestigeBtn.querySelector('button');
-                btn.innerText = `BEAT STORY WITH RANK ${heroData.prestige} TO PRESTIGE`;
-                btn.disabled = true;
-                btn.title = "You must complete a Story Mode run with this character's current Prestige Rank first.";
-            } else {
-                prestigeBtn.style.display = 'none';
-            }
-        }
+        // All skills unlocked: on to the next hard mode, once this one is beaten.
+        const complete = heroData.unlocked >= SKILL_TREE_SIZE;
+        const beaten = (heroData.maxWinPrestige ?? -1) >= heroData.prestige;
+        const btn = document.querySelector('#prestige-container button');
+        document.getElementById('prestige-container').style.display = complete ? '' : 'none';
+        btn.disabled = !beaten;
+        btn.textContent = beaten ? `Unlock hard mode ${heroData.prestige + 1}`
+            : `First win story mode${heroData.prestige ? ` in hard mode ${heroData.prestige}` : ''}`;
     }
 
-    prestigeHero() {
+    _unlock(heroData, index) {
+        heroData.unlocked++;
+        if (window.saveGame) window.saveGame();
+        this.renderSkillTree();
+        // On to the next skill, for keyboard and controller.
+        const nodes = document.getElementById('skill-tree-container').children;
+        const next = nodes[Math.min(index + 1, nodes.length - 1)];
+        next.focus({ preventScroll: true });
+        window.focusControl?.(next);
+    }
+
+    async prestigeHero() {
         const heroType = window.selectedHeroType || 'fire';
-        if (confirm("Are you sure? This will reset your Skill Tree progress to 0, but increase difficulty and base stats.")) {
-            window.gameContext.saveData[heroType].level = 0;
-            window.gameContext.saveData[heroType].unlocked = 0;
-            window.gameContext.saveData[heroType].prestige++;
-            if (window.saveGame) window.saveGame();
-            this.renderSkillTree();
-        }
+        const heroData = window.gameContext.saveData[heroType];
+        const sure = await askConfirm(`Unlock hard mode ${heroData.prestige + 1}?`,
+            `The skill tree and level of ${getHeroProfile(heroType).name} go back to 0. Base stats rise for good, and enemies get harder.`,
+            { yes: 'Reset and unlock', no: 'Not yet', danger: true });
+        if (!sure) return;
+        heroData.level = 0;
+        heroData.unlocked = 0;
+        heroData.prestige++;
+        if (window.saveGame) window.saveGame();
+        this.renderSkillTree();
     }
 }
 

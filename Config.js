@@ -79,6 +79,7 @@ const defaultConfig = {
     // any events fire. instanceId generated lazily on first opt-in.
     telemetryEnabled: false,
     telemetryConsentSeen: false,
+    telemetryConsentVersion: 0, // consent text answered last (TelemetryManager.CONSENT_VERSION)
     telemetryInstanceId: null,
 
     // Last APP_VERSION the user has seen the "What's New" modal for.

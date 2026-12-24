@@ -58,6 +58,7 @@ beforeEach(() => {
     window.gameConfig = {
         telemetryEnabled: true,
         telemetryConsentSeen: true,
+        telemetryConsentVersion: TelemetryManager.CONSENT_VERSION,
         telemetryInstanceId: 'test-uuid-1234',
         serverUrl: 'http://localhost:3001',
     };
@@ -89,6 +90,32 @@ describe('TelemetryManager opt-in gate', () => {
         expect(TelemetryManager._buffer.length).toBe(1);
         expect(TelemetryManager._buffer[0].event).toBe('run_start');
         expect(TelemetryManager._buffer[0].hero).toBe('fire');
+    });
+});
+
+describe('TelemetryManager consent text', () => {
+    const agreedTo = (version) => { window.gameConfig.telemetryConsentVersion = version; };
+
+    it('holds upgrade choices back from players who agreed before the text named them', () => {
+        for (const version of [undefined, 0, 1]) {
+            agreedTo(version);
+            TelemetryManager.track('level_up', { hero: 'fire', upgradePicked: 'damage' });
+            TelemetryManager.track('run_start', { hero: 'fire' });
+        }
+        expect(TelemetryManager._buffer.map(e => e.event)).toEqual(['run_start', 'run_start', 'run_start']);
+    });
+
+    it('sends them once the new text is agreed to', () => {
+        TelemetryManager.track('level_up', { hero: 'fire', upgradePicked: 'damage' });
+        expect(TelemetryManager._buffer[0]).toMatchObject({ event: 'level_up', hero: 'fire', upgradePicked: 'damage' });
+    });
+
+    it('asks again only those who agreed to the old text', () => {
+        expect(TelemetryManager.needsNewConsent()).toBe(false);
+        agreedTo(undefined);
+        expect(TelemetryManager.needsNewConsent()).toBe(true);
+        window.gameConfig.telemetryEnabled = false; // declined: left alone
+        expect(TelemetryManager.needsNewConsent()).toBe(false);
     });
 });
 

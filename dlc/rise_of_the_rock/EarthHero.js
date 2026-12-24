@@ -5,6 +5,7 @@ import { Projectile } from '../../Entities/Projectile.js';
 
 import { cachedRadial, drawHeroSprite, shadeColor } from '../../Utils.js';
 import { viewNow } from '../../core/viewClock.js';
+import { applyDrowsy, hasRune, holdGround, holdReduction, revelationAt, runeHolder, slow } from '../../core/systems/statusEffects.js';
 
 // Earth Hero Logic
 // This file would contain specific logic for the Earth hero, 
@@ -27,10 +28,11 @@ class EarthHero {
         player.stats.speed = 4.5;   // Normal walk speed
         player.stats.maxSpeed = 12; // Max speed at full momentum while rolling
         player._rollMinSpeed = 2;   // Min speed when entering roll with 0 momentum
-        player.baseDefense = player.stats.defense; // Store for Steel Ball
 
         // Attach Hooks
         player.customUpdate = (dx, dy, world) => EarthHero.update(player, dx, dy, world);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = { isRolling: true, momentum: 1, rockShield: ['active', 'hp', 'maxHp'] };
         player.customDraw = (ctx) => EarthHero.draw(player, ctx);
         player.customSpecial = (world) => EarthHero.useSpecial(player, world);
         player.melee = (world) => EarthHero.melee(player, world); // Tremor Attack
@@ -39,15 +41,16 @@ class EarthHero {
         player.getAIInput = (p, c, t) => EarthHero.getAIInput(p, c, t); // Custom AI
         player.dash = () => EarthHero.toggleRoll(player); // Dash = toggle rolling
 
-        // Altar Checks
-        const active = (saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-        const has = (id) => active.includes(id);
+        holdGround(player); // Monolith
 
         // Set Special Name
         player.specialName = "TECTONIC SHIELD";
-        let cd = 2400; // 40s (Increased from 20s)
-        if (has('e1')) cd *= 0.9; // Cooldown Reduction
-        player.specialMaxCooldown = cd;
+        player.specialMaxCooldown = 2400; // 40s (Increased from 20s)
+
+        // Seismic Slam (melee) runes. Rune III, the aftershock, is in melee().
+        if (hasRune(player, 'e1')) player.meleeMaxCooldown *= 0.9;
+        player.slamRadiusMult = hasRune(player, 'e2') ? 1.2 : 1;
+        player.aftershock = null;
 
         if (!player.isCPU) {
             const iconEl = document.getElementById('special-icon');
@@ -144,7 +147,7 @@ class EarthHero {
 
     static useSpecial(player, world) {
         const _w = world ?? window._world;
-        const { showNotification, createExplosion, particles, saveData } = _w ?? {};
+        const { showNotification, createExplosion, particles } = _w ?? {};
         // TECTONIC SHIELD
         // Grants temporary rock armor based on Max HP
 
@@ -167,16 +170,6 @@ class EarthHero {
                 const angle = (Math.PI * 2 / 15) * i;
                 particles.push(Particle.acquire(player.x, player.y, '#5d4037', { x: Math.cos(angle) * 3, y: Math.sin(angle) * 3 }));
             }
-        }
-
-        // Altar Checks - Synergy
-        const _saveData = saveData ?? (typeof window !== 'undefined' ? window.saveData : null);
-        const active = (_saveData?.altar && _saveData.altar.active) ? _saveData.altar.active : [];
-        const has = (id) => active.includes(id);
-
-        if (has('e2')) {
-            // E2: Thorns Logic could go here or modify stats
-            player.rockShield.hp *= 1.2;
         }
 
         return true;
@@ -208,25 +201,36 @@ class EarthHero {
     }
 
     static melee(player, world) {
-        const _w = world ?? window._world;
-        const { createExplosion, particles, enemies, projectiles, floatingTexts } = _w ?? {};
         if (player.meleeCooldown > 0) return;
 
         // Tremor: A localized earthquake
         // Scales with Momentum and Melee Radius upgrades
         // CHANGE: Use fixed base (100) instead of maxMomentum for ratio so increasing valid Max Momentum actually buffs damage/radius
         const momentumRatio = player.momentum / 100;
-        const radius = (player.meleeRadius || 120) * (1 + momentumRatio * 0.5); // Radius + 0-50+%
+        let radius = (player.meleeRadius || 120) * player.slamRadiusMult * (1 + momentumRatio * 0.5); // Radius + 0-50+%
+        if (runeHolder('cv_ror_lit_earth') && revelationAt()) radius *= 1.25; // Gilded Quarry
         const damage = player.stats.meleeDmg * player.damageMultiplier * (0.5 + momentumRatio); // 50% to 150%+ Damage
 
+        const slam = { x: player.x, y: player.y, radius, damage, force: 10 + (momentumRatio * 20), delay: 30 };
+        EarthHero.slam(player, slam, world);
+        if (hasRune(player, 'e3')) player.aftershock = slam; // the ground there shakes once more
+
+        player.meleeCooldown = player.meleeMaxCooldown * player.cooldownMultiplier;
+    }
+
+    /** One quake at `x`, `y`: damage, runes and push for everything within `radius`. */
+    static slam(player, { x, y, radius, damage, force }, world) {
+        const _w = world ?? window._world;
+        const { createExplosion, particles, enemies, projectiles, floatingTexts } = _w ?? {};
+
         // Visuals
-        createExplosion?.(player.x, player.y, '#5d4037'); // Dark Brown
+        createExplosion?.(x, y, '#5d4037'); // Dark Brown
 
         // Shockwave Effect
         if (typeof particles !== 'undefined') {
             particles.push({
-                x: player.x,
-                y: player.y,
+                x,
+                y,
                 radius: 10,
                 maxRadius: radius,
                 alpha: 1,
@@ -255,18 +259,19 @@ class EarthHero {
 
         // Hit Enemies
         if (typeof enemies !== 'undefined') {
-            const active = player.activeAltarNodes || [];
-            const has = (id) => active.includes(id);
+            const has = (id) => hasRune(player, id);
 
             enemies.forEach(e => {
-                const dist = Math.hypot(e.x - player.x, e.y - player.y);
+                const dist = Math.hypot(e.x - x, e.y - y);
                 if (dist < radius) {
                     e.hp -= damage;
 
                     // c12: Mudslide (Slow)
                     if (has('c12')) {
-                        e.slowTimer = 180; // Slow for 3 seconds
+                        slow(e, 0.5, 180); // 3 seconds
                     }
+
+                    if (has('cv_ror_drm_earth')) applyDrowsy(e, player, 2); // Stone Sleep
 
                     // c21: Grounding (Electric Shockwaves)
                     if (has('c21') && typeof projectiles !== 'undefined') {
@@ -281,8 +286,7 @@ class EarthHero {
                     }
 
                     // Knockback
-                    const angle = Math.atan2(e.y - player.y, e.x - player.x);
-                    const force = 10 + (momentumRatio * 20);
+                    const angle = Math.atan2(e.y - y, e.x - x);
                     e.x += Math.cos(angle) * force;
                     e.y += Math.sin(angle) * force;
 
@@ -293,8 +297,6 @@ class EarthHero {
                 }
             });
         }
-
-        player.meleeCooldown = player.meleeMaxCooldown * player.cooldownMultiplier;
     }
 
     static shoot(player, world) {
@@ -360,6 +362,11 @@ class EarthHero {
         const _saveData2 = saveData ?? (typeof window !== 'undefined' ? window.saveData : null);
         const active = (_saveData2?.altar && _saveData2.altar.active) ? _saveData2.altar.active : [];
         const has = (id) => active.includes(id);
+
+        if (player.aftershock && --player.aftershock.delay <= 0) {
+            EarthHero.slam(player, player.aftershock, _w);
+            player.aftershock = null;
+        }
 
         // --- SHIELD TIMER LOGIC ---
         if (player.rockShield && player.rockShield.active) {
@@ -471,6 +478,7 @@ class EarthHero {
             const rollMinSpeed = player._rollMinSpeed || 2;
             let currentSpeed = rollMinSpeed + (player.stats.maxSpeed - rollMinSpeed) * speedRatio;
             if (player.buffs.speed > 0) currentSpeed *= 1.5;
+            if (player.dreamSpeedTimer > 0) currentSpeed *= 1.25; // Dream: Sky Walker
             currentSpeed *= player.speedMultiplier;
 
             if (player.momentum > 0) {
@@ -483,6 +491,7 @@ class EarthHero {
                 player.lastMoveAngle = Math.atan2(dy, dx);
                 let currentSpeed = player.stats.speed;
                 if (player.buffs.speed > 0) currentSpeed *= 1.5;
+                if (player.dreamSpeedTimer > 0) currentSpeed *= 1.25; // Dream: Sky Walker
                 currentSpeed *= player.speedMultiplier;
                 player.x += dx * currentSpeed;
                 player.y += dy * currentSpeed;
@@ -491,9 +500,7 @@ class EarthHero {
         }
 
         // Steel Ball (c15)
-        if (has('c15')) {
-            player.stats.defense = (player.baseDefense || 0) + (player.isRolling ? 0.5 : 0);
-        }
+        holdReduction(player, '_steelBall', 0.5, player.isRolling && has('c15'));
 
         // Manage Rolling Sound
         if (typeof audioManager !== 'undefined') {
@@ -574,7 +581,7 @@ class EarthHero {
                         }
 
                         // Ultimate Bonus
-                        if (player.transformActive) damage *= 2;
+                        if (player.transformActive) damage *= 2 * player.stats.ultModifiers.damage;
 
                         // Apply Damage
                         e.hp -= damage;
@@ -636,7 +643,7 @@ class EarthHero {
                         let damage = player.stats.meleeDmg * (player.momentum / 100) * player.damageMultiplier * (player.stats.ramDmgMult || 1);
 
                         // Ultimate Bonus
-                        if (player.transformActive) damage *= 2;
+                        if (player.transformActive) damage *= 2 * player.stats.ultModifiers.damage;
 
                         // Apply Damage
                         e.hp -= damage;

@@ -1,6 +1,13 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { cachedRadial } from '../../Utils.js';
 import { viewNow } from '../../core/viewClock.js';
+import {
+    applyBleed, applyDrowsy, blind, daze, harm, hasRune, heroInPlay, reveal, revelationAt, runeHolder, silence, slow,
+    weaken,
+} from '../../core/systems/statusEffects.js';
+import { insideGarden } from '../../core/systems/crimsonGarden.js';
+
+const CLOUD_SLOW = 0.6; // enemies inside are 40 % slower
 
 // Smoke Hero Logic
 // Color: Slate Gray (#5a5a6e)
@@ -120,7 +127,8 @@ window.HERO_LOGIC['smoke'] = {
         const _self = this;
 
         player.smokeClouds   = [];
-        player.cloudRadius   = player.stats.cloudRadius || 60;
+        player.cloudRadius   = (player.stats.cloudRadius || 60) * (hasRune(player, 'sm2') ? 1.25 : 1);
+        if (hasRune(player, 'sm1')) player.cooldownMultiplier *= 0.9;
         player.cloudLifetime = player.stats.cloudLifetime || 240;
         player.cloudMax      = player.stats.cloudMax || 3;
         player.cloudDealsDot = false;
@@ -159,6 +167,11 @@ window.HERO_LOGIC['smoke'] = {
         // _drawGameplayMid's clearRect — drawing them from `update` was wiped
         // by the next-frame clear and never reached the screen.
         const origDraw = player.draw.bind(player);
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            smokeClouds: [['x', 'y', 'radius', '-life', 'maxLife', 'isBlackout', 'gold', 'bloody']],
+            blackoutShockwave: ['x', 'y', '-life', 'maxLife', 'baseRadius'],
+        };
         player.draw = function () {
             origDraw();
             _self._drawWorld(player);
@@ -207,28 +220,27 @@ window.HERO_LOGIC['smoke'] = {
             player.smokeClouds.shift();
         }
 
-        const _alt = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
+        const toxic = hasRune(player, 'cv_dod_smk_poison');
 
         // Toxic Smog: clouds last +1s and get poison flag
         let life = player.cloudLifetime;
-        if (_alt.includes('cv_dod_smk_poison')) life += 60;
+        if (toxic) life += 60;
 
         player.smokeClouds.push({
             x, y,
             radius: player.cloudRadius,
             life,
             maxLife: life,
-            poison: _alt.includes('cv_dod_smk_poison')
+            poison: toxic
         });
 
         // Smoke Bomb: 60-damage fire burst at cloud origin
-        if (_alt.includes('cv_dod_smk_fire') && typeof enemies !== 'undefined') {
+        if (hasRune(player, 'cv_dod_smk_fire') && typeof enemies !== 'undefined') {
             const burstDmg = 60 * (player.damageMultiplier || 1);
             enemies.forEach(e => {
                 if (e.hp <= 0) return;
                 if (Math.hypot(e.x - x, e.y - y) < player.cloudRadius) {
-                    e.hp -= burstDmg;
-                    if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
+                    harm(e, burstDmg, player);
                 }
             });
             if (typeof createExplosion === 'function') createExplosion(x, y, '#e67e22', player.cloudRadius * 0.6);
@@ -251,9 +263,8 @@ window.HERO_LOGIC['smoke'] = {
             enemies.forEach(e => {
                 if (e.hp <= 0) return;
                 if (Math.hypot(e.x - player.x, e.y - player.y) < burstRadius) {
-                    e.hp -= dmg;
-                    e._smokeBlind = 180; // 3s blind
-                    if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
+                    harm(e, dmg, player);
+                    blind(e, 180); // 3s blind
                 }
             });
         }
@@ -296,15 +307,12 @@ window.HERO_LOGIC['smoke'] = {
             if (enemies) {
                 enemies.forEach(e => {
                     if (e.hp <= 0) return;
-                    e._smokeBlind = Math.max(e._smokeBlind || 0, 30);
+                    blind(e, 30);
                     // Slow + DoT for enemies near the player (within 200px traveling cloud)
                     const d = Math.hypot(e.x - player.x, e.y - player.y);
                     if (d < 200) {
-                        e._smokeSlowed = 5;
-                        if ((typeof frame !== 'undefined' ? frame : 0) % 30 === 0) {
-                            e.hp -= 4 * (player.damageMultiplier || 1);
-                            if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                        }
+                        slow(e, CLOUD_SLOW, 5);
+                        if ((typeof frame !== 'undefined' ? frame : 0) % 30 === 0) harm(e, 4 * (player.damageMultiplier || 1), player);
                     }
                 });
             }
@@ -316,6 +324,7 @@ window.HERO_LOGIC['smoke'] = {
         }
 
         // Update clouds
+        const spotlight = runeHolder('cv_ror_lit_smoke'), veil = runeHolder('cv_ror_thr_smoke');
         for (let i = player.smokeClouds.length - 1; i >= 0; i--) {
             const c = player.smokeClouds[i];
             c.life--;
@@ -323,6 +332,8 @@ window.HERO_LOGIC['smoke'] = {
                 player.smokeClouds.splice(i, 1);
                 continue;
             }
+            c.gold = !!spotlight && !!revelationAt(c.x, c.y); // Spotlight
+            c.bloody = !!veil && insideGarden(c.x, c.y);      // Hemoglobin Veil
         }
 
         // Update Blackout shockwave (always, even without ctx, to avoid leak)
@@ -331,15 +342,10 @@ window.HERO_LOGIC['smoke'] = {
             if (player.blackoutShockwave.life <= 0) player.blackoutShockwave = null;
         }
 
-        // Altar convergence checks (per-frame so mid-run unlock works)
-        const _altS = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-        const _hasSpore  = _altS.includes('cv_dod_smk_plant');
-        const _hasToxic  = _altS.includes('cv_dod_smk_poison');
-        const _hasDust   = _altS.includes('cv_dod_smk_earth');
-        const _hasTrioS  = _altS.includes('cv_dod_trio');
+        const f = typeof frame !== 'undefined' ? frame : 0;
 
         // Spore Cloud: heal player when standing inside own cloud
-        if (_hasSpore && (typeof frame !== 'undefined' ? frame : 0) % 30 === 0 && typeof player.hp === 'number') {
+        if (f % 30 === 0 && typeof player.hp === 'number' && hasRune(player, 'cv_dod_smk_plant')) {
             const inOwnCloud = player.smokeClouds.some(c => Math.hypot(player.x - c.x, player.y - c.y) < c.radius);
             if (inOwnCloud && player.hp < (player.maxHp || player.hp)) {
                 player.hp = Math.min(player.maxHp || player.hp, player.hp + 1);
@@ -347,49 +353,25 @@ window.HERO_LOGIC['smoke'] = {
         }
 
         // Apply cloud effects to enemies
-        if (enemies) {
+        if (enemies && player.smokeClouds.length) {
+            const dusty = hasRune(player, 'cv_dod_smk_earth');           // Dust Cloud
+            const choking = hasRune(player, 'sm3');                      // Suffocation
+            const dreamer = runeHolder('cv_ror_drm_smoke', 'dream');     // Twilight Veil
+            const bleeder = heroInPlay('thorn') || player;
+            const mult = player.damageMultiplier || 1;
             enemies.forEach(e => {
                 if (e.hp <= 0) return;
-                let inCloud = false;
-                let cloudIsPoison = false;
-                for (const c of player.smokeClouds) {
-                    if (Math.hypot(e.x - c.x, e.y - c.y) < c.radius) {
-                        inCloud = true;
-                        if (c.poison) cloudIsPoison = true;
-                        // Toxic Haze DPS upgrade
-                        if (player.cloudDealsDot && (typeof frame !== 'undefined' ? frame : 0) % 30 === 0) {
-                            e.hp -= 2 * (player.damageMultiplier || 1);
-                            if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                        }
-                        break;
-                    }
-                }
-                // Toxic Smog convergence: 4 dmg/sec for enemies in poison clouds
-                if (_hasToxic && cloudIsPoison && (typeof frame !== 'undefined' ? frame : 0) % 15 === 0) {
-                    e.hp -= 1 * (player.damageMultiplier || 1);
-                    if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                }
-                // Dust Cloud convergence: enemies in clouds can't fire ranged
-                if (_hasDust && inCloud) e._smokeRangedLock = 5;
-                // Trio: blinded enemies get vulnerability tag
-                if (_hasTrioS && e._smokeBlind && e._smokeBlind > 0) e._dodVulnerable = 30;
-                if (inCloud) {
-                    e._smokeSlowed = 5; // tag for several frames
-                }
-                // Decay slow tag
-                if (e._smokeSlowed && e._smokeSlowed > 0) {
-                    e._smokeSlowed--;
-                    // Push enemy in slight random direction (loss of accuracy)
-                    if ((typeof frame !== 'undefined' ? frame : 0) % 6 === 0) {
-                        const ang = Math.random() * Math.PI * 2;
-                        e.x += Math.cos(ang) * 0.4;
-                        e.y += Math.sin(ang) * 0.4;
-                    }
-                }
-                // Decay blind tag
-                if (e._smokeBlind && e._smokeBlind > 0) {
-                    e._smokeBlind--;
-                }
+                const inside = player.smokeClouds.filter(c => Math.hypot(e.x - c.x, e.y - c.y) < c.radius);
+                if (!inside.length) return;
+                slow(e, CLOUD_SLOW, 5);
+                daze(e, 5);
+                if (dusty) silence(e, 5);
+                if (choking) weaken(e, 0.2, 5);
+                if (dreamer && f % 30 === 0) applyDrowsy(e, dreamer);
+                if (inside.some(c => c.gold)) reveal(e, 180);
+                if (f % 60 === 0 && inside.some(c => c.bloody)) applyBleed(e, bleeder);
+                if (player.cloudDealsDot && f % 30 === 0) harm(e, 2 * mult, player); // Toxic Haze upgrade
+                if (f % 15 === 0 && inside.some(c => c.poison)) harm(e, mult, player); // Toxic Smog: 4 dmg/sec
             });
         }
 
@@ -486,6 +468,19 @@ window.HERO_LOGIC['smoke'] = {
             });
         }
 
+        // Spotlight (gold) and Hemoglobin Veil (red): what the cloud does besides smoke
+        for (const c of player.smokeClouds || []) {
+            if (!c.gold && !c.bloody) continue;
+            const alpha = Math.min(1, c.life / 60), rgb = c.gold ? '241, 196, 15' : '160, 30, 30';
+            const grad = ctx.createRadialGradient(c.x, c.y, 5, c.x, c.y, c.radius);
+            grad.addColorStop(0, `rgba(${rgb}, ${alpha * 0.45})`);
+            grad.addColorStop(1, `rgba(${rgb}, 0)`);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
         // Blackout shockwave ring
         if (player.blackoutShockwave) {
             const sw = player.blackoutShockwave;
@@ -504,25 +499,6 @@ window.HERO_LOGIC['smoke'] = {
             ctx.arc(sw.x, sw.y, r * 0.96, 0, Math.PI * 2);
             ctx.stroke();
             ctx.restore();
-        }
-
-        // Per-enemy blind marker
-        if (enemies && enemies.length) {
-            enemies.forEach(e => {
-                if (e.hp <= 0) return;
-                if (!e._smokeBlind || e._smokeBlind <= 0) return;
-                const r = e.radius || 12;
-                const a = Math.min(1, e._smokeBlind / 60);
-                ctx.save();
-                ctx.translate(e.x, e.y - r - 8);
-                ctx.strokeStyle = `rgba(180, 180, 195, ${a})`;
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(-4, -4); ctx.lineTo(4, 4);
-                ctx.moveTo(4, -4); ctx.lineTo(-4, 4);
-                ctx.stroke();
-                ctx.restore();
-            });
         }
     }
 };

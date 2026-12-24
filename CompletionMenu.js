@@ -1,12 +1,24 @@
 // Explicit imports for symbols previously read off window shims.
 import { ALTAR_TREE } from './AltarData.js';
 import { COLLECTOR_CARDS, CHAOS_EFFECTS } from './Constants.js';
+import { menuIcon } from './UI/menuIcons.js';
+import { progressBar, sentence } from './UI/menuKit.js';
+
+const CATEGORIES = [
+    ['memories', 'Memory shards', 'puzzle'],
+    ['achievements', 'Achievements', 'trophy'],
+    ['story', 'Story chapters', 'book'],
+    ['cards', 'Collector cards', 'cards'],
+    ['altar', 'Altar runes', 'altar'],
+    ['chaos', 'Chaos items', 'chaosShop'],
+    ['dlc', 'DLCs', 'dlcs'],
+];
 
 let _completionHideCompleted = false;
 
 class CompletionMenu {
     constructor() {
-        this.container = document.getElementById('completion-content');
+        this._category = 'memories';
     }
 
     resetFilter() {
@@ -15,11 +27,6 @@ class CompletionMenu {
 
     toggleFilter() {
         _completionHideCompleted = !_completionHideCompleted;
-        const btn = document.getElementById('completion-filter-btn');
-        if (btn) {
-            btn.textContent = _completionHideCompleted ? '✓ Hide Completed: ON' : '◻ Hide Completed: OFF';
-            btn.classList.toggle('active', _completionHideCompleted);
-        }
         this.render();
     }
 
@@ -123,7 +130,7 @@ class CompletionMenu {
                 }
 
                 stories.forEach((story, i) => {
-                    addToDLC('The Wind Waker', 'Memories', unlockedIndices.includes(i), `Shard #${i + 1}`);
+                    addToDLC('Waker of Winds', 'Memories', unlockedIndices.includes(i), `Shard #${i + 1}`);
                 });
                 continue;
             }
@@ -231,7 +238,7 @@ class CompletionMenu {
                 return;
             }
             if (ach.id.startsWith('wind_') || ach.id === 'AIR_UNLOCK' || ach.id === 'TEMPEST_KING') {
-                addToDLC('The Wind Waker', 'Achievements', saveData.global.unlockedAchievements.includes(ach.id), ach.title);
+                addToDLC('Waker of Winds', 'Achievements', saveData.global.unlockedAchievements.includes(ach.id), ach.title);
                 return;
             }
             // NB: don't match `.includes('void')` — the only 'void' achievements
@@ -325,7 +332,7 @@ class CompletionMenu {
             }
             if (evt.id && evt.id.startsWith('wind_')) {
                 const isUnlocked = saveData.story.unlockedChapters.includes(evt.id);
-                addToDLC('The Wind Waker', 'Story Chapters', isUnlocked, `Wave ${evt.wave}: ${evt.title}`);
+                addToDLC('Waker of Winds', 'Story Chapters', isUnlocked, `Wave ${evt.wave}: ${evt.title}`);
                 return;
             }
             if (evt.id && evt.id.startsWith('chaos_')) {
@@ -381,7 +388,7 @@ class CompletionMenu {
             const type = id.split('_')[0];
 
             if (['HARPY', 'AERO'].includes(type) || id.includes('CLOUD_MANTA')) {
-                addToDLC('The Wind Waker', 'Cards', saveData.collection.includes(id), card.name);
+                addToDLC('Waker of Winds', 'Cards', saveData.collection.includes(id), card.name);
                 return;
             }
 
@@ -593,108 +600,38 @@ class CompletionMenu {
 
     render() {
         const progress = this.calculateProgress();
-        const container = document.getElementById('completion-grid');
-        container.innerHTML = '';
+        const open = p => !_completionHideCompleted || p.percent < 100;
+        const filter = document.getElementById('completion-filter-btn');
+        filter.classList.toggle('active', _completionHideCompleted);
+        filter.setAttribute('aria-pressed', _completionHideCompleted);
+        document.getElementById('completion-total').textContent = `${progress.total.percent.toFixed(1)}%`;
 
-        // Overall Progress Circle
-        const overallContainer = document.createElement('div');
-        overallContainer.className = 'completion-overall';
-        overallContainer.innerHTML = `
-            <div class="overall-circle" style="background: conic-gradient(#f1c40f ${progress.total.percent}%, #333 0%);">
-                <div class="inner-circle">
-                    <div class="percent-text">${progress.total.percent.toFixed(1)}%</div>
-                    <div class="label-text">TOTAL COMPLETION</div>
-                </div>
-            </div>
-        `;
-        container.appendChild(overallContainer);
+        const categories = CATEGORIES.filter(([id]) => open(progress[id]));
+        if (!categories.some(([id]) => id === this._category)) this._category = categories[0]?.[0];
 
-        // Categories
-        const categories = [
-            { id: 'memories', name: 'Memory Shards', color: '#3498db', icon: '🧩' },
-            { id: 'achievements', name: 'Achievements', color: '#f1c40f', icon: '🏆' },
-            { id: 'story', name: 'Story Chapters', color: '#e74c3c', icon: '📖' },
-            { id: 'cards', name: 'Collector Cards', color: '#9b59b6', icon: '🃏' },
-            { id: 'altar', name: 'Altar Mutations', color: '#2ecc71', icon: '⚡' },
-            { id: 'chaos', name: 'Chaos Items', color: '#e67e22', icon: '🌀' },
-            { id: 'dlc', name: 'DLC Content', color: '#7f8c8d', icon: '📦' }
-        ];
-
-        const listContainer = document.createElement('div');
-        listContainer.className = 'completion-list';
-
-        categories.forEach(cat => {
-            const p = progress[cat.id];
-            if (_completionHideCompleted && p.percent >= 100) return;
-
-            const el = document.createElement('div');
-            // DLC card spans both columns since it has many sub-entries
-            el.className = cat.id === 'dlc' ? 'completion-item completion-item--wide' : 'completion-item';
-
-            // Main Header (Button for focus)
-            const header = document.createElement('button');
-            header.className = 'completion-header-btn';
-            header.innerHTML = `
-                <div class="completion-title">
-                    <span class="icon">${cat.icon}</span> ${cat.name}
-                </div>
-                <div class="completion-val">${p.current} / ${p.total}</div>
-            `;
-
-            // Main Progress Bar
-            const barBg = document.createElement('div');
-            barBg.className = 'progress-bar-bg';
-            barBg.innerHTML = `<div class="progress-bar-fill" style="width: ${p.percent}%; background: ${cat.color};"></div>`;
-
-            // Sub-Categories Container (Hidden by default)
-            const subContainer = document.createElement('div');
-            subContainer.className = 'completion-subs';
-            subContainer.style.display = 'none';
-
-            // Render Sub-Categories
-            if (p.subs) {
-                for (const subName in p.subs) {
-                    const sub = p.subs[subName];
-                    if (_completionHideCompleted && sub.percent >= 100) continue;
-                    const subEl = document.createElement('div');
-                    subEl.className = 'completion-sub-item';
-
-                    const subHeader = document.createElement('div');
-                    subHeader.className = 'completion-sub-header-btn';
-                    subHeader.innerHTML = `
-                        <div class="sub-title">${subName}</div>
-                        <div class="sub-val">${sub.current} / ${sub.total}</div>
-                    `;
-
-                    const subBarBg = document.createElement('div');
-                    subBarBg.className = 'progress-bar-bg sub-bar';
-                    subBarBg.innerHTML = `<div class="progress-bar-fill" style="width: ${sub.percent}%; background: ${cat.color}; opacity: 0.8;"></div>`;
-
-                    // Removed detailed missing items list to avoid spoilers and clutter
-
-                    subEl.appendChild(subHeader);
-                    subEl.appendChild(subBarBg);
-                    subContainer.appendChild(subEl);
-                }
-            }
-
-            // Toggle Main Category
-            header.onclick = () => {
-                const isHidden = subContainer.style.display === 'none';
-                subContainer.style.display = isHidden ? 'block' : 'none';
-                header.classList.toggle('active', isHidden);
-                if (isHidden) {
-                    setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 10);
-                }
+        document.getElementById('completion-categories').replaceChildren(...categories.map(([id, name, icon]) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = id === this._category ? 'active' : '';
+            btn.innerHTML = `${menuIcon(icon)}${name}<small>${progress[id].current} / ${progress[id].total}</small>`;
+            btn.onclick = () => {
+                this._category = id;
+                btn.parentElement.querySelector('.active')?.classList.remove('active');
+                btn.classList.add('active');
+                this._renderCategory(progress[id], open);
             };
+            return btn;
+        }));
+        this._renderCategory(progress[this._category], open);
+    }
 
-            el.appendChild(header);
-            el.appendChild(barBg);
-            el.appendChild(subContainer);
-            listContainer.appendChild(el);
-        });
-
-        container.appendChild(listContainer);
+    /** What is still missing stays untold, to avoid spoilers. */
+    _renderCategory(category, open) {
+        const subs = Object.entries(category?.subs || {}).filter(([, sub]) => open(sub));
+        const grid = document.getElementById('completion-grid');
+        grid.scrollTop = 0;
+        grid.innerHTML = !category ? '<p class="m-empty">Everything is completed.</p>'
+            : subs.map(([name, sub]) => `<div class="m-row completion-row"><span>${/[a-z]/.test(name) ? name : sentence(name)}</span><b>${sub.current} / ${sub.total}</b>${progressBar(sub.percent / 100)}</div>`).join('');
     }
 }
 

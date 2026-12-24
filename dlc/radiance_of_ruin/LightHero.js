@@ -1,6 +1,7 @@
 // Explicit renderer imports (was: window-shim lookup).
-import { Enemy } from '../../Enemy.js';
+import { runState } from '../../RunState.js';
 import { viewNow } from '../../core/viewClock.js';
+import { burn, confuse, freeze, harm, hasRune, heroInPlay, playersInPlay, reveal, runeHolder, stun } from '../../core/systems/statusEffects.js';
 
 // Light Hero Logic — Radiance of Ruin
 // Color: Radiant Gold (#f1c40f)
@@ -125,17 +126,19 @@ window.HERO_LOGIC['light'] = {
         // Integrity state
         player.maxIntegrity        = player.stats.maxIntegrity || 100;
         player.integrity           = player.maxIntegrity;
-        player.integrityCostMult   = player.stats.integrityCostMult || 1;
+        player.integrityCostMult   = (player.stats.integrityCostMult || 1) * (hasRune(player, 'lt2') ? 0.85 : 1);
         player.integrityOnKill     = player.stats.integrityOnKill || 0;
-        player.revelationRadiusMult = player.stats.revelationRadiusMult || 1;
-        player.revelationDurationBonus = 0;
+        const solarCrown = hasRune(player, 'lt3');
+        player.revelationRadiusMult = (player.stats.revelationRadiusMult || 1) * (solarCrown ? 1.5 : 1);
+        player.revelationDurationBonus = solarCrown ? 300 : 0;
+        if (hasRune(player, 'lt1')) player.cooldownMultiplier *= 0.9;
         player.aurumBurnDpsMult    = player.stats.aurumBurnDpsMult || 1;
         player.civilianDurationOffset = player.stats.civilianDurationOffset || 0;
 
         // Civilian Form state
         player.civilianForm        = false;
         player.civilianTimer       = 0;
-        player.civilianHpCap       = 25;
+        player.civilianHpCap       = 25 + (hasRune(player, 'cv_ror_lit_metal') ? 15 : 0); // Gilded Plate
         player.maskLost            = false; // Run-locked after Civilian death
 
         // Aurum Burn trail
@@ -242,8 +245,6 @@ window.HERO_LOGIC['light'] = {
         };
 
         // Hook onKill — Integrity restore + counter
-        // NOTE: `enemy` may be undefined (some base-game kill paths invoke
-        // onKill() without passing the enemy). Guard before reading props.
         const origOnKill = player.onKill ? player.onKill.bind(player) : () => {};
         player.onKill = function (enemy) {
             origOnKill(enemy);
@@ -261,6 +262,8 @@ window.HERO_LOGIC['light'] = {
         const _bus = (typeof window !== 'undefined') ? window.eventBus : null;
         if (_bus && typeof _bus.on === 'function') {
             const _onAdvance = () => {
+                // The bus outlives the run (and on the server serves every match)
+                if (player !== runState.player && player !== runState.player2) return;
                 player.integrity = player.maxIntegrity;
                 if (player.civilianForm) {
                     player.civilianForm = false;
@@ -280,6 +283,13 @@ window.HERO_LOGIC['light'] = {
 
         player.customSpecial = () => _self.useSpecial(player);
         player.customUpdate  = (dx, dy) => { _self.update(player, dx, dy); return false; };
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = {
+            civilianForm: true, unveilingActive: true,
+            revelationActive: true, revelationTimer: 'timer', revelationDurationBonus: 1, _revelationRadius: 1,
+            aurumTrail: [['x', 'y', '-life', 'maxLife']],
+        };
+        player.ownView = { integrity: 1 };
         // Draw-pass hook: mask-state visuals (masked halo / civilian cracked-mask
         // icon), aurum trail and revelation ring used to be drawn from update()
         // via window.ctx, so the draw-phase canvas clear wiped them — the mask
@@ -319,6 +329,7 @@ window.HERO_LOGIC['light'] = {
     _enterCivilianForm: function (player) {
         if (player.civilianForm) return;
         let dur = 480 + (player.civilianDurationOffset || 0); // 8s @60fps
+        if (hasRune(player, 'cv_ror_lit_metal')) dur -= 120; // Gilded Plate
         dur = Math.max(120, dur);
         player.civilianForm  = true;
         player.civilianTimer = dur;
@@ -348,8 +359,6 @@ window.HERO_LOGIC['light'] = {
     _unleashUnveiling: function (player) {
         const _w = window._world ?? window;
         const enemies = _w.enemies;
-        const players = (typeof window.player2 !== 'undefined' && window.player2 && window.player2.hp > 0)
-            ? [window.player, window.player2].filter(p => p && p.hp > 0) : [window.player].filter(Boolean);
 
         const cost = 80 * (player.integrityCostMult || 1);
         if (player.civilianForm || player.maskLost) return;
@@ -371,16 +380,13 @@ window.HERO_LOGIC['light'] = {
         // Stun + reveal + +50% ally dmg + ally heal
         if (enemies) {
             enemies.forEach(e => {
-                if (e.hp <= 0) return;
-                e._lightStun     = 360;
-                e._lightRevealed = 360;
-                e._lightVulnerable = 360;
+                stun(e, 360);
+                reveal(e, 360);
             });
         }
-        players.forEach(p => {
-            if (!p) return;
+        playersInPlay().forEach(p => {
             p.hp = p.maxHp;
-            p._unveilingBuff = 360;
+            p.empower(1.5, 360);
         });
     },
 
@@ -393,11 +399,16 @@ window.HERO_LOGIC['light'] = {
             return false;
         }
         const cost = 25 * (player.integrityCostMult || 1);
-        if (player.integrity < cost) {
+        // Lucid Halo: too little Integrity left, so Dream pays in Lucidity
+        const dreamer = player.integrity < cost && runeHolder('cv_ror_lit_drm') ? heroInPlay('dream') : null;
+        if (dreamer && dreamer.lucidity >= cost) {
+            dreamer.lucidity -= cost;
+        } else if (player.integrity < cost) {
             if (typeof showNotification === 'function') showNotification("INSUFFICIENT LIGHT", "#888");
             return false;
+        } else {
+            player.integrity -= cost;
         }
-        player.integrity -= cost;
 
         if (typeof audioManager !== 'undefined') audioManager.play('special_light');
         if (typeof showNotification === 'function') showNotification("REVELATION", "#f1c40f");
@@ -409,13 +420,21 @@ window.HERO_LOGIC['light'] = {
         player.revelationTimer  = Math.max(player.revelationTimer || 0, duration);
         player._revelationRadius = radius;
 
+        // Devoted Mask: Love's companion heals Light
+        if (runeHolder('cv_ror_lit_love') && heroInPlay('love')?._loveCompanion?.life > 0) {
+            player.hp = Math.min(player.maxHp, player.hp + 5);
+        }
+
         if (enemies) {
             let revealed = 0;
+            const freezes = hasRune(player, 'cv_ror_lit_ice');     // Crystal Mirror
+            const confuses = hasRune(player, 'cv_ror_lit_psycho'); // Revealing Mind
             enemies.forEach(e => {
                 if (e.hp <= 0) return;
                 if (Math.hypot(e.x - player.x, e.y - player.y) < radius) {
-                    e._lightRevealed   = Math.max(e._lightRevealed || 0, duration);
-                    e._lightVulnerable = Math.max(e._lightVulnerable || 0, duration);
+                    reveal(e, duration);
+                    if (freezes) freeze(e, 60);
+                    if (confuses) confuse(e, duration, player);
                     revealed++;
                 }
             });
@@ -453,21 +472,6 @@ window.HERO_LOGIC['light'] = {
                 ctx.beginPath();
                 ctx.arc(p.x, p.y, 30, 0, Math.PI * 2);
                 ctx.fill();
-            });
-            ctx.restore();
-        }
-
-        // Gold outline on revealed enemies
-        const enemies = (window._world && window._world.enemies) || window.enemies;
-        if (enemies) {
-            ctx.save();
-            ctx.strokeStyle = 'rgba(241, 196, 15, 0.85)';
-            ctx.lineWidth = 2;
-            enemies.forEach(e => {
-                if (!(e._lightRevealed > 0)) return;
-                ctx.beginPath();
-                ctx.arc(e.x, e.y, (e.radius || 20) + 4, 0, Math.PI * 2);
-                ctx.stroke();
             });
             ctx.restore();
         }
@@ -578,11 +582,12 @@ window.HERO_LOGIC['light'] = {
             if (enemies && (typeof frame !== 'undefined' ? frame : 0) % 10 === 0) {
                 const dps = 8 * (player.aurumBurnDpsMult || 1) * (player.damageMultiplier || 1);
                 const tickDmg = dps / 6; // 6 ticks/sec when frame%10===0 -> 6 hits/sec
+                const burns = hasRune(player, 'cv_ror_lit_fire'); // Solar Forge
                 enemies.forEach(e => {
                     if (e.hp <= 0) return;
                     if (Math.hypot(e.x - t.x, e.y - t.y) < 30) {
-                        e.hp -= tickDmg;
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
+                        harm(e, tickDmg, player);
+                        if (burns) burn(e, 180, player);
                     }
                 });
             }
@@ -596,45 +601,14 @@ window.HERO_LOGIC['light'] = {
             }
         }
 
-        // Tag revealed enemies: +30% dmg vulnerability (gold outline: see draw())
-        if (enemies) {
-            enemies.forEach(e => {
-                if (e._lightRevealed && e._lightRevealed > 0) {
-                    e._lightRevealed--;
-                    // Re-apply vuln tag so other systems can read it briefly
-                    e._lightVulnerable = Math.max(e._lightVulnerable || 0, 6);
-                }
-                if (e._lightVulnerable && e._lightVulnerable > 0) e._lightVulnerable--;
-                if (e._lightStun && e._lightStun > 0) {
-                    e._lightStun--;
-                    // Cheap stun: zero out velocity if present
-                    if (typeof e.vx === 'number') e.vx *= 0.85;
-                    if (typeof e.vy === 'number') e.vy *= 0.85;
-                }
-            });
-        }
-
-        // Apply +30% damage vulnerability via global enemy.takeDamage wrap (lazy install)
-        if (!window._lightVulnInstalled && typeof Enemy !== 'undefined' && Enemy.prototype && Enemy.prototype.takeDamage) {
-            const origET = Enemy.prototype.takeDamage;
-            Enemy.prototype.takeDamage = function (amount, ...args) {
-                let amt = amount;
-                if (this._lightVulnerable && this._lightVulnerable > 0 && typeof amt === 'number') amt *= 1.30;
-                return origET.call(this, amt, ...args);
-            };
-            window._lightVulnInstalled = true;
-        }
-
         // Unveiling: stun all + buff allies; force civilian after
         if (player.unveilingActive) {
             player.unveilingTimer--;
             // Refresh stun + reveal each frame so all enemies that spawn mid-ult are hit too
             if (enemies) {
                 enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    e._lightStun       = Math.max(e._lightStun || 0, 30);
-                    e._lightRevealed   = Math.max(e._lightRevealed || 0, 30);
-                    e._lightVulnerable = Math.max(e._lightVulnerable || 0, 30);
+                    stun(e, 30);
+                    reveal(e, 30);
                 });
             }
             if (player.unveilingTimer <= 0) {
@@ -655,14 +629,5 @@ window.HERO_LOGIC['light'] = {
         // ── Visuals moved to draw() (player.customDraw / draw pass) — drawing
         //    here in the update phase was wiped by the draw-phase canvas clear,
         //    so the mask-state halo / civilian icon stopped showing. ────────────
-
-        // Ally damage buff window
-        if (player._unveilingBuff && player._unveilingBuff > 0) {
-            player._unveilingBuff--;
-            player.damageMultiplier = Math.max(player.damageMultiplier || 1, 1.5);
-        } else if (player._unveilingBuff === 0) {
-            player.damageMultiplier = 1.0;
-            player._unveilingBuff = -1;
-        }
     }
 };

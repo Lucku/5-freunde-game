@@ -1,9 +1,12 @@
 // Explicit imports for symbols previously read off window shims.
-import { iconHTML } from '../Icons.js'; // Cross-platform vector icons
+import { emojiIcon } from './menuIcons.js';
+import { setMenuHero } from './menuKit.js';
 import { applyUpgrade } from '../core/upgrades.js';
+import { TelemetryManager } from '../Managers/TelemetryManager.js';
 
 class LevelUpUI {
     constructor() {
+        this.waiting = []; // [player, options] of level-ups that come next
     }
 
     // Displays the Level Up screen with options
@@ -12,20 +15,19 @@ class LevelUpUI {
         const container = document.getElementById('upgrade-options');
         if (!container) return;
 
-        // Show which player is choosing in co-op / online
-        const subtitle = document.querySelector('#levelup-screen .screen-subtitle');
-        if (subtitle) {
-            if (typeof isOnlineGuest !== 'undefined' && isOnlineGuest && player === window.player) {
-                subtitle.textContent = 'Your Turn — Choose an Upgrade';
-                subtitle.style.color = '#60a5fa';
-            } else if (window.isCoopMode && player === window.player2) {
-                subtitle.textContent = 'Player 2 — Choose an Upgrade';
-                subtitle.style.color = '#60a5fa';
-            } else {
-                subtitle.textContent = 'Choose an Upgrade';
-                subtitle.style.color = '';
-            }
+        // One step can bring two level-ups, for example when a boss pays both players.
+        // Online the server sends them one by one, and repeats one after a reconnect.
+        if (window.uiState === 'LEVELUP' && !window.isOnlineMode) {
+            this.waiting.push([player, options]);
+            return;
         }
+        window.levelingUpPlayer = player; // whose controller chooses
+
+        // In co-op the screen says whose turn it is and wears that hero's colour.
+        const onlineGuest = typeof isOnlineGuest !== 'undefined' && isOnlineGuest && player === window.player;
+        const who = onlineGuest ? 'Your turn: choose' : !window.isCoopMode ? 'Choose' : `Player ${player === window.player2 ? 2 : 1}: choose`;
+        document.getElementById('levelup-prompt').textContent = `${who} an upgrade`;
+        setMenuHero(player.type, document.getElementById('levelup-screen'));
 
         container.innerHTML = '';
 
@@ -40,12 +42,13 @@ class LevelUpUI {
             const _hlMod = window.gameContext.registries.callHero(player.type, 'modifyUpgradeOption', player, displayOpt);
             if (_hlMod !== undefined) displayOpt = _hlMod;
 
-            const card = document.createElement('div');
-            card.className = 'upgrade-card';
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'upgrade-card m-card';
             card.innerHTML = `
-                <div class="upgrade-icon">${iconHTML(displayOpt.icon, 34)}</div>
-                <div class="upgrade-title">${displayOpt.title}</div>
-                <div class="upgrade-desc">${displayOpt.desc}</div>
+                ${emojiIcon(displayOpt.icon)}
+                <b class="upgrade-title">${displayOpt.title}</b>
+                <span class="upgrade-desc">${displayOpt.desc}</span>
             `;
             card.onclick = () => this.chooseUpgrade(opt.id, player, displayOpt.title);
             container.appendChild(card);
@@ -75,6 +78,7 @@ class LevelUpUI {
             const _title = displayTitle || this._upgradeTitle(type, player);
             if (!currentRunStats.upgradesPicked) currentRunStats.upgradesPicked = [];
             currentRunStats.upgradesPicked.push({ wave: _wave, timeSec: _t, id: type, title: _title });
+            if (!window.isTestingMode) TelemetryManager.track('level_up', { hero: player.type, wave: _wave, timeSec: _t, upgradePicked: type });
         }
 
         // Hero-specific upgrade logic (e.g. SpiritHero.applyUpgrade) first, then
@@ -93,6 +97,13 @@ class LevelUpUI {
         document.getElementById('levelup-screen').style.display = 'none';
         if (typeof window._afterUpgradeChosen === 'function') window._afterUpgradeChosen();
         else if (window.setUIState) window.setUIState('GAME');
+
+        const next = this.waiting.shift();
+        if (next) {
+            window.isLevelingUp = true;
+            window._syncSoundBiomeMusic?.();
+            this.showLevelUp(...next);
+        }
     }
 }
 
@@ -116,7 +127,6 @@ LevelUpUI.prototype._upgradeTitle = function (id, player) {
 
 const levelUpUI = new LevelUpUI();
 window.levelUpUI = levelUpUI;
-window.chooseUpgrade = (type) => levelUpUI.chooseUpgrade(type, window.player);
 
 export { LevelUpUI, levelUpUI };
 export default levelUpUI;

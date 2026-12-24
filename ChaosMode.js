@@ -3,6 +3,9 @@
 import { runState } from './RunState.js';
 import { BASE_HERO_STATS, CHAOS_OBJECTIVES, CHAOS_REWARDS } from './Constants.js';
 import { iconHTML } from './Icons.js'; // Cross-platform vector icons
+import { menuIcon } from './UI/menuIcons.js';
+import { heroSymbol, heroColor, progressBar } from './UI/menuKit.js';
+import { getHeroProfile } from './UI/heroRoster.js';
 import {
     spawnCompanion, killCompanion, findCompanionByType,
 } from './core/systems/companionSystem.js';
@@ -20,7 +23,6 @@ import {
 // without divergence, until game.js itself migrates to ESM.
 const state = (typeof window !== 'undefined' && window.chaosState) || {
     chaosShuffleOptions: [],
-    chaosSelectionIndex: 1,
     currentChaosObjective: null,
     nextWaveIsNemesis: null,        // ID of boss if active
     bossIncarnationActive: false,
@@ -74,10 +76,6 @@ function getAvailableChaosBosses() {
 
 function openChaosGamble() {
     gamePaused = true;
-    setUIState('CHAOS_GAMBLE');
-    document.getElementById('chaos-selection-screen').style.display = 'flex';
-    document.getElementById('chaos-options-container').innerHTML = '';
-    state.chaosSelectionIndex = 1;
 
     // Generate 2 random heroes not current
     const types = ['fire', 'water', 'ice', 'plant', 'metal'];
@@ -119,7 +117,7 @@ function openChaosGamble() {
     // (most heroes lost) `picks` can hold fewer than 2, so indexing picks[1]
     // blindly produced a "Switch to UNDEFINED" card / shuffleHero(undefined).
     const options = picks.map(pk => ({
-        type: 'HERO', val: pk, label: `Switch to ${pk.toUpperCase()}`, color: BASE_HERO_STATS[pk]?.color || '#fff'
+        type: 'HERO', val: pk, label: `Switch to ${getHeroProfile(pk).name}`
     }));
 
     // Feature 1: The Nemesis Wager (20% Chance)
@@ -129,99 +127,44 @@ function openChaosGamble() {
         options.push({
             type: 'NEMESIS',
             val: boss,
-            label: `CHALLENGE: ${boss.name.toUpperCase()}`,
-            color: '#8e44ad',
-            note: `Reward: ${boss.reward}`
+            label: `Challenge ${boss.name}`
         });
     } else {
-        options.push({ type: 'STAY', val: penalty, label: `Keep ${player.type.toUpperCase()} & ${penalty.name}`, color: '#e74c3c' });
+        options.push({ type: 'STAY', val: penalty, label: `Keep ${getHeroProfile(player.type).name}` });
     }
 
     state.chaosShuffleOptions = options;
-    updateChaosGambleUI();
+    renderChaosOptions();
+    document.getElementById('chaos-selection-screen').style.display = 'flex';
+    setUIState('CHAOS_GAMBLE');
 }
 
-function updateChaosGambleUI() {
-    const container = document.getElementById('chaos-options-container');
+function renderChaosOptions() {
+    document.getElementById('chaos-options-container').replaceChildren(...state.chaosShuffleOptions.map((opt, idx) => {
+        const boss = opt.type === 'NEMESIS';
+        const hero = opt.type === 'HERO' ? opt.val : player.type;
+        const affection = state.heroAffection[hero] || 50;
 
-    // Initial render — build card shells
-    if (container.children.length !== state.chaosShuffleOptions.length) {
-        container.innerHTML = '';
-        state.chaosShuffleOptions.forEach((opt, idx) => {
-            const card = document.createElement('div');
-            card.id = `chaos-opt-${idx}`;
-            card.className = 'chaos-opt-card';
-            card.onclick = () => confirmChaosGamble(idx);
-            card.onmouseenter = () => {
-                if (state.chaosSelectionIndex !== idx) {
-                    state.chaosSelectionIndex = idx;
-                    updateChaosGambleUI();
-                }
-            };
-            container.appendChild(card);
-        });
-    }
-
-    // Update each card
-    state.chaosShuffleOptions.forEach((opt, idx) => {
-        const card = document.getElementById(`chaos-opt-${idx}`);
-        if (!card) return;
-
-        const isActive = (idx === state.chaosSelectionIndex);
-        // Convert hex color to rgba for glow
-        const glowColor = opt.color + '40';
-
-        card.className = 'chaos-opt-card' + (isActive ? ' active' : '');
-        card.style.setProperty('--card-color', opt.color);
-        card.style.setProperty('--card-glow', glowColor);
-
-        // Build inner HTML per type
-        let iconHTML = '';
-        let descHTML = '';
-        let bondHTML = '';
-
-        if (opt.type === 'HERO') {
-            const aff = state.heroAffection[opt.val] || 50;
-            iconHTML = `
-                <div class="chaos-opt-hero-icon" style="background:${opt.color};">
-                    <div class="chaos-opt-hero-visor"></div>
-                </div>`;
-            descHTML = 'Abandon your current form and adapt to chaos.';
-            bondHTML = `
-                <div class="chaos-opt-bond">❤ Bond ${aff}%
-                    <div class="chaos-bond-bar"><div class="chaos-bond-fill" style="width:${aff}%;"></div></div>
-                </div>`;
-        } else if (opt.type === 'STAY') {
-            const aff = state.heroAffection[player.type] || 50;
-            iconHTML = `
-                <div class="chaos-opt-hero-icon" style="background:${opt.color};">
-                    <div class="chaos-opt-hero-visor"></div>
-                </div>`;
-            descHTML = 'Resist the chaos — but pay a price.';
-            bondHTML = `
-                <div class="chaos-opt-bond">❤ Bond ${aff}%
-                    <div class="chaos-bond-bar"><div class="chaos-bond-fill" style="width:${aff}%;"></div></div>
-                </div>`;
-        } else if (opt.type === 'NEMESIS') {
-            iconHTML = `
-                <div class="chaos-opt-hero-icon" style="background:${opt.color}; font-size:28px; color:#fff;">⚔</div>`;
-            descHTML = `Instant Boss Fight`;
-            bondHTML = `<div class="chaos-opt-bond" style="color:#f1c40f;">Reward: ${opt.note}</div>`;
-        }
-
-        const penaltyLine = opt.type === 'STAY'
-            ? `<div style="margin-top:8px; font-size:10px; letter-spacing:0.5px; color:#e74c3c; text-transform:uppercase;">${opt.val.name}</div>`
-            : '';
-
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'm-card';
+        card.toggleAttribute('data-focus', idx === 1);
+        card.style.setProperty('--hero', boss ? 'var(--bad)' : heroColor(hero));
+        const text = {
+            HERO: 'Abandon your current form and adapt to chaos.',
+            STAY: 'Resist the chaos, but pay a price.',
+            NEMESIS: 'Instant boss fight',
+        }[opt.type];
         card.innerHTML = `
-            ${iconHTML}
-            <div class="chaos-opt-label">${opt.label}</div>
-            <div class="chaos-opt-desc">${descHTML}</div>
-            ${penaltyLine}
-            ${bondHTML}
-            ${isActive ? '<div class="chaos-opt-hint">◈ Press A to confirm</div>' : ''}
+            ${boss ? menuIcon('demon') : heroSymbol(hero)}
+            <b>${opt.label}</b>
+            <span>${text}</span>
+            ${opt.type === 'STAY' ? `<span class="is-bad">${opt.val.name}</span>` : ''}
+            ${boss ? `<span class="is-gold">Reward: ${opt.val.reward}</span>` : `<span class="chaos-bond">Bond ${affection}%${progressBar(affection / 100)}</span>`}
         `;
-    });
+        card.onclick = () => confirmChaosGamble(idx);
+        return card;
+    }));
 }
 
 function confirmChaosGamble(idx) {
@@ -565,14 +508,14 @@ function completeChaosObjective(success) {
 export {
     state as chaosState,
     spawnChaosCompanion, getAvailableChaosBosses,
-    openChaosGamble, updateChaosGambleUI, confirmChaosGamble,
+    openChaosGamble, confirmChaosGamble,
     manageAffection, generateChaosObjective, updateChaosObjective,
     checkChaosEvent, completeChaosObjective,
 };
 if (typeof window !== 'undefined') {
     Object.assign(window, {
         spawnChaosCompanion, getAvailableChaosBosses,
-        openChaosGamble, updateChaosGambleUI, confirmChaosGamble,
+        openChaosGamble, confirmChaosGamble,
         manageAffection, generateChaosObjective, updateChaosObjective,
         checkChaosEvent, completeChaosObjective,
     });

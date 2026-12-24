@@ -156,6 +156,7 @@ import { initEnemies } from './core/systems/enemySystem.js';
  * @property {Object|null} currentObjective
  * @property {boolean}     isStoryOpen
  * @property {string}      currentBiomeType
+ * @property {Object}      ritual           Sound's totems and Poison's infection (core/systems/ritual.js)
  * @property {string|null} currentWeather
  * @property {string|null} currentWeather2
  * @property {number}      weatherTimer
@@ -190,6 +191,9 @@ import { initEnemies } from './core/systems/enemySystem.js';
  * @property {Object|null} p2RevivalMarker
  * @property {Object}      currentRunStats
  */
+
+/** Sound's totems, Poison's infection and the biome they turned the run into (core/systems/ritual.js). */
+export const createRitual = () => ({ biome: null, turnedWave: null, wave: null, totems: [], infected: 0, needed: 0 });
 
 /**
  * Fresh per-session run-state container.
@@ -228,6 +232,8 @@ export function createRunState() {
         enemiesKilledInWave: 0,
         coopZoom:            1.0,
         _hitStopFrames:      0,
+        statusStep:          0,  // steps seen by core/systems/statusEffects.js
+        statusArcs:          [], // its lightning arcs, drawn for a few frames
 
         // Phase 3 — deterministic RNG. Default fallback to `Math.random` so
         // the renderer's existing behaviour is unchanged when no seed is
@@ -259,6 +265,7 @@ export function createRunState() {
         currentObjective:  null,
         isStoryOpen:       false,
         currentBiomeType:  'fire',
+        ritual:            createRitual(),
         currentWeather:    null,
         currentWeather2:   null,
         weatherTimer:      3600,

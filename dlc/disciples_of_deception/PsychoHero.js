@@ -1,6 +1,7 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { Projectile } from '../../Entities/Projectile.js';
 import { viewNow } from '../../core/viewClock.js';
+import { confuse, freeze, harm, hasRune } from '../../core/systems/statusEffects.js';
 
 // Psycho Hero Logic
 // Color: Teal (#1abc9c)
@@ -111,10 +112,6 @@ window.HERO_LOGIC['psycho'] = {
     init: function (player) {
         const _self = this;
 
-        // Altar convergence helper
-        const altarActive = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-        const hasAltar = (id) => altarActive.includes(id);
-
         // Resource state
         player.hysteriaGauge       = 0;
         player.maxHysteria         = player.stats.maxHysteria || 100;
@@ -122,42 +119,26 @@ window.HERO_LOGIC['psycho'] = {
         player.hysteriaDuration    = 0;
         player.hysteriaMaxDuration = 360; // 6 seconds @ 60fps
         // Mental Loop convergence: +50% Hysteria duration
-        if (hasAltar('cv_dod_psy_time')) player.hysteriaMaxDuration = Math.floor(player.hysteriaMaxDuration * 1.5);
-        player.hysteriaGainMult    = 1.0;
+        if (hasRune(player, 'cv_dod_psy_time')) player.hysteriaMaxDuration = Math.floor(player.hysteriaMaxDuration * 1.5);
+        player.hysteriaGainMult    = (player.stats.hysteriaGainMult || 1) * (hasRune(player, 'py2') ? 1.25 : 1);
+        if (hasRune(player, 'py1')) player.cooldownMultiplier *= 0.9;
         player.mindFractureBounces = player.stats.mindFractureBounces || 4;
 
         player.damageMultiplier = 1.0;
         player.speedMultiplier  = 1.0;
 
-        // Hook takeDamage to charge gauge
-        const origTakeDamage = player.takeDamage ? player.takeDamage.bind(player) : null;
-        if (origTakeDamage) {
-            player.takeDamage = function (amount, ...args) {
-                const result = origTakeDamage(amount, ...args);
-                if (!player.hysteriaActive && typeof amount === 'number') {
-                    const gain = amount * 1.5 * (player.hysteriaGainMult || 1);
-                    player.hysteriaGauge = Math.min(player.maxHysteria, player.hysteriaGauge + gain);
-                    if (player.hysteriaGauge >= player.maxHysteria) {
-                        _self._activateHysteria(player);
-                    }
-                    if (typeof player.setupSpecial === 'function') player.setupSpecial();
-                }
-                return result;
-            };
-        }
-
-        // Hook onKill to charge gauge
+        // Hits taken and kills charge the gauge
+        const charge = (amount) => {
+            if (player.hysteriaActive) return;
+            player.hysteriaGauge = Math.min(player.maxHysteria, player.hysteriaGauge + amount * player.hysteriaGainMult);
+            if (player.hysteriaGauge >= player.maxHysteria) _self._activateHysteria(player);
+            player.setupSpecial();
+        };
+        player.onDamaged = (dmg) => charge(dmg * 1.5);
         const origOnKill = player.onKill ? player.onKill.bind(player) : () => {};
         player.onKill = function (enemy) {
             origOnKill(enemy);
-            if (!player.hysteriaActive) {
-                const gain = 8 * (player.hysteriaGainMult || 1);
-                player.hysteriaGauge = Math.min(player.maxHysteria, player.hysteriaGauge + gain);
-                if (player.hysteriaGauge >= player.maxHysteria) {
-                    _self._activateHysteria(player);
-                }
-                if (typeof player.setupSpecial === 'function') player.setupSpecial();
-            }
+            charge(8);
         };
 
         // Hook shoot to split projectiles 3x during Hysteria + play sfx
@@ -179,6 +160,7 @@ window.HERO_LOGIC['psycho'] = {
             const inDelirium = player.transformActive && player.currentForm === 'DELIRIUM';
             const splitMode = inDelirium ? 'delirium' : (player.hysteriaActive ? 'hysteria' : null);
             if (splitMode && finalLen > initialLen) {
+                const piercing = hasRune(player, 'py3'); // Bleeding Edge
                 const newProjs = [];
                 const offsets = (splitMode === 'delirium')
                     ? [-0.42, -0.20, 0.20, 0.42]
@@ -187,10 +169,13 @@ window.HERO_LOGIC['psycho'] = {
                     const p = projectiles[i];
                     const baseAng = Math.atan2(p.velocity.y, p.velocity.x);
                     const sp = Math.hypot(p.velocity.x, p.velocity.y);
+                    if (piercing) p.pierce = 999;
                     offsets.forEach(off => {
                         const ang = baseAng + off + (Math.random() - 0.5) * 0.15;
                         const np = Projectile.acquire(p.x, p.y, { x: Math.cos(ang) * sp, y: Math.sin(ang) * sp },
                             p.damage * 0.7, '#ffffff', p.radius, p.type, p.knockback, false);
+                        np.owner = player;
+                        if (piercing) np.pierce = 999;
                         newProjs.push(np);
                     });
                 }
@@ -203,6 +188,9 @@ window.HERO_LOGIC['psycho'] = {
         player.customSpecial = () => _self.useSpecial(player);
         player.customUpdate = (dx, dy) => { _self.update(player, dx, dy); return false; };
 
+        // What the partner is shown online (core/systems/netView.js)
+        player.netView = { hysteriaActive: true, _psychoZap: ['-life', '@points'] };
+        player.ownView = { hysteriaGauge: 1, hysteriaActive: true, hysteriaDuration: 'timer' };
         // Draw-pass hook. customDraw replaces the whole draw, so the normal
         // figure is drawn here too.
         player.customDraw = function (ctx) {
@@ -295,12 +283,20 @@ window.HERO_LOGIC['psycho'] = {
             if (!best) break;
             visited.add(best);
             chainPoints.push({ x: best.x, y: best.y, enemy: best });
-            best.hp -= dmgPerHit;
-            best._psychoConfused = 120; // 2s confusion
+            harm(best, dmgPerHit, player);
+            confuse(best, 120, player); // 2s confusion
+            if (hasRune(player, 'cv_dod_psy_ice')) freeze(best, 30); // Frozen Synapse
             if (typeof createExplosion === 'function') createExplosion(best.x, best.y, '#1abc9c', 12);
-            if (best.hp <= 0 && typeof player.onKill === 'function') player.onKill(best);
             curX = best.x; curY = best.y;
             bouncesLeft--;
+        }
+
+        // Synaptic Arc: lightning between the targets, so it takes two of them
+        if (visited.size > 1 && hasRune(player, 'cv_dod_psy_lightning')) {
+            for (const e of visited) {
+                harm(e, dmgPerHit * 0.5, player);
+                createExplosion(e.x, e.y, '#ffeb3b', 8);
+            }
         }
 
         // Persist the zap chain so the draw pass renders it — drawing here (the
@@ -338,28 +334,6 @@ window.HERO_LOGIC['psycho'] = {
             }
             ctx.stroke();
             ctx.restore();
-        }
-
-        // Swirling teal icon above every confused enemy
-        const enemies = (window._world && window._world.enemies) || window.enemies;
-        if (enemies) {
-            enemies.forEach(e => {
-                if (!(e._psychoConfused > 0) || e.hp <= 0) return;
-                ctx.save();
-                ctx.translate(e.x, e.y - (e.radius || 20) - 18);
-                ctx.rotate(t * 0.2);
-                ctx.strokeStyle = '#1abc9c';
-                ctx.lineWidth = 2;
-                ctx.shadowColor = '#1abc9c';
-                ctx.shadowBlur = 6;
-                ctx.beginPath();
-                ctx.arc(0, 0, 8, 0, Math.PI * 1.4);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.arc(0, 0, 5, Math.PI, Math.PI * 2.4);
-                ctx.stroke();
-                ctx.restore();
-            });
         }
 
         // Hysteria aura
@@ -401,10 +375,7 @@ window.HERO_LOGIC['psycho'] = {
             // Permanent confusion + speed boost while active
             player.speedMultiplier = Math.max(player.speedMultiplier || 1, 1.5);
             if (enemies) {
-                enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    e._psychoConfused = Math.max(e._psychoConfused || 0, 30);
-                });
+                enemies.forEach(e => confuse(e, 30, player));
             }
             // Distortion vignette drawn in the draw pass — see draw().
             if (player.deliriumTimer <= 0) {
@@ -426,10 +397,7 @@ window.HERO_LOGIC['psycho'] = {
             if (enemies) {
                 const range = 350;
                 enemies.forEach(e => {
-                    if (e.hp <= 0) return;
-                    if (Math.hypot(e.x - player.x, e.y - player.y) < range) {
-                        e._psychoConfused = Math.max(e._psychoConfused || 0, 30);
-                    }
+                    if (Math.hypot(e.x - player.x, e.y - player.y) < range) confuse(e, 30, player);
                 });
             }
 
@@ -440,32 +408,6 @@ window.HERO_LOGIC['psycho'] = {
                 if (typeof showNotification === 'function') showNotification("HYSTERIA FADES", "#888");
                 if (typeof player.setupSpecial === 'function') player.setupSpecial();
             }
-        }
-
-        // Altar convergence flags (recomputed per frame to support mid-run unlock)
-        const _altActive = (typeof saveData !== 'undefined' && saveData.altar && saveData.altar.active) ? saveData.altar.active : [];
-        const _hasBurningMind  = _altActive.includes('cv_dod_psy_fire');
-        const _hasMentalLoop   = _altActive.includes('cv_dod_psy_time');
-        const _hasTrio         = _altActive.includes('cv_dod_trio');
-
-        // Apply confusion to enemies — push them away from player instead of toward
-        if (enemies) {
-            enemies.forEach(e => {
-                if (e._psychoConfused && e._psychoConfused > 0) {
-                    e._psychoConfused--;
-                    const ang = Math.atan2(e.y - player.y, e.x - player.x);
-                    const slowMult = _hasMentalLoop ? 0.7 : 1.0;
-                    e.x += Math.cos(ang) * 0.6 * slowMult;
-                    e.y += Math.sin(ang) * 0.6 * slowMult;
-                    // Burning Mind: 3 dmg/sec while confused
-                    if (_hasBurningMind && (typeof frame !== 'undefined' ? frame : 0) % 20 === 0) {
-                        e.hp -= 1 * (player.damageMultiplier || 1);
-                        if (e.hp <= 0 && typeof player.onKill === 'function') player.onKill(e);
-                    }
-                    // Trio: tag for +25% damage taken (read by enemy.takeDamage hooks elsewhere; safe no-op when none read it)
-                    if (_hasTrio) e._dodVulnerable = 30;
-                }
-            });
         }
     }
 };

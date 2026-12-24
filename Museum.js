@@ -1,5 +1,6 @@
 // Explicit imports for symbols previously read off window shims.
 
+import { ALTAR_TREE } from './AltarData.js';
 import { CompletionMenu } from './CompletionMenu.js';
 import { drawHeroSprite, shadeColor } from './Utils.js';
 import { MenuBackground } from './UI/MenuBackground.js';
@@ -322,7 +323,7 @@ class Museum {
             trophyX += 100;
 
             // 3. Ultimate Trophy (All Altar Items)
-            if (typeof ALTAR_TREE !== 'undefined' && ALTAR_TREE[h]) {
+            if (ALTAR_TREE[h]) {
                 const totalItems = ALTAR_TREE[h].length;
                 const unlockedItems = saveData.altar.active.filter(id => ALTAR_TREE[h].find(item => item.id === id)).length;
 

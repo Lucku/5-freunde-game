@@ -11,6 +11,7 @@ import { Particle } from './Entities/Particle.js';
 import { Projectile } from './Entities/Projectile.js';
 import { drawEnemyBody, enemyGradient, enemyOutline, hasOwnArt } from './core/systems/enemyArt.js';
 import { runState, hazardTargets } from './RunState.js';
+import { tookHit } from './core/systems/statusEffects.js';
 import {
     allocEnemySlot, copyToEnemySlot, registerEnemyPrototype, acquireEnemySlot, MAX_ENEMIES,
 } from './core/systems/enemySystem.js';
@@ -143,6 +144,7 @@ class Enemy {
         this.shootCooldown = 0;
         this.summonCooldown = 0;
         this.frozenTimer = 0;
+        this.burnTimer = 0;
         this.slowTimer = 0;
 
         // Chaos: Giant Enemies
@@ -230,8 +232,8 @@ class Enemy {
                 projectiles, floatingTexts, arena, player, saveData,
                 createExplosion, showNotification, audioManager,
                 ENEMY_LOGIC, getDecoyTarget } = _w ?? {};
-        // DLC Hook: Update
-        if (ENEMY_LOGIC && ENEMY_LOGIC[this.subType]) {
+        // DLC Hook: Update. A frozen enemy stays frozen, whoever moves it.
+        if (!(this.frozenTimer > 0) && ENEMY_LOGIC && ENEMY_LOGIC[this.subType]) {
             if (ENEMY_LOGIC[this.subType].update(this, _w)) return;
         }
 
@@ -325,6 +327,7 @@ class Enemy {
                     if (Math.hypot(_bp.x - this.x, _bp.y - this.y) >= 100) continue;
                     if (!_bp.isInvincible) {
                         _bp.hp -= 40 * (1 - _bp.damageReduction);
+                        tookHit(_bp, 40 * (1 - _bp.damageReduction));
                         if (typeof window.recordPlayerDamage === 'function') window.recordPlayerDamage(_bp, 'BOMBER', 40);
                         floatingTexts.push(FloatingText.acquire(_bp.x, _bp.y - 20, "40", "#e74c3c", 20));
                     }

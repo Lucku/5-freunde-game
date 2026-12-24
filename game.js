@@ -40,18 +40,22 @@ import { Altar } from './Altar.js';
 import { Manual } from './Tutorial.js';
 import { MenuBackground } from './UI/MenuBackground.js';
 import { mainMenuUI } from './UI/MainMenu.js';
-import { getMenuHeroes, getHeroProfile, rosterColumns } from './UI/heroRoster.js';
+import { emojiIcon, menuIcon } from './UI/menuIcons.js';
+import { escapeHTML, sentence, fmt, fact, progressBar, keepFocus, openPage, setStatusLine } from './UI/menuKit.js';
+import { getMenuHeroes, getHeroProfile, rosterColumns, readableColor } from './UI/heroRoster.js';
 import { AIController, CompanionAIController } from './Entities/PlayerController.js';
 import { RecordingInputController } from './Entities/NetworkInputController.js';
 import { DLCManager } from './dlc/DLCManager.js';
 import { MEMORY_STORIES } from './MemoryStories.js';
 import {
-    openChaosGamble, updateChaosGambleUI, confirmChaosGamble,
+    openChaosGamble, confirmChaosGamble,
     generateChaosObjective, updateChaosObjective, checkChaosEvent,
 } from './ChaosMode.js';
 // Singletons whose only consumer in game.js is bare-identifier access (HTML
 // onclick handlers and DLC files reach them through `window.X` directly).
 import infoDialogueManager from './UI/InfoDialogueManager.js';
+import optionsUI from './UI/Options.js';
+import { askConfirm, showMessage } from './UI/dialog.js';
 import onlineLobby from './UI/OnlineLobby.js';
 import {
     shake, triggerImpact, applyScreenShake, tickScreenShake, tickPhotoMode, isPhotoMode,
@@ -61,7 +65,7 @@ import {
     isWaveCleared, buildBiomePool, pickRandomBiome, getDLCBiomePool,
     pickSeededBiome, isStoryBossWave, notifyWaveAdvance,
 } from './Wave.js';
-import { createRunStats, runState } from './RunState.js';
+import { createRitual, createRunStats, runState } from './RunState.js';
 import { createGameLoop } from './GameLoop.js';
 import { _drawGameplayPost } from './core/drawGameplayPost.js';
 import { _drawGameplayMid } from './core/drawGameplayMid.js';
@@ -75,6 +79,9 @@ import { createRenderer } from './render/index.js';
 import { updateWeatherVisuals } from './core/weatherVisuals.js';
 import { captureStep, withInterpolation } from './core/interpolation.js';
 import { advanceViewClock, setViewAlpha, setViewClock } from './core/viewClock.js';
+import { applyOwnView, applyView } from './core/systems/netView.js';
+import { adoptLook, applyLook } from './core/systems/projectileLooks.js';
+import { applyRitualNet } from './core/systems/ritual.js';
 import { clearPowerUps, syncPowerUps } from './core/systems/powerUpSystem.js';
 import { spawnCardDrop, clearCardDrops } from './core/systems/cardDropSystem.js';
 import { spawnParticle, clearParticles } from './core/systems/particleSystem.js';
@@ -208,7 +215,7 @@ resize(1);
 const defaultSaveData = {
     // Schema version — bumped only when SaveManager.MIGRATIONS gains an entry.
     // Saves loaded without a version field are treated as v0 and migrated.
-    version: 1,
+    version: 2,
     // Per-DLC schema version stamps: { '<dlcId>': <dlcVersion> }. Recorded
     // by SaveManager.applyDLCVersion when a DLC activates; drives per-DLC migrations.
     dlcVersions: {},
@@ -270,8 +277,6 @@ let coopP2HeroLocked = false; // True when resuming a co-op save — P2 hero can
 // player2 migrated to runState.
 // coopZoom migrated to runState.
 // p1RevivalMarker, p2RevivalMarker migrated to runState.
-let p2LevelUpPending = false;
-const p2LevelUpOptions = [];
 window.gameContext.saveData = {
     fire: { level: 0, unlocked: 0, highScore: 0, prestige: 0 },
     water: { level: 0, unlocked: 0, highScore: 0, prestige: 0 },
@@ -322,57 +327,22 @@ function _renderRunBreakdown(pfx) {
     const host = document.getElementById(`${pfx}-breakdown`);
     if (!host) return;
     const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
+    const section = (title, body, empty) => `<section><h2 class="m-h2">${title}</h2>${body || `<p class="m-note">${empty}</p>`}</section>`;
+    const timeline = (list, label) => list.length
+        ? `<table class="m-table">${list.map(e => `<tr><td>${label(e)}</td><td>Wave ${e.wave}</td><td>${fmtTime(e.timeSec)}</td></tr>`).join('')}</table>`
+        : '';
 
-    // --- Damage by source ---------------------------------------------------
-    const dmg = runState.currentRunStats.damageBySource || {};
-    const dmgEntries = Object.entries(dmg).sort((a, b) => b[1] - a[1]);
-    const dmgTotal = dmgEntries.reduce((acc, [, v]) => acc + v, 0);
-    const dmgLabels = { projectile: 'Projectile', melee: 'Melee', special: 'Special', dot: 'DoT' };
-    const dmgHtml = dmgEntries.length
-        ? dmgEntries.map(([src, n]) => {
-            const pct = dmgTotal > 0 ? Math.round((n / dmgTotal) * 100) : 0;
-            return `<div class="dmg-bar-row">
-                <span class="dmg-label">${dmgLabels[src] || src}</span>
-                <span class="dmg-bar"><span class="dmg-bar-fill" style="width:${pct}%"></span></span>
-                <span class="dmg-val">${Math.floor(n).toLocaleString()}</span>
-            </div>`;
-        }).join('')
-        : '<div class="go-breakdown-empty">No damage recorded</div>';
-
-    // --- Upgrade picks ------------------------------------------------------
+    const dmg = Object.entries(runState.currentRunStats.damageBySource || {}).sort((a, b) => b[1] - a[1]);
+    const dmgTotal = dmg.reduce((acc, [, v]) => acc + v, 0);
+    const dmgLabels = { projectile: 'Ranged', melee: 'Melee', special: 'Special', dot: 'Over time' };
     const picks = runState.currentRunStats.upgradesPicked || [];
-    const pickHtml = picks.length
-        ? picks.map(p => `<div class="upgrade-pick-row">
-            <span class="pick-wave">W${p.wave}</span>
-            <span class="pick-title">${p.title}</span>
-            <span class="pick-time">${fmtTime(p.timeSec)}</span>
-        </div>`).join('')
-        : '<div class="go-breakdown-empty">No upgrades picked</div>';
-
-    // --- Key moments --------------------------------------------------------
     const moments = runState.currentRunStats.keyMoments || [];
-    const momentHtml = moments.length
-        ? moments.map(m => `<div class="moment-row ${m.kind}">
-            <span class="moment-wave">W${m.wave}</span>
-            <span class="moment-label">${m.label}</span>
-            <span class="moment-time">${fmtTime(m.timeSec)}</span>
-        </div>`).join('')
-        : '<div class="go-breakdown-empty">No notable moments</div>';
 
-    host.innerHTML = `
-        <div class="go-breakdown-col">
-            <h4>Damage by Source</h4>
-            ${dmgHtml}
-        </div>
-        <div class="go-breakdown-col">
-            <h4>Upgrades Picked (${picks.length})</h4>
-            ${pickHtml}
-        </div>
-        <div class="go-breakdown-col">
-            <h4>Key Moments</h4>
-            ${momentHtml}
-        </div>
-    `;
+    host.innerHTML = section('Damage by source',
+        dmg.map(([src, n]) => `<div class="run-damage"><span>${dmgLabels[src] || src}</span>${progressBar(n / dmgTotal)}<b>${fmt(Math.floor(n))}</b></div>`).join(''),
+        'No damage dealt')
+        + section(`Upgrades${picks.length ? ` (${picks.length})` : ''}`, timeline(picks, p => p.title), 'No upgrades chosen')
+        + section('Key moments', timeline(moments, m => m.kind === 'level_up' ? m.label.replace('Lv', 'Level') : `Defeated ${/^[A-Z_]+$/.test(m.label) ? sentence(m.label) : m.label}`), 'Nothing special happened');
 }
 
 // Module-level broad-phase indices. Rebuilt once per frame in the main update
@@ -463,8 +433,7 @@ function importSave(input) {
         SaveManager.importSave(input.files[0], (data) => {
             window.gameContext.saveData = data;
             saveGame();
-            alert("Save loaded successfully!");
-            location.reload();
+            showMessage('Save loaded', 'The game restarts now.').then(() => location.reload());
         });
     }
 }
@@ -481,11 +450,11 @@ function _renderMarkdownLite(md) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
     const inline = (s) => s
-        .replace(/`([^`]+)`/g, (_, c) => `<code class="wn-code">${c}</code>`)
-        .replace(/\*\*([^*]+?)\*\*/g, '<strong class="wn-strong">$1</strong>')
-        .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1<em class="wn-em">$2</em>')
+        .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
+        .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>')
         .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
-            (_, t, u) => `<a class="wn-link" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`);
+            (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`);
 
     const lines = md.split('\n');
     const out = [];
@@ -498,16 +467,16 @@ function _renderMarkdownLite(md) {
         let m;
         if ((m = escLine.match(/^## (.+)$/))) {
             closeList();
-            out.push(`<h2 class="wn-h2">${inline(m[1])}</h2>`);
+            out.push(`<h2>${inline(m[1])}</h2>`);
         } else if ((m = escLine.match(/^### (.+)$/))) {
             closeList();
-            out.push(`<h3 class="wn-h3">${inline(m[1])}</h3>`);
+            out.push(`<h3>${inline(m[1])}</h3>`);
         } else if ((m = escLine.match(/^[-*] (.+)$/))) {
-            if (!inList) { out.push('<ul class="wn-ul">'); inList = true; }
-            out.push(`<li class="wn-li">${inline(m[1])}</li>`);
+            if (!inList) { out.push('<ul>'); inList = true; }
+            out.push(`<li>${inline(m[1])}</li>`);
         } else {
             closeList();
-            out.push(`<p class="wn-p">${inline(escLine)}</p>`);
+            out.push(`<p>${inline(escLine)}</p>`);
         }
     }
     closeList();
@@ -561,14 +530,18 @@ function closeWhatsNew() {
 }
 
 // Telemetry consent. Shown once on first launch; suppressed once the
-// user has answered (Enable / Decline). "Ask me later" leaves consentSeen
-// false so the prompt returns next boot.
+// user has answered (Enable / Decline). "Ask me later" leaves the answer as it
+// was, so the prompt returns next boot. Whoever agreed to an older text is
+// asked again; until they answer, only what that text named is sent.
 function _maybeShowTelemetryConsent() {
     try {
         if (!gameConfig) return;
-        if (gameConfig.telemetryConsentSeen === true) return;
+        const again = TelemetryManager.needsNewConsent();
+        if (gameConfig.telemetryConsentSeen === true && !again) return;
         const modal = document.getElementById('telemetry-consent-modal');
-        if (modal) modal.style.display = 'flex';
+        if (!modal) return;
+        document.getElementById('telemetry-consent-new').hidden = !again;
+        modal.style.display = 'flex';
     } catch (e) { console.warn('Telemetry consent modal failed:', e); }
 }
 
@@ -578,8 +551,13 @@ function _maybeShowTelemetryConsent() {
 // The once-guard keeps the telemetry "ask me later" choice a once-per-boot prompt
 // rather than re-firing on every return to the menu (initMenu re-drains the queue).
 let _postInfoStartupModalsDone = false;
-window._runPostInfoStartupModals = function () {
+let _crashRecoveryOffered = false;
+window._runPostInfoStartupModals = async function () {
     if (_postInfoStartupModalsDone) return;
+    if (!_crashRecoveryOffered) {
+        _crashRecoveryOffered = true;
+        if (await _maybeOfferCrashRecovery()) return; // the rest waits for the next visit to the menu
+    }
     _postInfoStartupModalsDone = true;
     _maybeShowWhatsNew();
     _maybeShowTelemetryConsent();
@@ -594,6 +572,7 @@ window.respondTelemetryConsent = function (accepted) {
         return;
     }
     gameConfig.telemetryConsentSeen = true;
+    gameConfig.telemetryConsentVersion = TelemetryManager.CONSENT_VERSION;
     gameConfig.telemetryEnabled = !!accepted;
     if (typeof saveConfig === 'function') saveConfig();
     else if (typeof localStorage !== 'undefined') {
@@ -603,44 +582,27 @@ window.respondTelemetryConsent = function (accepted) {
 
 // Save backup browser
 function openSaveBackups() {
-    const modal = document.getElementById('save-backups-modal');
-    const list  = document.getElementById('save-backups-list');
-    if (!modal || !list) return;
-    list.innerHTML = '';
-
+    const list = document.getElementById('save-backups-list');
     const entries = (typeof SaveManager !== 'undefined') ? SaveManager.listBackups() : [];
-    if (!entries.length) {
+    list.innerHTML = entries.length ? '' : '<p class="m-empty">No backups yet. Backups are created automatically each time the game saves.</p>';
+    list.append(...entries.map(e => {
+        const when = new Date(e.ts).toLocaleString();
         const row = document.createElement('div');
-        row.className = 'options-row';
-        row.innerHTML = '<div class="options-row-left"><span class="options-label">No backups yet. Backups are created automatically each time the game saves.</span></div>';
-        list.appendChild(row);
+        row.className = 'm-row';
+        row.innerHTML = `<span class="m-row-text">${when}<small>Slot ${e.slot}, ${(e.size / 1024).toFixed(1)} KB</small></span><button type="button" class="m-btn">Restore</button>`;
+        row.querySelector('button').onclick = () => restoreBackup(e.slot, when);
+        return row;
+    }));
+    document.getElementById('save-backups-modal').style.display = 'flex';
+}
+async function restoreBackup(slot, when) {
+    if (!await askConfirm('Restore this backup?', `It is from ${when}. Your current save is backed up first.`, { yes: 'Restore', no: 'Keep current save' })) return;
+    if (await SaveManager.restoreBackup(slot)) {
+        await showMessage('Backup restored', 'The game restarts now.');
+        location.reload();
     } else {
-        for (const e of entries) {
-            const when = new Date(e.ts).toLocaleString();
-            const kb = (e.size / 1024).toFixed(1);
-            const row = document.createElement('div');
-            row.className = 'options-row';
-            row.innerHTML = `
-                <div class="options-row-left">
-                    <span class="options-icon">💾</span>
-                    <span class="options-label">Slot ${e.slot} — ${when} (${kb} KB)</span>
-                </div>
-                <button class="opt-toggle-btn" data-slot="${e.slot}">RESTORE</button>
-            `;
-            row.querySelector('button').addEventListener('click', async () => {
-                if (!confirm(`Restore backup slot ${e.slot} from ${when}? Current save will be backed up first.`)) return;
-                const ok = await SaveManager.restoreBackup(e.slot);
-                if (ok) {
-                    alert('Backup restored. Reloading...');
-                    location.reload();
-                } else {
-                    alert('Restore failed — backup may be corrupt.');
-                }
-            });
-            list.appendChild(row);
-        }
+        showMessage('Restore failed', 'The backup may be damaged.');
     }
-    modal.style.display = 'flex';
 }
 function closeSaveBackups() {
     const modal = document.getElementById('save-backups-modal');
@@ -651,7 +613,7 @@ function closeGame() {
     if (isElectron) {
         window.close();
     } else {
-        alert("Cannot close window in browser mode. Please close the tab.");
+        showMessage('Close the tab', 'In a browser, the game cannot close its own window.');
     }
 }
 
@@ -690,9 +652,7 @@ Object.defineProperty(window, 'uiDebounce', {
     set: function (v) { uiManager.uiDebounce = v; }
 });
 
-let lastGamepadState = { a: false, b: false, y: false };
-let _lastOptLB = false;
-let _lastOptRB = false;
+let lastGamepadState = { a: false, b: false, y: false, lb: false, rb: false };
 
 // Make this global so Player.js can use it
 window.setUIState = function (newState) {
@@ -761,8 +721,14 @@ function handleGamepadMenu() {
     // Suppress menu nav while a gamepad-remap capture is in flight — the next
     // button press belongs to the remap UI, not the surrounding menu.
     if (typeof inputManager !== 'undefined' && inputManager && inputManager._gpRemapAction) {
+        lastGamepadState = { a: true, b: true, y: true, lb: true, rb: true }; // count again after they are let go
         return;
     }
+
+    uiManager.syncFocusRoot();
+    const dialog = uiManager.getTopDialog();
+    const inGame = uiState === 'GAME' && !dialog;
+    if (!inGame) scrollWithStick(gp.axes[3]);
 
     if (uiDebounce > 0) {
         uiDebounce--;
@@ -778,428 +744,117 @@ function handleGamepadMenu() {
     const a = gp.buttons[0].pressed; // A / Cross
     const b = gp.buttons[1].pressed; // B / Circle
     const y = gp.buttons[3].pressed; // Y / Triangle
+    const lb = !!gp.buttons[4]?.pressed;
+    const rb = !!gp.buttons[5]?.pressed;
+    const pressed = { a: a && !lastGamepadState.a, b: b && !lastGamepadState.b, y: y && !lastGamepadState.y,
+        lb: lb && !lastGamepadState.lb, rb: rb && !lastGamepadState.rb };
+    lastGamepadState = { a, b, y, lb, rb };
 
     // Check for active input to switch mode
-    if (up || down || left || right || a || b || y || Math.abs(gp.axes[3]) > 0.1) {
+    if (up || down || left || right || a || b || y || lb || rb || Math.abs(gp.axes[3]) > 0.1) {
         inputManager.lastInputType = 'GAMEPAD';
     }
 
-    if (uiState === 'GAME') return;
-
-    // --- MUSEUM ---
-    if (uiState === 'MUSEUM') {
-        if (b) {
-            setUIState('MENU');
-            document.getElementById('menu-overlay').style.display = 'flex';
-            uiDebounce = 20;
-        }
+    if (inGame) {
+        // Same rule as Escape on the keyboard: only bosses seen before can be skipped.
+        if (pressed.b && runState.bossIntroTimer > 0 && runState.bossIntroSkippable) runState.bossIntroTimer = 0;
         return;
     }
 
-    // --- CHAOS GAMBLE ---
-    if (uiState === 'CHAOS_GAMBLE') {
-        // ChaosMode is now ESM — its mutable state lives on `window.chaosState`.
-        const cs = window.chaosState;
-        if (cs) {
-            if (left) {
-                cs.chaosSelectionIndex = Math.max(0, cs.chaosSelectionIndex - 1);
-                updateChaosGambleUI();
-                uiDebounce = 10;
-            }
-            if (right) {
-                cs.chaosSelectionIndex = Math.min(cs.chaosShuffleOptions.length - 1, cs.chaosSelectionIndex + 1);
-                updateChaosGambleUI();
-                uiDebounce = 10;
-            }
-            if (a) {
-                confirmChaosGamble(cs.chaosSelectionIndex);
+    if (!dialog) {
+        // The walkable lobby reads the controller itself.
+        if (uiState === 'GLOBAL_LOBBY') return;
+
+        if (uiState === 'MUSEUM') {
+            if (b) {
+                setUIState('MENU');
+                document.getElementById('menu-overlay').style.display = 'flex';
                 uiDebounce = 20;
             }
-        }
-        return;
-    }
-
-    // --- CONFIRM DIALOGUE ---
-    if (uiState === 'CONFIRM_OVERWRITE') {
-        if (a) {
-            confirmNewGame();
-            uiDebounce = 20;
-        }
-        if (b) {
-            closeConfirmDialog();
-            uiDebounce = 20;
-        }
-        return;
-    }
-
-    // --- TUTORIAL WELCOME PROMPT ---
-    if (uiState === 'TUTORIAL_PROMPT') {
-        const acceptBtn = document.getElementById('tutorial-accept-btn');
-        const skipBtn = document.getElementById('tutorial-skip-btn');
-        if (left || right) {
-            if (document.activeElement === acceptBtn) skipBtn.focus();
-            else acceptBtn.focus();
-            uiDebounce = 15;
-        }
-        if (a) {
-            if (document.activeElement === skipBtn) skipTutorialPrompt();
-            else acceptTutorialPrompt();
-            uiDebounce = 20;
-        }
-        if (b) {
-            skipTutorialPrompt();
-            uiDebounce = 20;
-        }
-        return;
-    }
-
-    // --- SCROLLING LOGIC (Right Stick - REMOVED, now handled by selection) ---
-    if (uiState === 'MENU') {
-        // Music Toggle (still needed on Y)
-        if (y && !lastGamepadState.y) {
-            toggleMusic();
-            uiDebounce = 20;
-        }
-    }
-
-    // --- INFO DIALOGUE ---
-    if (uiState === 'INFO_DIALOGUE') {
-        if (a && !lastGamepadState.a) {
-            const focused = getFocusables()[uiSelectionIndex];
-            if (focused) focused.click();
-            uiDebounce = 20;
-        }
-        if (b && !lastGamepadState.b) {
-            infoDialogueManager.close();
-            uiDebounce = 20;
-        }
-        if (up || down) {
-            const wrap = document.getElementById('info-dialogue-body-wrap');
-            const scrollable = wrap && wrap.scrollHeight > wrap.clientHeight;
-            if (scrollable) {
-                const atTop    = wrap.scrollTop <= 0;
-                const atBottom = wrap.scrollTop >= wrap.scrollHeight - wrap.clientHeight - 1;
-                // Scroll body unless we're already at the edge going that direction
-                if ((down && !atBottom) || (up && !atTop)) {
-                    wrap.scrollTop += down ? 80 : -80;
-                    uiDebounce = 8;
-                } else {
-                    // At edge — fall through to focusable navigation
-                    const focusables = getFocusables();
-                    if (focusables.length > 1) {
-                        uiSelectionIndex = (uiSelectionIndex + (down ? 1 : -1) + focusables.length) % focusables.length;
-                        uiManager.updateUIHighlight();
-                        uiDebounce = 10;
-                    }
-                }
-            } else {
-                const focusables = getFocusables();
-                if (focusables.length > 1) {
-                    uiSelectionIndex = (uiSelectionIndex + (down ? 1 : -1) + focusables.length) % focusables.length;
-                    uiManager.updateUIHighlight();
-                    uiDebounce = 10;
-                }
-            }
-        }
-        lastGamepadState = { a, b, y };
-        return;
-    }
-
-    // --- CLOUD SAVE CONFLICT ---
-    if (uiState === 'CLOUD_CONFLICT') {
-        if (b && !lastGamepadState.b) {
-            if (window._resolveCloudConflict) window._resolveCloudConflict('local');
-            uiDebounce = 20;
-        }
-        if (a && !lastGamepadState.a) {
-            const focused = getFocusables()[uiSelectionIndex];
-            if (focused) focused.click();
-            uiDebounce = 20;
-        }
-        if (up || down) {
-            const focusables = getFocusables();
-            if (focusables.length > 1) {
-                uiSelectionIndex = (uiSelectionIndex + (down ? 1 : -1) + focusables.length) % focusables.length;
-                uiManager.updateUIHighlight();
-                uiDebounce = 10;
-            }
-        }
-        lastGamepadState = { a, b, y };
-        return;
-    }
-
-    // --- CUSTOM MAPS PANEL ---
-    if (uiState === 'CUSTOM_MAPS') {
-        if (b && !lastGamepadState.b) {
-            if (window.customMapsPanel) window.customMapsPanel.close();
-            uiDebounce = 20;
-        }
-        if (a && !lastGamepadState.a) {
-            const focused = getFocusables()[uiSelectionIndex];
-            if (focused) focused.click();
-            uiDebounce = 20;
-        }
-        if (up || down) {
-            const focusables = getFocusables();
-            if (focusables.length > 1) {
-                uiSelectionIndex = (uiSelectionIndex + (down ? 1 : -1) + focusables.length) % focusables.length;
-                uiManager.updateUIHighlight();
-                uiDebounce = 10;
-            }
-        }
-        lastGamepadState = { a, b, y };
-        return;
-    }
-
-    // --- SIGN IN MODAL ---
-    if (uiState === 'SIGN_IN') {
-        if (b && !lastGamepadState.b) {
-            if (typeof CloudSaveManager !== 'undefined') CloudSaveManager.hideLoginModal();
-            uiDebounce = 20;
-        }
-        if (a && !lastGamepadState.a) {
-            const focused = getFocusables()[uiSelectionIndex];
-            if (focused) {
-                if (focused.tagName === 'INPUT') focused.focus();
-                else focused.click();
-            }
-            uiDebounce = 15;
-        }
-        lastGamepadState = { a, b, y };
-        return;
-    }
-
-    if (uiState === 'CHANGE_SERVER') {
-        if (b && !lastGamepadState.b) {
-            closeServerConfigModal();
-            uiDebounce = 20;
-        }
-        if (a && !lastGamepadState.a) {
-            const focused = getFocusables()[uiSelectionIndex];
-            if (focused) {
-                if (focused.tagName === 'INPUT') focused.focus();
-                else focused.click();
-            }
-            uiDebounce = 15;
-        }
-        lastGamepadState = { a, b, y };
-        return;
-    }
-
-    // --- GLOBAL LOBBY (walk-around scene handles its own input) ---
-    if (uiState === 'GLOBAL_LOBBY') {
-        lastGamepadState = { a, b };
-        return;
-    }
-
-    // --- OPTIONS — cycle-button shortcuts + section jump (#options gamepad UX) ---
-    if (uiState === 'OPTIONS') {
-        const lb = gp.buttons[4] && gp.buttons[4].pressed;
-        const rb = gp.buttons[5] && gp.buttons[5].pressed;
-        const focusablesNow = getFocusables();
-        const focused = focusablesNow[uiSelectionIndex];
-
-        // Cycle buttons: a defined set of IDs that advance on click. Use Left/Right
-        // to cycle backward/forward. Forward = click; backward = click N-1 times for
-        // N-option cycles (cheap, since N is small for every cycle type).
-        const CYCLE_BTN_FWD = {
-            'opt-colorblind-btn':  { cycle: 'cycleColorblindMode', steps: 4 },
-            'opt-fontscale-btn':   { cycle: 'cycleFontScale',      steps: 4 },
-            'opt-renderscale-btn': { cycle: 'cycleRenderScale',    steps: 5 },
-            'opt-lighting-btn':    { cycle: 'cycleLighting',       steps: 6 },
-            'opt-aimassist-btn':   { cycle: 'cycleAimAssist',      steps: 5 },
-            'opt-onehand-btn':     { cycle: 'cycleOneHandedScheme',steps: 3 },
-            'opt-musicvol-btn':    { cycle: () => cycleVolume('musicVolume'),  steps: 5 },
-            'opt-sfxvol-btn':      { cycle: () => cycleVolume('sfxVolume'),    steps: 5 },
-            'opt-voicevol-btn':    { cycle: () => cycleVolume('voiceVolume'),  steps: 5 },
-            'opt-uivol-btn':       { cycle: () => cycleVolume('uiVolume'),     steps: 5 },
-        };
-        if (focused && (left || right) && CYCLE_BTN_FWD[focused.id]) {
-            const cfg = CYCLE_BTN_FWD[focused.id];
-            const fn = typeof cfg.cycle === 'string' ? window[cfg.cycle] : cfg.cycle;
-            if (typeof fn === 'function') {
-                const reps = right ? 1 : (cfg.steps - 1);
-                for (let r = 0; r < reps; r++) fn();
-            }
-            uiDebounce = 12;
-            lastGamepadState = { a, b, y };
             return;
         }
 
-        // LB / RB jump to previous / next section by focusing the first focusable
-        // descendant of the adjacent .options-section.
-        if ((lb || rb) && !_lastOptLB && !_lastOptRB) {
-            const sections = Array.from(document.querySelectorAll('#options-screen .options-section'));
-            if (sections.length && focused) {
-                const curSection = sections.findIndex(s => s.contains(focused));
-                let nextIdx = curSection + (rb ? 1 : -1);
-                nextIdx = Math.max(0, Math.min(sections.length - 1, nextIdx));
-                if (nextIdx !== curSection) {
-                    const firstBtn = sections[nextIdx].querySelector('button, input');
-                    if (firstBtn) {
-                        const idx = focusablesNow.indexOf(firstBtn);
-                        if (idx !== -1) {
-                            uiSelectionIndex = idx;
-                            updateUIHighlight();
-                            firstBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }
-                    }
-                }
-                uiDebounce = 14;
-                _lastOptLB = lb; _lastOptRB = rb;
-                lastGamepadState = { a, b, y };
-                return;
-            }
+        if (uiState === 'MENU' && pressed.y) {
+            audioManager.toggleMute();
+            uiDebounce = 20;
         }
-        _lastOptLB = lb; _lastOptRB = rb;
-    } else {
-        _lastOptLB = false; _lastOptRB = false;
     }
 
-    // Back Action (B Button) - Moved BEFORE focus check so it works on empty screens
-    if (b && !lastGamepadState.b) {
-        // Boss intro skip via controller B. Same gate as keyboard ESC:
-        // only skippable once the player has seen this boss before on this save.
-        if (runState.bossIntroTimer > 0 && runState.bossIntroSkippable) {
-            runState.bossIntroTimer = 0;
-            lastGamepadState.b = b;
-            return;
-        }
-        if (uiState === 'OPTIONS') closeOptions();
-        else if (uiState === 'PERMSHOP') closePermShop();
-        else if (uiState === 'SHOP') closeShop();
-        else if (uiState === 'PAUSE') togglePause();
-        else if (uiState === 'ACHIEVEMENTS') closeAchievements();
-        else if (uiState === 'HIGHSCORE') closeHighScores();
-        else if (uiState === 'SKILLTREE') closeSkillTree();
-        else if (uiState === 'STATS') closeStats();
-        else if (uiState === 'COLLECTION') closeCollection();
-        else if (uiState === 'ALTAR') closeAltar();
-        else if (uiState === 'COMPLETION') closeCompletion();
-        else if (uiState === 'DLC') closeDLCMenu();
-        else if (uiState === 'BUGREPORT') closeBugReport();
-        else if (uiState === 'TUTORIAL') Manual.close();
-        else if (uiState === 'ONLINE_LOBBY') onlineLobby.close();
-        else if (uiState === 'GLOBAL_LOBBY_MENU') toggleLobbyMenu();
+    if (pressed.b) {
+        const back = uiManager.getBackButton();
+        if (back) back.click();
         uiDebounce = 15;
+        return;
+    }
+
+    // LB and RB leaf through the categories of a page.
+    if (pressed.lb || pressed.rb) {
+        const tabs = Array.from(uiManager.getFocusRoot()?.querySelectorAll('.m-nav button') || []).filter(el => el.offsetParent !== null);
+        const tab = tabs[tabs.findIndex(el => el.classList.contains('active')) + (pressed.rb ? 1 : -1)];
+        if (tab) {
+            tab.click();
+            const index = getFocusables().findIndex(el => el.matches(':not(.page-head *, .m-nav *)'));
+            uiSelectionIndex = index !== -1 ? index : getFocusables().indexOf(tab);
+            updateUIHighlight();
+            uiDebounce = 14;
+        }
+        return;
     }
 
     const focusables = getFocusables();
+    if (focusables.length === 0) return;
+    if (uiSelectionIndex >= focusables.length) uiSelectionIndex = focusables.length - 1;
+    const focused = focusables[uiSelectionIndex];
 
-    // If nothing to focus, just update state and return
-    if (focusables.length === 0) {
-        lastGamepadState = { a, b, y };
-        return;
-    }
-
-    let moved = false;
-
-    // Navigation - Spatial Grid System
-    if (down || up || left || right) {
-        // Special Case for Skill Tree: Linear Navigation for Left/Right
-        if (uiState === 'SKILLTREE' && (left || right)) {
-            if (left) {
-                uiSelectionIndex--;
-                if (uiSelectionIndex < 0) uiSelectionIndex = focusables.length - 1; // Wrap to end
-            } else if (right) {
-                uiSelectionIndex++;
-                if (uiSelectionIndex >= focusables.length) uiSelectionIndex = 0; // Wrap to start
+    if (up || down || left || right) {
+        // A dialog that is only text: read to the edge first, then move on to the buttons.
+        const text = dialog?.querySelector('.dialog-scroll');
+        if ((up || down) && text && !text.querySelector('button, input')) {
+            const before = text.scrollTop;
+            text.scrollTop += down ? 80 : -80;
+            if (text.scrollTop !== before) {
+                uiDebounce = 8;
+                return;
             }
-            moved = true;
-        } else if (uiState === 'MENU' && focusables[uiSelectionIndex]) {
-            const direction = down ? 'down' : up ? 'up' : right ? 'right' : 'left';
-            const next = findNeighbour(focusables.map(el => el.getBoundingClientRect()), uiSelectionIndex, direction);
-            if (next !== -1) {
-                uiSelectionIndex = next;
-                moved = true;
-            }
+        }
+
+        // Settings with several values: left and right change the value.
+        if (uiState === 'OPTIONS' && !dialog && (left || right) && optionsUI.stepOption(focused.id, right ? 1 : -1)) {
+            uiDebounce = 12;
+            return;
+        }
+
+        let next;
+        if (uiState === 'SKILLTREE' && !dialog && (left || right)) {
+            next = (uiSelectionIndex + (right ? 1 : -1) + focusables.length) % focusables.length; // along the tree, from row to row
         } else {
-            const currentEl = focusables[uiSelectionIndex];
-            if (currentEl) {
-                const curRect = currentEl.getBoundingClientRect();
-                const curCx = curRect.left + curRect.width / 2;
-                const curCy = curRect.top + curRect.height / 2;
-
-                let bestDist = Infinity;
-                let bestIndex = -1;
-
-                focusables.forEach((el, index) => {
-                    if (index === uiSelectionIndex) return;
-
-                    const rect = el.getBoundingClientRect();
-                    const cx = rect.left + rect.width / 2;
-                    const cy = rect.top + rect.height / 2;
-
-                    let dist = Infinity;
-                    let valid = false;
-                    const k = 4; // Penalty weight for perpendicular deviation
-
-                    if (down) {
-                        if (cy > curCy + 10) { // Must be below
-                            valid = true;
-                            dist = (cy - curCy) + Math.abs(cx - curCx) * k;
-                        }
-                    } else if (up) {
-                        if (cy < curCy - 10) { // Must be above
-                            valid = true;
-                            dist = (curCy - cy) + Math.abs(cx - curCx) * k;
-                        }
-                    } else if (right) {
-                        if (cx > curCx + 10) { // Must be to the right
-                            valid = true;
-                            dist = (cx - curCx) + Math.abs(cy - curCy) * k;
-                        }
-                    } else if (left) {
-                        if (cx < curCx - 10) { // Must be to the left
-                            valid = true;
-                            dist = (curCx - cx) + Math.abs(cy - curCy) * k;
-                        }
-                    }
-
-                    if (valid && dist < bestDist) {
-                        bestDist = dist;
-                        bestIndex = index;
-                    }
-                });
-
-                if (bestIndex !== -1) {
-                    uiSelectionIndex = bestIndex;
-                    moved = true;
-                }
-            } else {
-                // Fallback if selection is invalid
-                uiSelectionIndex = 0;
-                moved = true;
-            }
+            next = findNeighbour(focusables.map(el => el.getBoundingClientRect()), uiSelectionIndex, down ? 'down' : up ? 'up' : right ? 'right' : 'left');
+        }
+        if (next !== -1) {
+            uiSelectionIndex = next;
+            updateUIHighlight();
+            uiDebounce = 8;
         }
     }
 
-    if (moved) {
-        if (uiSelectionIndex >= focusables.length) uiSelectionIndex = 0;
-        if (uiSelectionIndex < 0) uiSelectionIndex = focusables.length - 1;
-        updateUIHighlight();
-        uiDebounce = 8;
-    }
-
-    // Select Action (A Button)
-    if (a && !lastGamepadState.a) {
+    if (pressed.a) {
         const el = focusables[uiSelectionIndex];
-        if (el) {
-            if (el.tagName === 'INPUT') el.focus(); // focus text inputs for keyboard entry
-            else el.click();
-        }
+        if (el.matches('input, textarea')) el.focus(); // focus text inputs for keyboard entry
+        else el.click();
         uiDebounce = 15;
     }
+}
+window.focusControl = el => uiManager.focusControl(el);
 
-    // Back Action (B Button)
-    if (b && !lastGamepadState.b) {
-        if (uiState === 'STORY') closeStory();
-        else if (uiState === 'CHAOSSHOP') closeChaosShop();
-        else if (uiState === 'DAILY_INFO') closeDailyInfo();
-        uiDebounce = 30;
-    }
-
-    lastGamepadState = { a, b, y };
+/** The right stick scrolls whatever scrolls in the open menu. */
+function scrollWithStick(value) {
+    if (!(Math.abs(value) > 0.2)) return;
+    const root = uiManager.getFocusRoot();
+    if (!root) return;
+    // The content comes after the categories.
+    const area = [...root.querySelectorAll('.m-scroll')].reverse().find(el => el.offsetParent !== null && el.scrollHeight > el.clientHeight + 1)
+        || (root.scrollHeight > root.clientHeight + 1 ? root : null);
+    if (area) area.scrollTop += value * 16;
 }
 
 function toggleCoopMode() {
@@ -1621,12 +1276,6 @@ function initMenu() {
     const chaosScreen = document.getElementById('chaos-selection-screen');
     if (chaosScreen) chaosScreen.style.display = 'none';
 
-    // Setup DLC Buttons
-    const dlcBtn = document.getElementById('btn-dlc');
-    if (dlcBtn) dlcBtn.onclick = openDLCMenu;
-    const dlcBackBtn = document.getElementById('btn-dlc-back');
-    if (dlcBackBtn) dlcBackBtn.onclick = closeDLCMenu;
-
     // Hide Save Management in Electron
     const saveMgmt = document.getElementById('save-management');
     if (saveMgmt) {
@@ -1642,7 +1291,7 @@ function initMenu() {
     // Show Exit to Desktop Button in Electron
     const exitBtn = document.getElementById('btn-exit-desktop');
     if (exitBtn) {
-        exitBtn.style.display = isElectron ? 'inline-block' : 'none';
+        exitBtn.style.display = isElectron ? '' : 'none';
     }
 
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -1689,20 +1338,10 @@ function updateMenuAccountBadge() {
 window.updateMenuAccountBadge = updateMenuAccountBadge;
 
 // --- DLC Menu Logic ---
-const DLC_META = {
-    rise_of_the_rock: { rgb: '180,120,60' },
-    tournament_of_thunder: { rgb: '241,196,15' },
-    champions_of_chaos: { rgb: '155,89,182' },
-    waker_of_winds: { rgb: '64,224,208' },
-    faith_of_fortune: { rgb: '240,180,100' },
-    symphony_of_sickness: { rgb: '100,180,255' },
-};
-
 function openDLCMenu() {
-    setUIState('DLC');
-    document.getElementById('menu-overlay').style.display = 'none';
-    document.getElementById('dlc-screen').style.display = 'flex';
+    openPage('dlc-screen');
     renderDLCList();
+    setUIState('DLC');
 }
 
 function closeDLCMenu() {
@@ -1711,54 +1350,32 @@ function closeDLCMenu() {
 }
 
 function renderDLCList() {
-    const container = document.getElementById('dlc-list');
-    container.innerHTML = '';
-
-    if (!window.dlcManager) {
-        container.innerHTML = '<div style="color:rgba(231,76,60,0.7); text-align:center; padding:40px;">DLC Manager not found.</div>';
+    const list = document.getElementById('dlc-list');
+    const dlcs = window.dlcManager?.getDLCList() || [];
+    document.getElementById('dlc-facts').innerHTML = fact(`${dlcs.filter(d => d.active).length} / ${dlcs.length}`, 'Switched on');
+    if (!dlcs.length) {
+        list.innerHTML = '<p class="m-empty">No DLCs found.</p>';
         return;
     }
 
-    const dlcs = window.dlcManager.getDLCList();
-
-    if (dlcs.length === 0) {
-        container.innerHTML = '<div style="color:rgba(255,255,255,0.2); text-align:center; padding:40px;">No expansions found.</div>';
-        return;
-    }
-
-    dlcs.forEach(dlc => {
-        const meta = DLC_META[dlc.id] || { rgb: '150,150,150' };
-        const card = document.createElement('div');
-        card.className = `dlc-card${dlc.active ? ' dlc-active' : ''}`;
-        card.style.setProperty('--dlc-rgb', meta.rgb);
-
-        card.innerHTML = `
-            <div class="dlc-icon-wrap">${dlc.icon}</div>
-            <div class="dlc-info">
-                <div class="dlc-name">${dlc.title}</div>
-                <div class="dlc-desc">${dlc.desc}</div>
-            </div>
-            <div class="dlc-status-col">
-                <div class="dlc-badge ${dlc.active ? 'badge-active' : 'badge-inactive'}">
-                    ${dlc.active ? '✓ ACTIVE' : '○ INACTIVE'}
-                </div>
-                <div class="dlc-action-btn">${dlc.active ? 'DISABLE' : 'ENABLE'}</div>
-            </div>
-        `;
-
-        card.onclick = () => {
+    keepFocus(list, () => list.replaceChildren(...dlcs.map(dlc => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'm-row dlc';
+        row.setAttribute('aria-pressed', !!dlc.active);
+        row.innerHTML = `${emojiIcon(dlc.icon)}<span class="m-row-text"><b>${dlc.title}</b><small>${dlc.desc}</small></span><span class="m-toggle${dlc.active ? ' active' : ''}">${dlc.active ? 'On' : 'Off'}</span>`;
+        row.onclick = () => {
             const enabling = !dlc.active;
             window.dlcManager.toggleDLC(dlc.id, enabling);
             renderDLCList();
             infoDialogueManager.showNow(
-                enabling ? '✦ DLC ENABLED ✦' : '✦ DLC DISABLED ✦',
-                `<strong>${dlc.title}</strong> has been ${enabling ? 'enabled' : 'disabled'}.<br><br>Please restart the game for the changes to take effect.`,
+                enabling ? 'DLC enabled' : 'DLC disabled',
+                `<strong>${dlc.title}</strong> has been ${enabling ? 'enabled' : 'disabled'}. Please restart the game for the changes to take effect.`,
                 'DLC'
             );
         };
-
-        container.appendChild(card);
-    });
+        return row;
+    })));
 }
 
 // --- Run Saving System ---
@@ -1774,6 +1391,7 @@ function saveRunState() {
         mode: currentMode,
         wave: runState.wave,
         score: runState.score,
+        turnedBiome: runState.ritual.biome,
         chaos: (currentMode === 'SHUFFLE' && window.chaosState) ? {
             heroAffection: window.chaosState.heroAffection || {},
             chaosObjectiveStreak: window.chaosState.chaosObjectiveStreak || 0,
@@ -1791,16 +1409,17 @@ function saveRunState() {
             runBuffs: runState.player.runBuffs,
             stats: runState.player.stats, // Base stats
             // Modifiers
-            damageMultiplier: runState.player.damageMultiplier,
+            damageMultiplier: runState.player.damageMultiplier / runState.player.empowerMult,
             speedMultiplier: runState.player.speedMultiplier,
             cooldownMultiplier: runState.player.cooldownMultiplier,
-            damageReduction: runState.player.damageReduction,
+            damageReduction: runState.player.damageReduction - (runState.player.heldReduction || 0),
             extraProjectiles: runState.player.extraProjectiles,
             meleeRadius: runState.player.meleeRadius,
             maskChance: runState.player.maskChance,
             goldMultiplier: runState.player.goldMultiplier,
             critChance: runState.player.critChance,
-            critMultiplier: runState.player.critMultiplier
+            critMultiplier: runState.player.critMultiplier,
+            nirvanaUsed: runState.player.nirvanaUsed
         },
         companions: serializeCompanions(runState),
         coopP2Type: runState.isCoopMode && runState.player2 ? runState.player2.type : null,
@@ -1809,11 +1428,13 @@ function saveRunState() {
             hp: runState.player2.hp, maxHp: runState.player2.maxHp,
             level: runState.player2.level, xp: runState.player2.xp, maxXp: runState.player2.maxXp,
             gold: runState.player2.gold, buffs: runState.player2.buffs, runBuffs: runState.player2.runBuffs,
-            damageMultiplier: runState.player2.damageMultiplier, speedMultiplier: runState.player2.speedMultiplier,
-            cooldownMultiplier: runState.player2.cooldownMultiplier, damageReduction: runState.player2.damageReduction,
+            damageMultiplier: runState.player2.damageMultiplier / runState.player2.empowerMult,
+            speedMultiplier: runState.player2.speedMultiplier, cooldownMultiplier: runState.player2.cooldownMultiplier,
+            damageReduction: runState.player2.damageReduction - (runState.player2.heldReduction || 0),
             extraProjectiles: runState.player2.extraProjectiles, meleeRadius: runState.player2.meleeRadius,
             maskChance: runState.player2.maskChance, goldMultiplier: runState.player2.goldMultiplier,
-            critChance: runState.player2.critChance, critMultiplier: runState.player2.critMultiplier
+            critChance: runState.player2.critChance, critMultiplier: runState.player2.critMultiplier,
+            nirvanaUsed: runState.player2.nirvanaUsed
         } : null,
         currentRunStats: runState.currentRunStats,
         // We don't save enemies, projectiles, etc. as we restart at wave start
@@ -1845,25 +1466,25 @@ window.addEventListener('beforeunload', () => {
     // Clean exit — clear the flag so re-launch won't show the recovery prompt.
     if (typeof runState.gameRunning !== 'undefined' && !runState.gameRunning) _markRunInactive();
 });
-function _maybeOfferCrashRecovery() {
+/** @returns {Promise<boolean>} true if the run goes on */
+async function _maybeOfferCrashRecovery() {
     try {
         const flag = localStorage.getItem('5FreundeRunActive');
-        if (!flag) return;
+        if (!flag) return false;
         if (!saveData || !saveData.savedRun) {
             _markRunInactive();
-            return;
+            return false;
         }
         const sr = saveData.savedRun;
-        const hero = (sr.player && sr.player.type) ? sr.player.type.toUpperCase() : '';
-        const ok = confirm(`Crash recovery — your last run (Wave ${sr.wave}${hero ? ', ' + hero : ''}) ended unexpectedly. Restore it now?`);
-        if (ok && typeof continueRun === 'function') {
+        const hero = sr.player?.type ? ` with ${getHeroProfile(sr.player.type).name}` : '';
+        if (await askConfirm('Continue your last run?', `Your run${hero}, wave ${sr.wave}, ended unexpectedly.`, { yes: 'Continue run', no: 'Not now' })) {
             continueRun();
-        } else {
-            _markRunInactive();
+            return true;
         }
+        _markRunInactive();
     } catch (e) { console.warn('Crash recovery check failed:', e); }
+    return false;
 }
-window._maybeOfferCrashRecovery = _maybeOfferCrashRecovery;
 
 function updateContinueButton() {
     const btn = document.getElementById('continue-btn');
@@ -1910,6 +1531,7 @@ function continueRun() {
     // Restore Wave & Score
     runState.wave = state.wave - 1; // advanceWave() will increment it back to correct wave
     runState.score = state.score;
+    runState.ritual.biome = state.turnedBiome ?? null;
     document.getElementById('scoreVal').innerText = runState.score;
 
     // Restore Player
@@ -1939,6 +1561,7 @@ function continueRun() {
     runState.player.goldMultiplier = state.player.goldMultiplier;
     runState.player.critChance = state.player.critChance;
     runState.player.critMultiplier = state.player.critMultiplier;
+    runState.player.nirvanaUsed = state.player.nirvanaUsed;
 
     // Restore Companions
     clearCompanions(runState);
@@ -1957,6 +1580,7 @@ function continueRun() {
         runState.player2.extraProjectiles = p2s.extraProjectiles; runState.player2.meleeRadius = p2s.meleeRadius;
         runState.player2.maskChance = p2s.maskChance; runState.player2.goldMultiplier = p2s.goldMultiplier;
         runState.player2.critChance = p2s.critChance; runState.player2.critMultiplier = p2s.critMultiplier;
+        runState.player2.nirvanaUsed = p2s.nirvanaUsed;
     }
 
     // Restore Run Stats
@@ -2198,7 +1822,7 @@ function openServerConfigModal() {
     const input = document.getElementById('server-host-input');
     if (input) input.value = typeof CloudSaveManager !== 'undefined' ? CloudSaveManager._displayHost() : '';
     const status = document.getElementById('server-check-status');
-    if (status) { status.textContent = ''; status.style.color = '#aaa'; }
+    setStatusLine(status, '');
     modal.style.display = 'flex';
     window._prevServerUIState = window.uiState || 'OPTIONS';
     if (window.setUIState) window.setUIState('CHANGE_SERVER');
@@ -2217,21 +1841,21 @@ async function checkServerConnection() {
     const host = (document.getElementById('server-host-input')?.value || '').trim();
     const status = document.getElementById('server-check-status');
     if (!host) {
-        if (status) { status.textContent = 'Please enter a hostname or IP.'; status.style.color = '#ff7777'; }
+        setStatusLine(status, 'Please enter a hostname or IP.', 'is-bad');
         return;
     }
-    if (status) { status.textContent = 'Checking…'; status.style.color = '#aaa'; }
+    setStatusLine(status, 'Checking…');
     try {
         const url = `http://${host.split(':')[0]}:3001/api/health`;
         const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
         const data = await res.json();
         if (res.ok && data.status === 'ok') {
-            if (status) { status.textContent = '✓ Connected — server is reachable.'; status.style.color = '#77ff88'; }
+            setStatusLine(status, 'Connected. The server can be reached.', 'is-good');
         } else {
-            if (status) { status.textContent = 'Server responded but returned an error.'; status.style.color = '#ff7777'; }
+            setStatusLine(status, 'Server responded but returned an error.', 'is-bad');
         }
     } catch (e) {
-        if (status) { status.textContent = `Could not reach server: ${e.message}`; status.style.color = '#ff7777'; }
+        setStatusLine(status, `Could not reach server: ${e.message}`, 'is-bad');
     }
 }
 window.checkServerConnection = checkServerConnection;
@@ -2452,7 +2076,7 @@ function _resetGameState() {
     runState.p1RevivalMarker = null;
     runState.p2RevivalMarker = null;
     runState.coopZoom = 1.0;
-    p2LevelUpPending = false;
+    levelUpUI.waiting.length = 0;
     runState.isPlayerDying = false;
     runState.playerDeathTimer = 0;
     runState.versusWinTimer = 0;
@@ -2722,6 +2346,14 @@ window.inputManager = inputManager;
 
 // Context menu blocked by InputManager
 
+// Melee, dash and special keys act right in the key handler. Online the server
+// has to hear of them as well: what the client sends is the controller's input,
+// and that only knows a gamepad's buttons (and the right mouse button).
+const _playerKey = (action, act) => {
+    act();
+    if (runState.isOnlineGuest) window.networkManager?.latchAction(action);
+};
+
 inputManager.onKeyDown = e => {
     // Routed via remappable key bindings; legacy keyCodes left as fallbacks
     // so the old defaults keep working even if config didn't load yet.
@@ -2738,13 +2370,13 @@ inputManager.onKeyDown = e => {
         togglePause();
     }
     if ((im.eventMatches('melee', e) || e.code === 'Space') && runState.gameRunning && !runState.gamePaused && !runState.isLevelingUp && !runState.isShopping) {
-        runState.player.melee();
+        _playerKey('melee', () => runState.player.melee());
     }
     if ((im.eventMatches('dash', e) || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && runState.gameRunning && !runState.gamePaused && !runState.isShopping) {
-        runState.player.dash();
+        _playerKey('dash', () => runState.player.dash());
     }
     if ((im.eventMatches('special', e) || e.code === 'KeyE') && runState.gameRunning && !runState.gamePaused && !runState.isShopping) {
-        runState.player.useSpecial();
+        _playerKey('special', () => runState.player.useSpecial());
     }
 
     // --- DEBUG KEYS (Disabled in Electron) ---
@@ -2852,8 +2484,7 @@ inputManager.onKeyDown = e => {
                 if (selectedHeroType === 'love') selectedHeroType = 'fire';
                 showNotification("DEBUG: Love Hero LOCKED (saved)");
             }
-            // Refresh hero selection UI if available
-            if (typeof window.mainMenu !== 'undefined' && window.mainMenu.render) window.mainMenu.render();
+            initMenu();
         }
 
         // DEBUG: Add Skill Point with 'P' in Menu
@@ -2923,70 +2554,40 @@ inputManager.onKeyDown = e => {
 // + wave globals and paints them into the existing #pause-screen panel.
 function renderPauseMenu() {
     try {
-        const grid    = document.getElementById('pause-stats-grid');
-        const upTitle = document.getElementById('pause-upgrades-title');
-        const upList  = document.getElementById('pause-upgrades-list');
-        const cardTitle = document.getElementById('pause-cards-title');
-        const cardList  = document.getElementById('pause-cards-list');
-        if (!grid) return;
+        const run = runState.currentRunStats || {};
+        const timeSec = run.startTime ? Math.floor((Date.now() - run.startTime) / 1000) : 0;
+        document.getElementById('pause-stats-grid').innerHTML = [
+            fact(runState.wave || 0, 'Wave'),
+            fact(runState.player?.level || 1, 'Level'),
+            fact(fmt(Math.floor(runState.player?.gold || 0)), 'Gold'),
+            fact(`${Math.floor(timeSec / 60)}:${String(timeSec % 60).padStart(2, '0')}`, 'Time'),
+            fact(fmt(run.enemiesKilled), 'Enemies killed'),
+            fact(fmt(Math.floor(run.damageDealt || 0)), 'Damage dealt'),
+            fact(fmt(Math.floor(run.damageTaken || 0)), 'Damage taken'),
+            fact(run.maxCombo || 0, 'Best combo'),
+        ].join('');
 
-        const timeSec = runState.currentRunStats && runState.currentRunStats.startTime
-            ? Math.floor((Date.now() - runState.currentRunStats.startTime) / 1000) : 0;
-        const mm = Math.floor(timeSec / 60).toString().padStart(2, '0');
-        const ss = (timeSec % 60).toString().padStart(2, '0');
-        const stats = [
-            { label: 'Wave',  value: (typeof runState.wave !== 'undefined') ? runState.wave : 0 },
-            { label: 'Level', value: (runState.player && runState.player.level) ? runState.player.level : 1 },
-            { label: 'Gold',  value: (runState.player && Math.floor(runState.player.gold || 0)) || 0 },
-            { label: 'Time',  value: `${mm}:${ss}` },
-            { label: 'Kills', value: runState.currentRunStats?.enemiesKilled || 0 },
-            { label: 'Dmg Dealt', value: Math.floor(runState.currentRunStats?.damageDealt || 0) },
-            { label: 'Dmg Taken', value: Math.floor(runState.currentRunStats?.damageTaken || 0) },
-            { label: 'Max Combo', value: runState.currentRunStats?.maxCombo || 0 }
-        ];
-        grid.innerHTML = stats.map(s =>
-            `<div class="pause-stat-cell"><div class="ps-label">${s.label}</div><div class="ps-value">${s.value}</div></div>`
+        // Upgrades picked this run, the latest first.
+        const groups = new Map();
+        for (const p of run.upgradesPicked || []) {
+            const label = String(p.title || p.id || 'Upgrade');
+            const g = groups.get(label) || { label, count: 0 };
+            g.count += 1;
+            g.lastWave = p.wave;
+            groups.set(label, g);
+        }
+        const upgrades = [...groups.values()].slice(-24).reverse();
+        document.getElementById('pause-upgrades').hidden = !upgrades.length;
+        document.getElementById('pause-upgrades-list').innerHTML = upgrades.map(g =>
+            `<span class="m-tag" title="Last picked in wave ${g.lastWave}">${g.count > 1 ? `${g.count}× ` : ''}${escapeHTML(g.label)}</span>`
         ).join('');
 
-        // Upgrades picked this run — grouped by title with count prefix.
-        const picks = (runState.currentRunStats && runState.currentRunStats.upgradesPicked) || [];
-        if (picks.length && upList && upTitle) {
-            upTitle.style.display = '';
-            const groups = new Map();
-            for (const p of picks) {
-                const label = String(p.title || p.id || 'Upgrade');
-                const key = label;
-                const g = groups.get(key);
-                if (g) {
-                    g.count += 1;
-                    g.lastWave = p.wave;
-                } else {
-                    groups.set(key, { label, count: 1, lastWave: p.wave });
-                }
-            }
-            const arr = Array.from(groups.values()).slice(-24).reverse();
-            upList.innerHTML = arr.map(g => {
-                const text = (g.count > 1 ? `${g.count}× ${g.label}` : g.label).replace(/</g, '&lt;');
-                return `<span class="pu-chip" title="Last picked: Wave ${g.lastWave}">${text}</span>`;
-            }).join('');
-        } else if (upList && upTitle) {
-            upTitle.style.display = 'none';
-            upList.innerHTML = '';
-        }
-
-        // Active collection cards held by player. saveData.collection holds owned
-        // card IDs across runs; show up to 12 so the panel stays compact.
-        const cards = (saveData && Array.isArray(saveData.collection)) ? saveData.collection : [];
-        if (cards.length && cardList && cardTitle) {
-            cardTitle.style.display = '';
-            const show = cards.slice(0, 12);
-            cardList.innerHTML = show.map(id =>
-                `<span class="pc-chip">${String(id).replace(/_/g, ' ')}</span>`
-            ).join('') + (cards.length > show.length ? `<span class="pc-chip">+${cards.length - show.length} more</span>` : '');
-        } else if (cardList && cardTitle) {
-            cardTitle.style.display = 'none';
-            cardList.innerHTML = '';
-        }
+        // Collection cards work in every run; show up to 12 so the panel stays compact.
+        const cards = Array.isArray(saveData?.collection) ? saveData.collection : [];
+        document.getElementById('pause-cards').hidden = !cards.length;
+        document.getElementById('pause-cards-list').innerHTML = cards.slice(0, 12).map(id =>
+            `<span class="m-tag">${escapeHTML(COLLECTOR_CARDS[id]?.name || sentence(id))}</span>`
+        ).join('') + (cards.length > 12 ? `<span class="m-tag">${cards.length - 12} more</span>` : '');
     } catch (e) { console.warn('renderPauseMenu failed:', e); }
 }
 window.renderPauseMenu = renderPauseMenu;
@@ -3011,7 +2612,7 @@ function togglePause() {
 
 function toggleLobbyMenu() {
     const menu = document.getElementById('global-lobby-menu');
-    const isOpen = menu.style.display !== 'none';
+    const isOpen = menu.style.display === 'flex';
     if (isOpen) {
         menu.style.display = 'none';
         setUIState('GLOBAL_LOBBY');
@@ -3046,50 +2647,11 @@ function _syncSoundBiomeMusic() {
     }
 }
 
-function renderStatsTable(container) {
-    if (!runState.player) return;
-
-    const bd = runState.player.stats.breakdown;
-    const run = runState.player.runBuffs;
-
-    const rows = [
-        { label: 'Damage', tree: (bd.damage.tree * 100).toFixed(0) + '%', ach: (bd.damage.ach * 100).toFixed(0) + '%', run: (run.damage * 100).toFixed(0) + '%' },
-        { label: 'Max HP', tree: (bd.health.tree * 100).toFixed(0) + '%', ach: (bd.health.ach * 100).toFixed(0) + '%', run: '+' + run.maxHp },
-        { label: 'Speed', tree: (bd.speed.tree * 100).toFixed(0) + '%', ach: (bd.speed.ach * 100).toFixed(0) + '%', run: (run.speed * 100).toFixed(0) + '%' },
-        { label: 'Cooldown Red.', tree: (bd.cooldown.tree * 100).toFixed(0) + '%', ach: (bd.cooldown.ach * 100).toFixed(0) + '%', run: (run.cooldown * 100).toFixed(0) + '%' },
-        { label: 'Defense', tree: (bd.defense.tree * 100).toFixed(0) + '%', ach: (bd.defense.ach * 100).toFixed(0) + '%', run: (run.defense * 100).toFixed(0) + '%' },
-        { label: 'Projectiles', tree: '+' + bd.projectiles.tree, ach: '+' + bd.projectiles.ach, run: '+' + run.projectiles },
-        { label: 'Luck', tree: (bd.luck.tree * 100).toFixed(0) + '%', ach: (bd.luck.ach * 100).toFixed(0) + '%', run: (run.luck * 100).toFixed(0) + '%' },
-        { label: 'Explode Chance', tree: (bd.explodeChance.tree * 100).toFixed(0) + '%', ach: '-', run: '-' }
-    ];
-
-    let html = `
-        <table class="detailed-stats-table">
-            <thead>
-                <tr>
-                    <th>Stat</th>
-                    <th>Skill Tree</th>
-                    <th>Achievements</th>
-                    <th>Current Run</th>
-                </tr>
-            </thead>
-            <tbody>
-    `;
-
-    rows.forEach(r => {
-        html += `<tr>
-            <td>${r.label}</td>
-            <td>${r.tree}</td>
-            <td>${r.ach}</td>
-            <td style="color: #2ecc71; font-weight: bold;">${r.run}</td>
-        </tr>`;
-    });
-
-    html += `</tbody></table>`;
-    container.innerHTML = html;
-}
+const _shownAt = new Map(); // text → when; the server repeats what this client already said
 
 function showNotification(text, type = 'info') {
+    if (_shownAt.size > 50) _shownAt.clear();
+    _shownAt.set(text, performance.now());
     const icons = { info: '◈', positive: '✦', negative: '✖', warning: '⚠' };
     const area = document.getElementById('notification-area');
     const div = document.createElement('div');
@@ -3183,7 +2745,7 @@ function getWeeklyMutators() {
 function startWeeklyChallenge() {
     const thisWeek = getWeeklySeed();
     if (saveData.weekly && saveData.weekly.lastCompleted === thisWeek) {
-        alert("You have already completed this week's challenge!");
+        showMessage('Done for this week', "You have already completed this week's challenge!");
         return;
     }
 
@@ -3191,21 +2753,15 @@ function startWeeklyChallenge() {
     runState.isWeeklyMode = true;
     runState.isDailyMode = false;
 
-    const title = document.querySelector('#daily-info-modal h1');
-    if (title) title.innerText = "WEEKLY CHALLENGE";
+    showChallengeRules('Weekly challenge', confirmWeeklyStart);
+}
 
-    const list = document.getElementById('daily-mutators-list');
-    list.innerHTML = '';
-    runState.activeMutators.forEach(m => {
-        const item = document.createElement('div');
-        item.style.marginBottom = '10px';
-        item.innerHTML = `<strong style="color:${m.color}">${m.name}</strong>: ${m.desc}`;
-        list.appendChild(item);
-    });
-
-    const btn = document.querySelector('#daily-info-modal .screen-action-btn');
-    btn.onclick = confirmWeeklyStart;
-
+/** The rules of today or of this week, before the run starts. */
+function showChallengeRules(title, onStart) {
+    document.getElementById('daily-info-title').textContent = title;
+    document.getElementById('daily-mutators-list').innerHTML = runState.activeMutators
+        .map(m => `<div class="m-row"><span class="m-row-text"><b>${m.name}</b><small>${m.desc}</small></span></div>`).join('');
+    document.getElementById('daily-start-btn').onclick = onStart;
     document.getElementById('daily-info-modal').style.display = 'flex';
     setUIState('DAILY_INFO');
 }
@@ -3218,7 +2774,7 @@ function confirmWeeklyStart() {
 function startDailyChallenge() {
     const today = getDailySeed();
     if (saveData.daily && saveData.daily.lastCompleted === today) {
-        alert("You have already completed today's challenge!");
+        showMessage('Done for today', "You have already completed today's challenge!");
         return;
     }
 
@@ -3226,24 +2782,7 @@ function startDailyChallenge() {
     runState.isDailyMode = true;
     runState.isWeeklyMode = false;
 
-    const title = document.querySelector('#daily-info-modal h1');
-    if (title) title.innerText = "DAILY CHALLENGE";
-
-    // Show Custom Modal
-    const list = document.getElementById('daily-mutators-list');
-    list.innerHTML = '';
-    runState.activeMutators.forEach(m => {
-        const item = document.createElement('div');
-        item.style.marginBottom = '10px';
-        item.innerHTML = `<strong style="color:${m.color}">${m.name}</strong>: ${m.desc}`;
-        list.appendChild(item);
-    });
-
-    const btn = document.querySelector('#daily-info-modal .screen-action-btn');
-    btn.onclick = confirmDailyStart;
-
-    document.getElementById('daily-info-modal').style.display = 'flex';
-    setUIState('DAILY_INFO');
+    showChallengeRules('Daily challenge', confirmDailyStart);
 }
 
 function confirmDailyStart() {
@@ -3776,83 +3315,11 @@ function updateUI() {
     }
 }
 
-function chooseUpgrade(type) {
-    // Apply upgrade to whoever triggered the level-up (P1 or P2 in co-op)
-    const target = (window.levelingUpPlayer) ? window.levelingUpPlayer : runState.player;
-
-    // Telemetry — anonymous level_up event. `type` is the upgrade id.
-    try {
-        TelemetryManager?.track('level_up', {
-            hero:          target?.type || null,
-            wave:          runState.wave,
-            upgradePicked: String(type || '').slice(0, 64),
-        });
-    } catch (_) { /* swallow */ }
-
-    if (type === 'health') {
-        target.maxHp += 25;
-        target.hp = Math.min(target.maxHp, target.hp + (target.maxHp * 0.2));
-        target.runBuffs.maxHp += 25;
-    }
-    else if (type === 'radius') {
-        target.meleeRadius *= 1.25;
-    }
-    else if (type === 'projectile') {
-        if (target.type === 'earth') {
-            target.stats.ramDmgMult = (target.stats.ramDmgMult || 1) + 0.2;
-            showNotification("RAM DAMAGE INCREASED!");
-        } else {
-            target.extraProjectiles += 1;
-            target.runBuffs.projectiles += 1;
-            target.stats.rangeDmg /= 1.2;
-        }
-    }
-    else if (type === 'speed') { target.speedMultiplier += 0.1; target.runBuffs.speed += 0.1; }
-    else if (type === 'cooldown') { target.cooldownMultiplier *= 0.9; target.runBuffs.cooldown += 0.1; }
-    else if (type === 'defense') { target.damageReduction = Math.min(0.5, target.damageReduction + 0.05); target.runBuffs.defense += 0.05; }
-    else if (type === 'damage') { target.damageMultiplier += 0.1; target.runBuffs.damage += 0.1; }
-    else if (type === 'luck') { target.maskChance += 0.005; target.runBuffs.luck += 0.005; }
-    else if (type === 'crit') { target.critChance += 0.05; target.critMultiplier += 0.2; }
-    else if (type === 'transform') {
-        const _hl = window.HERO_LOGIC && window.HERO_LOGIC[target.type];
-        const _handled = _hl && _hl.applyUpgrade && _hl.applyUpgrade(target, 'transform');
-        if (!_handled) {
-            target.transformActive = true;
-            target.currentForm = target.getFormName();
-            showNotification(`${target.currentForm} ACTIVATED!`);
-            createExplosion(target.x, target.y, '#fff');
-        }
-        if (typeof audioManager !== 'undefined') audioManager.playHeroExclamation(target.type, 'ultimate');
-    }
-
-    window.levelingUpPlayer = null;
-    runState.isLevelingUp = false;
-    document.getElementById('levelup-screen').style.display = 'none';
-
-    // Co-op / AI companion: dequeue P2 level-up if pending
-    if ((runState.isCoopMode || runState.isAICompanionMode) && p2LevelUpPending && window.player2 && window.levelUpUI) {
-        p2LevelUpPending = false;
-        runState.isLevelingUp = true;
-        window.levelingUpPlayer = window.player2;
-        window.levelUpUI.showLevelUp(window.player2, p2LevelUpOptions);
-        return;
-    }
-
-    _syncSoundBiomeMusic();
-    setUIState('GAME');
-}
-
-// Called by LevelUpUI after any upgrade is chosen — handles P2 dequeue
+// Called by LevelUpUI after any upgrade is chosen.
 window._afterUpgradeChosen = function () {
     window.levelingUpPlayer = null;
-    if ((runState.isCoopMode || runState.isAICompanionMode) && p2LevelUpPending && window.player2 && window.levelUpUI) {
-        p2LevelUpPending = false;
-        runState.isLevelingUp = true;
-        window.levelingUpPlayer = window.player2;
-        window.levelUpUI.showLevelUp(window.player2, p2LevelUpOptions);
-    } else {
-        setUIState('GAME');
-    }
+    _syncSoundBiomeMusic();
+    setUIState('GAME');
 };
 
 // --- Shop Logic moved to UI/Shop.js ---
@@ -4049,6 +3516,12 @@ function _getStoryArcLabel(wave, hero) {
     return '✦  ARC X  ·  THE FINAL STAND  ✦';
 }
 
+/** '✦  ARC II  ·  THE CLIMB  ✦' → 'Arc II: The climb' */
+function _formatArcLabel(label) {
+    return label.replace(/[^\p{L}\p{N}\s·&'’]/gu, '').trim().split('·')
+        .map(part => sentence(part.trim()).replace(/\b[ivx]+$/, n => n.toUpperCase())).join(': ');
+}
+
 function openStory(story) {
     // Speedrun fast-path: skip the modal + audio entirely. Mechanics (boss spawn,
     // companion join, wave overrides, hero swap, THE_END victory, shop/advance)
@@ -4078,7 +3551,7 @@ function openStory(story) {
     const heroKey = (story.hero || 'ALL').toLowerCase();
     const theme = (window.STORY_THEME_OVERRIDES && window.STORY_THEME_OVERRIDES[heroKey]) || _STORY_THEMES[heroKey] || _STORY_THEMES.all;
     const screen = document.getElementById('story-screen');
-    screen.style.setProperty('--story-rgb', theme.rgb);
+    screen.style.setProperty('--hero', readableColor(`#${theme.rgb.split(',').map(v => Number(v).toString(16).padStart(2, '0')).join('')}`));
     screen.style.display = 'flex';
 
     // Title background image — per-DLC or base game
@@ -4108,28 +3581,15 @@ function openStory(story) {
         bgImgEl.src = window.STORY_TITLE_IMAGES[heroKey] || 'images/title.png';
     }
 
-    document.getElementById('story-hero-icon').textContent = theme.icon;
-    document.getElementById('story-arc-label').textContent = story.fromTutorial ? '✦  TUTORIAL  ✦' : _getStoryArcLabel(story.wave || 1, story.hero);
+    document.getElementById('story-hero-icon').innerHTML = emojiIcon(theme.icon);
+    document.getElementById('story-arc-label').textContent = story.fromTutorial ? 'Tutorial' : _formatArcLabel(_getStoryArcLabel(story.wave || 1, story.hero));
     document.getElementById('story-title').innerText = story.title;
     document.getElementById('story-text').innerText = story.text;
 
-    // Type badge
     const badge = document.getElementById('story-type-badge');
-    if (story.type === 'BOSS_FIGHT') {
-        badge.textContent = '⚔  BOSS ENCOUNTER';
-        badge.className = 'story-type-badge badge-boss';
-        badge.style.display = 'block';
-    } else if (story.type === 'COMPANION_JOIN') {
-        badge.textContent = '✦  ALLY JOINS';
-        badge.className = 'story-type-badge badge-ally';
-        badge.style.display = 'block';
-    } else if (story.type === 'THE_END') {
-        badge.textContent = '✦  JOURNEY\'S END';
-        badge.className = 'story-type-badge badge-ally';
-        badge.style.display = 'block';
-    } else {
-        badge.style.display = 'none';
-    }
+    const kind = { BOSS_FIGHT: ['demon', 'Boss fight'], COMPANION_JOIN: ['users', 'An ally joins'], THE_END: ['star', 'Journey’s end'] }[story.type];
+    badge.innerHTML = kind ? `${menuIcon(kind[0])}${kind[1]}` : '';
+    badge.hidden = !kind;
 
     // Choice Logic
     const choiceContainer = document.getElementById('story-choices');
@@ -4140,7 +3600,8 @@ function openStory(story) {
         continueBtn.style.display = 'none';
         story.choices.forEach(choice => {
             const btn = document.createElement('button');
-            btn.className = 'btn';
+            btn.type = 'button';
+            btn.className = 'm-btn is-large';
             btn.innerText = choice.text;
             btn.onclick = () => {
                 handleStoryChoice(choice);
@@ -4149,8 +3610,8 @@ function openStory(story) {
             choiceContainer.appendChild(btn);
         });
     } else {
-        continueBtn.style.display = 'block';
-        continueBtn.textContent = 'CONTINUE →';
+        continueBtn.style.display = '';
+        continueBtn.textContent = 'Continue';
         continueBtn.onclick = runState.isOnlineMode ? _onlineLocalStoryContinue : closeStory;
     }
 
@@ -4263,7 +3724,7 @@ function _onlinePartnerContinueStory() {
         closeStory();
     } else {
         const btn = document.getElementById('story-continue-btn');
-        if (btn) btn.textContent = 'CONTINUE → (partner ready)';
+        if (btn) btn.textContent = 'Continue (your partner is ready)';
     }
 }
 
@@ -4311,6 +3772,8 @@ Object.defineProperties(window, {
     // defineProperty bridges are no longer needed for these fields.
     //   companions, projectiles, particles, enemies, floatingTexts,
     //   holyMasks, goldDrops — handled by plain `window.X = X` at init.
+    // Enemy.js reads it: the daily / weekly mutator "only one enemy type"
+    forcedEnemyType:     { get: () => forcedEnemyType,     set: v => { forcedEnemyType     = v; }, configurable: true, enumerable: true },
     waveTimer:           { get: () => waveTimer,           set: v => { waveTimer           = v; }, configurable: true, enumerable: true },
 });
 
@@ -4352,7 +3815,7 @@ function shuffleHero(targetHeroType = null) {
         gold: runState.player.gold,
         buffs: structuredClone(runState.player.buffs),
         runBuffs: structuredClone(runState.player.runBuffs),
-        critChance: runState.player.critChance,
+        runCrit: runState.player.critChance - runState.player.baseCritChance,
         critMultiplier: runState.player.critMultiplier
     };
 
@@ -4381,10 +3844,11 @@ function shuffleHero(targetHeroType = null) {
     newPlayer.speedMultiplier += (oldStats.runBuffs.speed || 0);
 
     // Cooldown Approximation
-    newPlayer.cooldownMultiplier = Math.max(0.1, 1 - (oldStats.runBuffs.cooldown || 0));
+    newPlayer.cooldownMultiplier = Math.max(0.1, newPlayer.cooldownMultiplier - (oldStats.runBuffs.cooldown || 0));
 
     // Crit Carry Over (Approximate)
-    newPlayer.critChance += (oldStats.critChance - 0.05);
+    newPlayer.critChance += oldStats.runCrit;
+    newPlayer.nirvanaUsed = runState.player.nirvanaUsed;
 
     // 7. HP Percentage Restoration
     newPlayer.hp = newPlayer.maxHp * oldStats.hpPercent;
@@ -5131,6 +4595,7 @@ async function startGame(mode = 'NORMAL') {
     runState.versusWinTimer = 0;
     forcedEnemyType = null;
     runState.currentObjective = null; // Reset Objective
+    runState.ritual = createRitual(); // the biome a ritual turned belongs to its run
     runState.currentStoryEvent = null; // Reset Story Event to prevent leaks
     runState.gameRunning = true;
     runState.gamePaused = false;
@@ -5314,7 +4779,7 @@ function gameOver(isVictory = false) {
         } else {
             const src = runState.player && runState.player._lastDamageSource;
             _causeEl.textContent = src
-                ? `Defeated by ${src.label} — ${src.dmg} dmg`
+                ? `Defeated by ${src.label}, ${src.dmg} damage`
                 : '';
         }
     }
@@ -5350,7 +4815,7 @@ function gameOver(isVictory = false) {
     runState.p1RevivalMarker = null;
     runState.p2RevivalMarker = null;
     runState.coopZoom = 1.0;
-    p2LevelUpPending = false;
+    levelUpUI.waiting.length = 0;
     const _p2hudEl = document.getElementById('p2-hud');
     if (_p2hudEl) _p2hudEl.style.display = 'none';
     if (runState.isOnlineMode) {
@@ -5604,15 +5069,6 @@ function gameOver(isVictory = false) {
     const screen = document.getElementById(screenId);
     if (screen) screen.style.display = 'flex';
 
-    // Update Game Over title (victory screen has it baked into HTML)
-    if (!isVictory) {
-        const titleEl = document.getElementById('go-title');
-        if (titleEl) {
-            titleEl.innerText = "GAME OVER";
-            titleEl.style.color = "#e74c3c";
-        }
-    }
-
     // 1. Header & Score
     const pfx = isVictory ? 'vc' : 'go';
     const heroData = saveData[runState.player.type];
@@ -5620,7 +5076,7 @@ function gameOver(isVictory = false) {
     if (isHighScore) heroData.highScore = runState.score;
 
     document.getElementById(`${pfx}-score-val`).innerText = runState.score.toLocaleString();
-    document.getElementById(`${pfx}-highscore-msg`).style.display = isHighScore ? 'block' : 'none';
+    document.getElementById(`${pfx}-highscore-msg`).hidden = !isHighScore;
 
     // 2. Prepare Stats Data
     const timeSurvivedMs = Date.now() - (runState.currentRunStats.startTime || Date.now());
@@ -5628,61 +5084,37 @@ function gameOver(isVictory = false) {
     const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
 
     const runStatsList = [
-        { label: "Time Survived", val: fmtTime(timeSurvivedSec), key: 'timeSurvived', raw: timeSurvivedSec },
-        { label: "Waves Cleared", val: runState.wave - 1, key: 'wavesCleared', raw: runState.wave - 1 },
-        { label: "Level Reached", val: runState.player.level, key: 'levelReached', raw: runState.player.level },
-        { label: "Enemies Killed", val: runState.currentRunStats.enemiesKilled, key: 'enemiesKilled', raw: runState.currentRunStats.enemiesKilled },
-        { label: "Damage Dealt", val: Math.floor(runState.currentRunStats.damageDealt).toLocaleString(), key: 'damageDealt', raw: runState.currentRunStats.damageDealt },
-        { label: "Gold Gained", val: runState.currentRunStats.moneyGained, key: 'moneyGained', raw: runState.currentRunStats.moneyGained },
-        { label: "Max Combo", val: runState.currentRunStats.maxCombo, key: 'maxCombo', raw: runState.currentRunStats.maxCombo },
-        { label: "Bosses Killed", val: runState.currentRunStats.bossesKilled, key: 'bossesKilled', raw: runState.currentRunStats.bossesKilled }
+        { label: "Time survived", val: fmtTime(timeSurvivedSec), key: 'timeSurvived', raw: timeSurvivedSec },
+        { label: "Waves cleared", val: runState.wave - 1, key: 'wavesCleared', raw: runState.wave - 1 },
+        { label: "Level reached", val: runState.player.level, key: 'levelReached', raw: runState.player.level },
+        { label: "Enemies killed", val: fmt(runState.currentRunStats.enemiesKilled), key: 'enemiesKilled', raw: runState.currentRunStats.enemiesKilled },
+        { label: "Damage dealt", val: Math.floor(runState.currentRunStats.damageDealt).toLocaleString(), key: 'damageDealt', raw: runState.currentRunStats.damageDealt },
+        { label: "Gold gained", val: fmt(runState.currentRunStats.moneyGained), key: 'moneyGained', raw: runState.currentRunStats.moneyGained },
+        { label: "Best combo", val: runState.currentRunStats.maxCombo, key: 'maxCombo', raw: runState.currentRunStats.maxCombo },
+        { label: "Bosses killed", val: runState.currentRunStats.bossesKilled, key: 'bossesKilled', raw: runState.currentRunStats.bossesKilled }
     ];
 
     const buildStatsList = [
-        { label: "Max HP", val: Math.floor(runState.player.maxHp) },
+        { label: "Max health", val: Math.floor(runState.player.maxHp) },
         { label: "Damage", val: "x" + runState.player.damageMultiplier.toFixed(2) },
         { label: "Speed", val: Math.floor(runState.player.stats.speed * runState.player.speedMultiplier) },
-        { label: "Crit Chance", val: (runState.player.critChance * 100).toFixed(0) + "%" },
-        { label: "Crit Dmg", val: (runState.player.critMultiplier * 100).toFixed(0) + "%" },
-        { label: "Cooldown", val: ((1 - runState.player.cooldownMultiplier) * 100).toFixed(0) + "%" },
+        { label: "Critical chance", val: (runState.player.critChance * 100).toFixed(0) + "%" },
+        { label: "Critical damage", val: (runState.player.critMultiplier * 100).toFixed(0) + "%" },
+        { label: "Shorter cooldown", val: ((1 - runState.player.cooldownMultiplier) * 100).toFixed(0) + "%" },
         { label: "Defense", val: (runState.player.damageReduction * 100).toFixed(0) + "%" }
     ];
 
     // 3. Render Run Stats Grid
-    const gridContainer = document.getElementById(`${pfx}-stats-grid`);
-    gridContainer.innerHTML = '';
-
-    runStatsList.forEach(item => {
-        // Check for new record
-        let isNewRecord = false;
-        if (item.key && item.raw > (saveData.stats[item.key] || 0)) {
-            saveData.stats[item.key] = item.raw;
-            isNewRecord = true;
-        }
-
-        const card = document.createElement('div');
-        card.className = `stat-card ${isNewRecord ? 'record' : ''}`;
-        card.innerHTML = `
-            <div class="stat-label">${item.label}</div>
-            <div class="stat-val">${item.val}</div>
-            ${isNewRecord ? '<div class="stat-new-badge">NEW BEST</div>' : ''}
-        `;
-        gridContainer.appendChild(card);
-    });
+    document.getElementById(`${pfx}-stats-grid`).innerHTML = runStatsList.map(item => {
+        const isNewRecord = item.raw > (saveData.stats[item.key] || 0);
+        if (isNewRecord) saveData.stats[item.key] = item.raw;
+        return `<div class="m-fact${isNewRecord ? ' is-record' : ''}"><b>${item.val}${isNewRecord ? '<span class="m-tag is-gold">New best</span>' : ''}</b>${item.label}</div>`;
+    }).join('');
 
     // 4. Render Build Stats List
-    const listContainer = document.getElementById(`${pfx}-build-list`);
-    listContainer.innerHTML = '';
-
-    buildStatsList.forEach(item => {
-        const row = document.createElement('div');
-        row.className = 'build-item';
-        row.innerHTML = `
-            <span class="build-label">${item.label}</span>
-            <span class="build-val">${item.val}</span>
-        `;
-        listContainer.appendChild(row);
-    });
+    document.getElementById(`${pfx}-build-list`).innerHTML = buildStatsList.map(item =>
+        `<tr><td>${item.label}</td><td>${item.val}</td></tr>`
+    ).join('');
 
     // 5. Render Breakdown (damage by source, upgrades picked, key moments)
     _renderRunBreakdown(pfx);
@@ -5695,7 +5127,7 @@ function gameOver(isVictory = false) {
     if (playAgainBtn) {
         if (wasOnlineMode) {
             // Online game over → return both players to lobby to pick heroes/mode again
-            playAgainBtn.textContent = '🌐 PLAY AGAIN ONLINE';
+            playAgainBtn.textContent = 'Play again online';
             playAgainBtn.onclick = function () {
                 document.getElementById('menu-overlay').style.display = 'none';
                 document.getElementById('game-over-screen').style.display = 'none';
@@ -5713,19 +5145,19 @@ function gameOver(isVictory = false) {
                 }
             };
         } else if (runState.isDailyMode) {
-            playAgainBtn.textContent = '▶ PLAY AGAIN';
+            playAgainBtn.textContent = 'Play again';
             playAgainBtn.onclick = function () { startGame('DAILY'); };
         } else if (runState.isWeeklyMode) {
-            playAgainBtn.textContent = '▶ PLAY AGAIN';
+            playAgainBtn.textContent = 'Play again';
             playAgainBtn.onclick = function () { startGame('WEEKLY'); };
         } else if (wasEvilMode) {
-            playAgainBtn.textContent = '▶ PLAY AGAIN';
+            playAgainBtn.textContent = 'Play again';
             playAgainBtn.onclick = function () { startEvilGame(); };
         } else if (wasVersusMode) {
-            playAgainBtn.textContent = '▶ PLAY AGAIN';
+            playAgainBtn.textContent = 'Play again';
             playAgainBtn.onclick = function () { startGame('VERSUS'); };
         } else {
-            playAgainBtn.textContent = '▶ PLAY AGAIN';
+            playAgainBtn.textContent = 'Play again';
             playAgainBtn.onclick = function () { startGame('NORMAL'); };
         }
     }
@@ -5907,6 +5339,14 @@ function _onlineHandleSnapshot(s) {
     }
 }
 
+/** Dream's effects on a player, decided by the server: Lucid Step, speed inside a Dreamscape. */
+function _onlineApplyDream(p, ps) {
+    if (p.lucidStepPhase && !ps.ls) p.isInvincible = false;
+    p.lucidStepPhase = ps.ls > 0;
+    p.lucidStepTimer = ps.ls || 0;
+    if (ps.ds) p.dreamSpeedTimer = 6;
+}
+
 /** GUEST: apply a state snapshot received from the host. */
 function _onlineApplySnapshot(s) {
     if (!s || !runState.gameRunning) return;
@@ -5954,6 +5394,7 @@ function _onlineApplySnapshot(s) {
         runState.player2.level     = s.p1.level;
         runState.player2.aimAngle  = s.p1.aimAngle;
         runState.player2.isInvincible = s.p1.isInvincible;
+        _onlineApplyDream(runState.player2, s.p1);
     }
 
     // Reconcile guest's own player (authoritative HP/level from host)
@@ -5966,6 +5407,7 @@ function _onlineApplySnapshot(s) {
         runState.player.xp     = s.p2.xp;
         runState.player.maxXp  = s.p2.maxXp;
         runState.player.gold   = s.p2.gold;
+        _onlineApplyDream(runState.player, s.p2);
         // Combo (kills credit their killer on the server); the HUD and the
         // run's best combo read it.
         runState.player.combo  = s.p2.combo || 0;
@@ -6042,6 +5484,7 @@ function _onlineApplySnapshot(s) {
         e.alpha = ed.alpha !== undefined ? ed.alpha : 1;
         e.frozenTimer = ed.frozenTimer || 0;
         e.slowTimer   = 0;
+        e._fx         = ed.fx || 0;
         // Static fields present only on first appearance (delta encoding)
         if (ed.maxHp   !== undefined) e.maxHp   = ed.maxHp;
         if (ed.subType !== undefined) e.subType = ed.subType;
@@ -6075,7 +5518,7 @@ function _onlineApplySnapshot(s) {
     // wipes ECS slots and `.push(p)` is a no-op, which silently erased every
     // projectile (local + ghost) on every snapshot.
     // Tier 1d — preserve locally-predicted projectiles (player-fired, tagged
-    // in Player.shoot) for a short TTL so the firing client sees their shot
+    // in Player.fire) for a short TTL so the firing client sees their shot
     // immediately instead of waiting for server snapshot + 100ms interp delay.
     // After TTL the snapshot's server-side projectile takes over; brief visual
     // overlap is acceptable since both start at the player position.
@@ -6121,6 +5564,8 @@ function _onlineApplySnapshot(s) {
             if (!p || (typeof p._slotIdx === 'function' && p._slotIdx() < 0)) continue;
             p._ghost = true;
             p._id    = pd._id;
+            p._mine  = !!pd.mine;
+            if (pd.look) applyLook(p, pd.look);
             if (pd.mine) _onlineTwinOwnShot(p);
         }
         // Position delta decoding (keyframe vs delta wire shape).
@@ -6182,6 +5627,9 @@ function _onlineApplySnapshot(s) {
         const _bl = window.BIOME_LOGIC && window.BIOME_LOGIC[s.bs[0]];
         if (_bl && typeof _bl.applyNetState === 'function') _bl.applyNetState(s.bs[1], arena);
     }
+    if (s.rit) applyRitualNet(s.rit);
+    if (s.p1?.v && runState.player2) applyView(runState.player2, s.p1.v);
+    if (s.p2?.v && runState.player) applyOwnView(runState.player, s.p2.v);
     _onlineSyncPowerUps(s.pu || [], s.p2 && s.p2.bf, s.p1 && s.p1.bf);
     if (s.gd !== undefined) _onlineSyncGold(s.gd);
 
@@ -6189,7 +5637,7 @@ function _onlineApplySnapshot(s) {
     if (s.events) s.events.forEach(_onlineProcessGuestEvent);
 }
 
-// Own shots are predicted locally (Player.shoot) and the server echoes each
+// Own shots are predicted locally (Player.fire) and the server echoes each
 // one back ~(latency + interpolation delay) later. Pair the echo with its
 // prediction — oldest untwinned predicted shot flying the same way at the same
 // speed — and hide the echo: the prediction is where the shot really is from
@@ -6202,19 +5650,22 @@ function _onlineTwinOwnShot(ghost) {
     if (!gs) return;
     const ga = Math.atan2(gv.y, gv.x);
     const now = Date.now();
-    let best = null;
+    let best = null, bestOff = 0;
     for (let i = 0; i < projectiles.length; i++) {
         const q = projectiles[i];
         if (!q || q._ghost || !q._predicted || q._twinned || now - q._predictedAt > 1000) continue;
-        const qv = q.velocity, qs = Math.hypot(qv.x, qv.y);
+        // Its speed when fired: some slow down on the way (Chance's dice).
+        const qv = q.velocity, qs = q._firedSpeed;
         if (!qs || Math.abs(qs - gs) > gs * 0.25) continue;
         let da = Math.abs(Math.atan2(qv.y, qv.x) - ga);
         if (da > Math.PI) da = Math.PI * 2 - da;
         if (da > 0.3) continue;
-        if (!best || q._predictedAt < best._predictedAt) best = q;
+        const older = best ? best._predictedAt - q._predictedAt : 1;
+        if (older > 0 || (older === 0 && da < bestOff)) { best = q; bestOff = da; }
     }
     if (!best) return;
     best._twinned = true;
+    adoptLook(best, ghost); // crit, a die's face: the server's roll counts
     ghost._twin = best;
     ghost._netTwin = true;
 }
@@ -6310,6 +5761,7 @@ function _onlineProcessGuestEvent(ev) {
             break;
         }
         case 'notification':
+            if (performance.now() - (_shownAt.get(ev.msg) ?? -Infinity) < 1000) break; // our own, shown at the key press
             showNotification(ev.msg, ev.color);
             break;
         case 'game_over': {
@@ -6336,7 +5788,6 @@ function _onlineShowLevelUpForGuest(ev) {
     // ours is over — drop its wait overlay.
     _onlineShowPartnerLevelingOverlay(false);
     runState.isLevelingUp = true;
-    window.levelingUpPlayer = runState.player;
     runState.player.playLevelUpFx();
     if (typeof window._syncSoundBiomeMusic === 'function') window._syncSoundBiomeMusic();
     if (window.levelUpUI) window.levelUpUI.showLevelUp(runState.player, ev.options);
@@ -7438,13 +6889,12 @@ function _launchMenu() {
             loader.style.opacity = '0';
             // what's-new + telemetry opt-in are deferred to _runPostInfoStartupModals
             // (fired after the info-dialogue queue, which on first launch runs only
-            // after the tutorial prompt is resolved). Crash recovery stays here — it
-            // only appears if an interrupted run exists (never on a true first launch).
-            setTimeout(() => { loader.remove(); initMenu(); _maybeOfferCrashRecovery(); }, 500);
+            // after the tutorial prompt is resolved). The question whether to go on with
+            // an interrupted run comes first of these.
+            setTimeout(() => { loader.remove(); initMenu(); }, 500);
         } else {
             if (loader) loader.remove();
             initMenu();
-            _maybeOfferCrashRecovery();
         }
     });
 }
@@ -7516,7 +6966,6 @@ window.closeConfirmDialog  = closeConfirmDialog;
 window.triggerStory        = triggerStory;
 window.openAltar           = openAltar;
 window.shuffleHero         = shuffleHero;
-window.chooseUpgrade       = chooseUpgrade;
 window.quitGame            = quitGame;
 window.exitToDesktop       = exitToDesktop;
 window.closeGame           = closeGame;
@@ -7543,6 +6992,8 @@ window.startTestingGrounds = startTestingGrounds;
 window.showNotification    = showNotification;
 window.openStory           = openStory;
 window.advanceWave         = advanceWave;
+window.resumeWaveGeneration = resumeWaveGeneration;
+window.changeHeroInGame    = changeHeroInGame;
 window.checkAchievements   = checkAchievements;
 window.saveGame            = saveGame;
 window.gameOver            = gameOver;

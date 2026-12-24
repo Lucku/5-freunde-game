@@ -1,13 +1,22 @@
-// Explicit imports for symbols previously read off window shims.
+import { menuIcon } from './menuIcons.js';
+import { fmt, fact, openPage, keepFocus } from './menuKit.js';
+
+const PERM_ICONS = { health: 'heart', greed: 'coins', power: 'sword', swift: 'shoe', defense: 'shield', wisdom: 'psycho' };
+
+/** A price, and in words how much is missing. */
+function priceTag(icon, cost, owned) {
+    const missing = Math.ceil(cost - owned);
+    return `<span class="m-price">${menuIcon(icon)}${fmt(cost)}${missing > 0 ? `<small>${fmt(missing)} too little</small>` : ''}</span>`;
+}
 
 const SHOP_POOL = [
-    { id: 'dmg', name: 'Sharpening Stone', baseCost: 250, desc: '+5% Damage', action: () => { player.damageMultiplier += 0.05; player.runBuffs.damage += 0.05; } },
-    { id: 'spd', name: 'Light Boots', baseCost: 200, desc: '+5% Speed', action: () => { player.speedMultiplier += 0.05; player.runBuffs.speed += 0.05; } },
-    { id: 'hp', name: 'Heart Container', baseCost: 300, desc: '+20 Max HP', action: () => { player.maxHp += 20; player.hp += 20; player.runBuffs.maxHp += 20; } },
-    { id: 'cd', name: 'Hourglass', baseCost: 350, desc: '-5% Cooldown', action: () => { player.cooldownMultiplier *= 0.95; player.runBuffs.cooldown += 0.05; } },
-    { id: 'crit', name: 'Lucky Charm', baseCost: 400, desc: '+5% Crit Chance', action: () => { player.critChance += 0.05; } },
-    { id: 'def', name: 'Iron Plating', baseCost: 400, desc: '+2% Dmg Reduction', action: () => { player.damageReduction = Math.min(0.75, player.damageReduction + 0.02); player.runBuffs.defense += 0.02; } },
-    { id: 'range', name: 'Magnet', baseCost: 150, desc: '+20 Pickup Range', action: () => { player.pickupRadius += 20; } }
+    { id: 'dmg', icon: 'sword', name: 'Sharpening Stone', baseCost: 250, desc: '+5% Damage', action: () => { player.damageMultiplier += 0.05; player.runBuffs.damage += 0.05; } },
+    { id: 'spd', icon: 'shoe', name: 'Light Boots', baseCost: 200, desc: '+5% Speed', action: () => { player.speedMultiplier += 0.05; player.runBuffs.speed += 0.05; } },
+    { id: 'hp', icon: 'heart', name: 'Heart Container', baseCost: 300, desc: '+20 Max HP', action: () => { player.maxHp += 20; player.hp += 20; player.runBuffs.maxHp += 20; } },
+    { id: 'cd', icon: 'time', name: 'Hourglass', baseCost: 350, desc: '-5% Cooldown', action: () => { player.cooldownMultiplier *= 0.95; player.runBuffs.cooldown += 0.05; } },
+    { id: 'crit', icon: 'clover', name: 'Lucky Charm', baseCost: 400, desc: '+5% Crit Chance', action: () => { player.critChance += 0.05; } },
+    { id: 'def', icon: 'shield', name: 'Iron Plating', baseCost: 400, desc: '+2% Dmg Reduction', action: () => { player.damageReduction = Math.min(0.75, player.damageReduction + 0.02); player.runBuffs.defense += 0.02; } },
+    { id: 'range', icon: 'magnet', name: 'Magnet', baseCost: 150, desc: '+20 Pickup Range', action: () => { player.pickupRadius += 20; } }
 ];
 
 class ShopUI {
@@ -17,59 +26,39 @@ class ShopUI {
 
     // --- Permanent Shop Logic ---
     openPermShop() {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('perm-shop-screen').style.display = 'flex';
+        openPage('perm-shop-screen');
         this.renderPermShop();
         if (window.setUIState) window.setUIState('PERMSHOP');
     }
 
     renderPermShop() {
-        document.getElementById('permGoldVal').innerText = window.saveData.global.totalGold;
+        const gold = window.saveData.global.totalGold;
+        document.getElementById('permGoldVal').textContent = fmt(gold);
         const container = document.getElementById('perm-shop-container');
-        container.innerHTML = '';
 
-        // Dynamic Skill Tree selection
-        let upgradesToRender = PERM_UPGRADES;
-        const selectedHero = window.selectedHeroType || 'fire'; // Default
+        // A hero may bring an own set. Levels are stored by key and shared by all heroes.
+        const heroLogic = window.gameContext.registries.getHero(window.selectedHeroType || 'fire');
+        const upgrades = heroLogic?.permUpgrades || PERM_UPGRADES;
 
-        const _hlShop = window.gameContext.registries.getHero(selectedHero);
-        if (_hlShop && _hlShop.permUpgrades) {
-            upgradesToRender = _hlShop.permUpgrades;
-        }
+        keepFocus(container, () => container.replaceChildren(...Object.entries(upgrades).map(([key, up]) => {
+            const level = window.saveData.metaUpgrades[key] || 0;
+            const cost = Math.floor(up.baseCost * Math.pow(up.costMult, level));
+            return this._offer({
+                icon: PERM_ICONS[key] || 'sparkle', name: up.name, desc: `${up.desc} per level`,
+                fact: fact(level, 'Level'), price: priceTag('coins', cost, gold), poor: gold < cost,
+                onclick: () => this.buyPermUpgrade(key, cost),
+            });
+        })));
+    }
 
-        if (typeof upgradesToRender !== 'undefined') {
-            for (const key in upgradesToRender) {
-                const up = upgradesToRender[key];
-                // Use a hero-specific key prefix if the pool is custom, to avoid shared progress with global stats
-                // BUT user might want shared progress? "fleshed out skill tree that are specific".
-                // Usually specific trees mean specific progress.
-                // However, the `metaUpgrades` object is global. 
-                // To keep it simple, we'll map them to the same keys (health, greed) if possible, OR use new keys.
-                // If I use new keys, I need to ensure `player.js` applies them.
-                // Current `Player.js` applies `window.saveData.metaUpgrades.health` etc.
-                // So if I change the key names, I must update Player.js logic or map them.
-
-                // DECISION: For now, I will reuse the keys 'health', 'greed', etc. but allow checking for custom keys too.
-                // But the user wants "specific skill sets". This implies different buffs.
-                // If I add 'void_mastery', Player.js won't know what to do with it.
-                // I will add a Generic Meta Upgrade Applicator in Player.js later if needed, but for now let's assume they might reuse keys or map to existing stats.
-
-                // Actually, let's just stick to the rendering logic here.
-                const level = window.saveData.metaUpgrades[key] || 0;
-                const cost = Math.floor(up.baseCost * Math.pow(up.costMult, level));
-
-                const div = document.createElement('div');
-                div.className = 'shop-item';
-                div.innerHTML = `
-                    <div style="font-size: 20px; font-weight: bold; color: #9b59b6;">${up.name}</div>
-                    <div style="color: #aaa; margin: 5px 0;">${up.desc}</div>
-                    <div style="color: #fff;">Level: ${level}</div>
-                    <div class="shop-cost">${cost} Total Gold</div>
-                `;
-                div.onclick = () => this.buyPermUpgrade(key, cost);
-                container.appendChild(div);
-            }
-        }
+    /** One line of a shop: what it is, what it does, what it costs. The whole line is the button. */
+    _offer({ icon, name, desc, fact, price, poor, onclick }) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `m-row shop-offer${poor ? ' is-poor' : ''}`;
+        row.innerHTML = `${icon ? menuIcon(icon) : ''}<span class="m-row-text"><b>${name}</b><small>${desc}</small></span>${fact}${price}`;
+        row.onclick = onclick;
+        return row;
     }
 
     buyPermUpgrade(key, cost) {
@@ -102,8 +91,7 @@ class ShopUI {
     }
 
     openChaosShop() {
-        document.getElementById('menu-overlay').style.display = 'none';
-        document.getElementById('chaos-shop-screen').style.display = 'flex';
+        openPage('chaos-shop-screen');
         this.renderChaosShop();
         if (window.setUIState) window.setUIState('CHAOSSHOP');
     }
@@ -111,44 +99,23 @@ class ShopUI {
     renderChaosShop() {
         // Ensure chaos data exists
         if (!window.saveData.chaos) window.saveData.chaos = { shards: 0, unlocked: [], active: [] };
+        const { shards, unlocked, active } = window.saveData.chaos;
 
-        document.getElementById('chaosShardsVal').innerText = window.saveData.chaos.shards;
+        document.getElementById('chaosShardsVal').textContent = shards;
         const container = document.getElementById('chaos-shop-container');
-        container.innerHTML = '';
 
-        if (typeof CHAOS_EFFECTS !== 'undefined') {
-            CHAOS_EFFECTS.forEach(effect => {
-                const isUnlocked = window.saveData.chaos.unlocked.includes(effect.id);
-                const isActive = window.saveData.chaos.active.includes(effect.id);
-
-                const div = document.createElement('div');
-                div.className = 'shop-item';
-                // Style differently if unlocked/active
-                if (isUnlocked) {
-                    div.style.borderColor = isActive ? '#2ecc71' : '#e74c3c';
-                    div.style.background = isActive ? 'rgba(46, 204, 113, 0.2)' : 'rgba(231, 76, 60, 0.1)';
-                }
-
-                const actionText = isUnlocked ? (isActive ? "ACTIVE (Click to Disable)" : "INACTIVE (Click to Enable)") : `Buy for ${effect.cost} Shards`;
-                const costColor = isUnlocked ? (isActive ? '#2ecc71' : '#e74c3c') : '#f1c40f';
-
-                div.innerHTML = `
-                    <div style="font-size: 20px; font-weight: bold; color: #e74c3c;">${effect.name}</div>
-                    <div style="color: #aaa; margin: 5px 0;">${effect.desc}</div>
-                    <div style="color: #f1c40f; font-weight: bold;">Bonus: +${Math.round(effect.bonus * 100)}% Gold</div>
-                    <div style="color: ${costColor}; margin-top: 10px; font-weight: bold;">${actionText}</div>
-                `;
-
-                div.onclick = () => {
-                    if (isUnlocked) {
-                        this.toggleChaosEffect(effect.id);
-                    } else {
-                        this.buyChaosEffect(effect.id, effect.cost);
-                    }
-                };
-                container.appendChild(div);
+        keepFocus(container, () => container.replaceChildren(...CHAOS_EFFECTS.map(effect => {
+            const owned = unlocked.includes(effect.id), on = active.includes(effect.id);
+            const row = this._offer({
+                name: effect.name, desc: effect.desc,
+                fact: fact(`+${Math.round(effect.bonus * 100)}%`, 'Gold'),
+                price: owned ? `<span class="m-toggle${on ? ' active' : ''}">${on ? 'On' : 'Off'}</span>` : priceTag('chaosShop', effect.cost, shards),
+                poor: !owned && shards < effect.cost,
+                onclick: () => owned ? this.toggleChaosEffect(effect.id) : this.buyChaosEffect(effect.id, effect.cost),
             });
-        }
+            if (owned) row.setAttribute('aria-pressed', on);
+            return row;
+        })));
     }
 
     buyChaosEffect(id, cost) {
@@ -192,6 +159,7 @@ class ShopUI {
             // Always add Heal
             this.currentShopItems.push({
                 id: 'heal',
+                icon: 'poison',
                 name: 'Health Potion',
                 baseCost: 100,
                 desc: 'Heal 50 HP',
@@ -213,19 +181,11 @@ class ShopUI {
     }
 
     renderShopItems() {
-        document.getElementById('shopGoldVal').innerText = player.gold;
-
-        // Update Health UI
-        const updateShopHealth = () => {
-            const hpEl = document.getElementById('shopHealthVal');
-            const maxHpEl = document.getElementById('shopMaxHealthVal');
-            if (hpEl) hpEl.innerText = Math.ceil(player.hp);
-            if (maxHpEl) maxHpEl.innerText = Math.ceil(player.maxHp);
-        };
-        updateShopHealth();
+        document.getElementById('shopGoldVal').textContent = fmt(player.gold);
+        document.getElementById('shopHealthVal').textContent = Math.ceil(player.hp);
+        document.getElementById('shopMaxHealthVal').textContent = Math.ceil(player.maxHp);
 
         const container = document.getElementById('shop-container');
-        container.innerHTML = '';
 
         // Calculate Multipliers
         // Price increases with wave and items bought
@@ -236,17 +196,19 @@ class ShopUI {
         const waveMult = 1 + (wave * 0.1);
         const boughtMult = 1 + (itemsBought * 0.2); // 20% increase per item bought
 
-        this.currentShopItems.forEach(item => {
+        keepFocus(container, () => container.replaceChildren(...this.currentShopItems.map(item => {
             const cost = Math.floor(item.baseCost * waveMult * boughtMult);
 
-            const div = document.createElement('div');
-            div.className = 'shop-item';
-            div.innerHTML = `
-                <div style="font-size: 24px; font-weight: bold; color: #fff;">${item.name}</div>
-                <div style="color: #aaa; margin: 5px 0;">${item.desc}</div>
-                <div class="shop-cost" style="color: ${player.gold >= cost ? '#f1c40f' : '#e74c3c'}">${cost} Gold</div>
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = `shop-item m-card${player.gold < cost ? ' is-poor' : ''}`;
+            card.innerHTML = `
+                ${menuIcon(item.icon)}
+                <b>${item.name}</b>
+                <span>${item.desc}</span>
+                ${priceTag('coins', cost, player.gold)}
             `;
-            div.onclick = () => {
+            card.onclick = () => {
                 if (player.gold >= cost) {
                     player.gold -= cost;
                     if (window.currentRunStats) {
@@ -262,8 +224,8 @@ class ShopUI {
                     if (window.showNotification) window.showNotification("Not enough Gold!");
                 }
             };
-            container.appendChild(div);
-        });
+            return card;
+        })));
     }
 
     closeShop() {

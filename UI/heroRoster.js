@@ -6,6 +6,7 @@ import { BASE_HERO_STATS } from '../Constants.js';
 const FRIENDS = ['fire', 'water', 'ice', 'plant', 'metal'];
 const HIDDEN = new Set(['black', 'green_goblin', 'makuta']); // debug hero, Evil Mode villains
 const SECRET = 'love'; // found in the Maze of Time
+const NAMES = { green_goblin: 'Goblin' }; // where the id is not the name
 const DIFFICULTY = ['', 'Very easy', 'Easy', 'Medium', 'Hard', 'Very hard'];
 
 // [difficulty as in the manual, playstyle in one line]
@@ -53,7 +54,7 @@ export function countHeroesInOtherDLCs() {
 
 export function getHeroProfile(hero) {
     const [difficulty, text] = PROFILES[hero] || [0, BASE_HERO_STATS[hero]?.description || ''];
-    return { name: hero.charAt(0).toUpperCase() + hero.slice(1), difficulty: DIFFICULTY[difficulty], text };
+    return { name: NAMES[hero] || hero.charAt(0).toUpperCase() + hero.slice(1), difficulty: DIFFICULTY[difficulty], text };
 }
 
 /** Columns of the hero grid: one row for a few heroes, never more than three rows for up to 30. */

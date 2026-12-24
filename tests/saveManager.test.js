@@ -43,6 +43,43 @@ describe('SaveManager schema migrations', () => {
         expect(out.version).toBe(SaveManager.SCHEMA_VERSION);
     });
 
+    describe('v1 → v2: rune ids two heroes shared', () => {
+        const runesOf = (heroes, active) => SaveManager._migrate({ version: 1, ...heroes, altar: { active } }).altar.active;
+
+        it('keeps a shared rune on for both heroes that earned it', () => {
+            expect(runesOf({ plant: { prestige: 5 }, psycho: { prestige: 5 } }, ['p1', 'p3'])).toEqual(['p1', 'py1', 'p3', 'py3']);
+            expect(runesOf({ love: { prestige: 1 }, lightning: { prestige: 1 } }, ['l1'])).toEqual(['l1', 'lg1']);
+        });
+
+        it('gives it only to the hero that earned it', () => {
+            expect(runesOf({ plant: { prestige: 0 }, psycho: { prestige: 3 } }, ['p1', 'p2'])).toEqual(['py1', 'py2']);
+            expect(runesOf({ love: { prestige: 3 } }, ['l2'])).toEqual(['l2']);
+            expect(runesOf({ love: { prestige: 1 }, lightning: { prestige: 3 } }, ['l2'])).toEqual(['lg2']); // rune II needs hard mode 3
+        });
+
+        it('leaves every other rune alone and runs once', () => {
+            const others = ['f1', 'c4', 'cl1', 'cv_ror_lit_fire', 'p10', 'l'];
+            expect(runesOf({}, others)).toEqual(others);
+            const save = SaveManager._migrate({ version: 1, plant: { prestige: 1 }, psycho: { prestige: 1 }, altar: { active: ['p1'] } });
+            expect(SaveManager._migrate(save).altar.active).toEqual(['p1', 'py1']);
+        });
+
+        it('copes with a save without an altar', () => {
+            expect(SaveManager._migrate({ version: 1 }).version).toBe(2);
+            expect(SaveManager._migrate({ altar: {} }).version).toBe(2);
+        });
+
+        it('also reaches imported files', async () => {
+            const { FileReader } = globalThis;
+            globalThis.FileReader = class { readAsText(text) { this.onload({ target: { result: text } }); } };
+            try {
+                const file = JSON.stringify({ global: {}, metaUpgrades: {}, psycho: { prestige: 1 }, altar: { active: ['p1'] } });
+                const data = await new Promise(done => SaveManager.importSave(file, done));
+                expect(data.altar.active).toEqual(['py1']);
+            } finally { globalThis.FileReader = FileReader; }
+        });
+    });
+
     it('_migrate leaves data fields intact through v0→v1 transform', () => {
         const legacy = {
             fire: { level: 2, prestige: 1 },

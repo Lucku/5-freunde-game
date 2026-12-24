@@ -306,6 +306,9 @@ class NetworkManager {
         if (input.special) this.pendingInput.special  = true;
     }
 
+    /** A key press that acts at once instead of going through the controller. */
+    latchAction(action) { this.pendingInput[action] = true; }
+
     /** Consume latched input and reset action flags, then send directly to server. */
     flushInput() {
         const inp = { ...this.pendingInput };
@@ -314,7 +317,8 @@ class NetworkManager {
         this.pendingInput.dash    = false;
         this.pendingInput.special = false;
         // Send as a first-class INPUT message — server reads it directly (no relay)
-        this.send({ type: 'INPUT', t: Date.now(), ...inp });
+        // `beat`: Sound's shots are timed to the music this client plays
+        this.send({ type: 'INPUT', t: Date.now(), ...inp, beat: !!window.SYMPHONY_STATE?.onBeat });
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────

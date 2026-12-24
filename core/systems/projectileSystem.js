@@ -15,11 +15,12 @@
 
 import { cachedRadial } from '../../Utils.js';
 import { viewNow } from '../viewClock.js';
+import { lookOf } from './projectileLooks.js';
 
 export const MAX_PROJECTILES = 512;
 
 // Type ordinal — base types have draw branches in this module; DLC types
-// (MIASMA, LEECH, etc.) rely on per-slot drawFn overrides via the shim.
+// (MIASMA, LEECH, etc.) bring theirs along (projectileLooks.js).
 export const PROJECTILE_TYPES = [
     'fire', 'ice', 'water', 'plant', 'metal', 'black',
     'time', 'love', 'smoke', 'mirror', 'psycho', 'light',
@@ -463,6 +464,8 @@ function _drawProjectileSlot(ctx, rs, i) {
         try { fn.call(proxy); } catch (e) { void e; }
         return;
     }
+    const look = lookOf(PROJECTILE_TYPES[rs.projectileType[i]]);
+    if (look) { look.draw(_ensureProxy(rs, i), ctx); return; }
 
     const NOW = viewNow();
     const x = rs.projectileX[i];

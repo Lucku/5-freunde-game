@@ -1,0 +1,821 @@
+/* Shared by every menu, screen and dialog: font, colours, sizes, buttons, lists.
+ *
+ * `.menu` on the outermost element switches the look on. Three layouts build on it:
+ *   .menu-page     opened from the main menu; Back is always top left
+ *   .menu-run      on top of a running or finished run
+ *   .menu-dialog   a small box above everything else
+ *
+ * Everything is measured in em. One em is 16 px on a Steam Deck (1280 × 800) and
+ * grows with the window and with Options → text size. */
+
+@font-face {
+    font-family: 'Archivo';
+    src: url('fonts/archivo-latin.woff2') format('woff2');
+    font-weight: 100 900;
+    font-stretch: 62% 125%;
+    font-display: block;
+}
+
+/* The chosen hero's colour, set by setMenuHero() in UI/menuKit.js. Registered, so
+ * that it can fade. */
+@property --hero {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: #e74c3c;
+}
+
+.menu {
+    --text: #f0f2f9;
+    --muted: #b1b9cf;
+    --dark: #0b0d18;
+    --gold: #f0c25a;
+    --good: #7fdca4;
+    --bad: #ff9a90;
+    --second: #6fb1ff; /* player 2 */
+    --surface: rgba(255, 255, 255, 0.06);
+    --surface-hover: rgba(255, 255, 255, 0.13);
+
+    box-sizing: border-box;
+    font: 400 calc(max(12px, min(1.25vw, 2vh)) * var(--ui-font-scale)) / 1.35 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+    color: var(--text);
+    letter-spacing: normal;
+    text-align: left;
+}
+
+.menu [hidden] { display: none !important; }
+
+/* :where() keeps these weaker than any class. */
+:where(.menu) *,
+:where(.menu) ::before,
+:where(.menu) ::after { box-sizing: border-box; }
+
+:where(.menu) :is(h1, h2, h3, h4) {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+    color: inherit;
+}
+
+:where(.menu) :is(p, ul, ol) { margin: 0; }
+
+:where(.menu) button {
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
+:where(.menu) button:disabled { cursor: default; }
+
+.mm-icon {
+    width: 1.25em;
+    height: 1.25em;
+    fill: currentColor;
+    flex: none;
+    display: block;
+}
+
+.mm-icon.is-emoji {
+    line-height: 1.25;
+    text-align: center;
+}
+
+/* Keyboard and controller share one ring, outside the control so nothing moves. */
+.menu :is(button, input, textarea, [tabindex]):focus-visible,
+.menu .selected {
+    outline: 0.19em solid var(--gold);
+    outline-offset: 0.12em;
+}
+
+/* ── Pages ───────────────────────────────────────────────────────────────── */
+
+.menu-page {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25em;
+    padding: 1.4em 2.5em 1.5em;
+    overflow: clip; /* the glow is larger than the screen */
+    container: page / inline-size;
+}
+
+/* The chosen hero lights this room too. */
+.menu-page::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    width: 76em;
+    height: 60em;
+    left: -18em;
+    top: -30em;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--hero) var(--glow, 35%), transparent), transparent);
+    opacity: 0.75;
+    pointer-events: none;
+}
+
+/* A page above a scene that keeps running, such as the walkable lobby. */
+.menu-page.is-over-scene { background: rgba(7, 9, 20, 0.95); }
+
+.page-head {
+    flex: none;
+    width: 100%;
+    max-width: var(--page, 76em);
+    display: flex;
+    align-items: center;
+    gap: 1.4em;
+}
+
+.page-title { min-width: 0; }
+
+.page-symbol {
+    margin-right: -0.5em;
+    font-size: 1.9em;
+    color: var(--hero);
+}
+
+.page-title h1 {
+    font-size: 1.9em;
+    line-height: 1.1;
+    font-weight: 800;
+    font-stretch: 112%;
+    letter-spacing: -0.01em;
+}
+
+.page-title p { color: var(--muted); }
+
+.page-facts {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 2em;
+    text-align: right;
+}
+
+.m-fact {
+    font-size: 0.8125em;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.m-fact.is-gold b { color: var(--gold); }
+
+.m-fact b {
+    display: block;
+    font-size: 1.55em;
+    line-height: 1.2;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+}
+
+.page-body {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    max-width: var(--page, 76em);
+}
+
+/* The step that leads on, always in reach below the content. */
+.page-foot {
+    flex: none;
+    width: 100%;
+    max-width: var(--page, 76em);
+    display: flex;
+    justify-content: flex-end;
+}
+
+.page-foot .m-btn { min-width: 11em; }
+
+/* The room for outlines lies inside, because scrolling clips. */
+.m-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    margin: -0.35em;
+    padding: 0.35em;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.page-split {
+    display: grid;
+    grid-template: minmax(0, 1fr) / 15.5em minmax(0, 1fr);
+    gap: 2.25em;
+}
+
+.m-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+}
+
+.m-nav button {
+    display: flex;
+    align-items: center;
+    gap: 0.7em;
+    padding: 0.62em 0.85em;
+    border-radius: 0.6em;
+    font-weight: 550;
+    color: var(--muted);
+    transition: background 0.15s, color 0.15s;
+}
+
+.m-nav button:hover { background: var(--surface); color: var(--text); }
+
+.m-nav button.active {
+    background: var(--surface-hover);
+    color: var(--text);
+}
+
+.m-nav button.active .mm-icon { color: var(--hero); }
+
+.m-nav small {
+    margin-left: auto;
+    font-size: 0.8125em;
+    font-weight: 450;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.m-nav-title {
+    padding: 1.1em 0.85em 0.3em;
+    font-size: 0.8125em;
+    color: var(--muted);
+}
+
+/* Enlarged text or a narrow window: categories above the content. */
+@container page (width < 58em) {
+    .page-split { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 1em; }
+    .m-nav { flex-direction: row; flex-wrap: wrap; max-height: 11em; }
+    .m-nav-title { display: none; }
+    .page-facts { gap: 1.2em; }
+}
+
+/* ── During and after a run ──────────────────────────────────────────────── */
+
+.menu-run {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    overflow-y: auto;
+    padding: 1.75em 2.5em;
+    background: rgba(7, 9, 20, 0.86);
+    pointer-events: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+    container: run / inline-size;
+}
+
+.run-box {
+    width: 100%;
+    max-width: var(--width, 62em);
+    display: flex;
+    flex-direction: column;
+    gap: 1.4em;
+}
+
+.run-head {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5em 2em;
+}
+
+.run-head h1 {
+    font-size: 2.9em;
+    line-height: 1;
+    font-weight: 850;
+    font-stretch: 118%;
+    letter-spacing: -0.02em;
+    color: var(--hero);
+}
+
+.run-head p { color: var(--muted); }
+
+.run-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em;
+}
+
+/* A choice of a few: symbol, name, effect. */
+.choice-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10.5em, 1fr)); /* four fit in the largest text size */
+    gap: 0.9em;
+}
+
+.choice-cards .m-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35em;
+    min-height: 13.5em;
+    padding: 1.3em 1.35em;
+    background: rgba(255, 255, 255, 0.09);
+    color: #d3d9e8;
+}
+
+.choice-cards .m-card:hover { background: rgba(255, 255, 255, 0.17); }
+
+.choice-cards .mm-icon {
+    width: 2.9em;
+    height: 2.9em;
+    margin-bottom: 0.7em;
+    color: var(--hero);
+}
+
+.choice-cards .mm-icon.is-emoji { width: auto; height: auto; margin-bottom: 0.3em; font-size: 2.3em; }
+
+.choice-cards b {
+    font-size: 1.3em;
+    line-height: 1.2;
+    font-weight: 750;
+    color: var(--text);
+}
+
+/* ── Dialogs ─────────────────────────────────────────────────────────────── */
+
+.menu-dialog {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5em;
+    background: rgba(5, 6, 14, 0.82);
+    pointer-events: auto;
+}
+
+.dialog-box {
+    width: 100%;
+    max-width: var(--width, 31em);
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 1em;
+    padding: 1.6em 1.75em;
+    border-radius: 1em;
+    background: #181c2f;
+}
+
+.dialog-box h2 {
+    font-size: 1.45em;
+    line-height: 1.2;
+    font-weight: 750;
+    font-stretch: 108%;
+}
+
+.dialog-box > p,
+.dialog-text { color: #d3d9e8; line-height: 1.5; }
+
+.dialog-text b,
+.dialog-text strong { color: var(--text); }
+
+.dialog-scroll {
+    flex: 0 1 auto;
+    padding-right: 0.8em;
+}
+
+.dialog-text :is(h3, p, ul):not(:first-child) { margin-top: 0.7em; }
+.dialog-text h3 { margin-top: 1.3em; font-size: 1.0625em; color: var(--text); }
+.dialog-text ul { padding-left: 1.2em; }
+.dialog-text li + li { margin-top: 0.25em; }
+.dialog-text a { color: inherit; }
+.dialog-text em { font-style: normal; color: var(--text); }
+
+/* Two open at once: only the upper one shows. */
+.menu-dialog[style*="flex"]:has(~ .menu-dialog[style*="flex"]) > .dialog-box { visibility: hidden; }
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55em;
+    margin-top: 0.4em;
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.m-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5em;
+    padding: 0.7em 1.2em;
+    border-radius: 0.65em;
+    background: var(--surface-hover);
+    font-weight: 600;
+    text-align: center;
+    transition: background 0.15s, color 0.15s, filter 0.15s;
+}
+
+.m-btn:hover { background: rgba(255, 255, 255, 0.2); }
+
+.m-btn.is-primary {
+    background: var(--hero);
+    color: var(--dark);
+    font-weight: 700;
+}
+
+.m-btn.is-danger {
+    background: #f0796d;
+    color: var(--dark);
+    font-weight: 700;
+}
+
+.m-btn:is(.is-primary, .is-danger):hover { filter: brightness(1.12); }
+
+.m-btn.is-quiet {
+    background: none;
+    color: var(--muted);
+}
+
+.m-btn.is-quiet:hover { background: var(--surface); color: var(--text); }
+
+.m-btn.is-large {
+    padding: 0.85em 1.7em;
+    font-size: 1.125em;
+}
+
+.m-btn:disabled {
+    opacity: 0.45;
+    filter: none;
+}
+
+.page-back { padding-left: 0.95em; }
+
+/* ── Cards, rows, tables ─────────────────────────────────────────────────── */
+
+.m-card {
+    border-radius: 0.75em;
+    background: var(--surface);
+    transition: background 0.15s, transform 0.15s;
+}
+
+button:is(.m-card, .m-row):not(:disabled, [aria-disabled="true"]):hover { background: var(--surface-hover); }
+.menu [aria-disabled="true"] { cursor: default; }
+
+.m-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35em;
+}
+
+.m-row {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    min-height: 3.1em;
+    padding: 0.5em 0.6em 0.5em 1.1em;
+    border-radius: 0.65em;
+    background: var(--surface);
+}
+
+.m-row-text { flex: 1; min-width: 0; }
+.m-row-text small { display: block; }
+
+.m-note,
+.m-row-text small {
+    font-size: 0.875em;
+    color: var(--muted);
+}
+
+.m-h2 {
+    font-size: 1.15em;
+    font-weight: 700;
+}
+
+.m-empty {
+    padding: 2.5em 1em;
+    text-align: center;
+    color: var(--muted);
+}
+
+.m-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    padding: 0.2em 0.65em;
+    border-radius: 1em;
+    background: var(--surface-hover);
+    font-size: 0.8125em;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.m-tag .mm-icon { width: 1.1em; height: 1.1em; }
+.m-tag.is-gold { background: var(--gold); color: var(--dark); }
+.m-tag.is-good { background: var(--good); color: var(--dark); }
+
+.m-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.m-table td,
+.m-table th {
+    padding: 0.55em 0.2em;
+    text-align: left;
+    font-weight: 400;
+    border-bottom: 0.07em solid rgba(255, 255, 255, 0.1);
+}
+
+.m-table :is(td, th):not(:first-child) {
+    text-align: right;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.m-table th { font-size: 0.875em; color: var(--muted); }
+.m-table tr:last-child > * { border-bottom: 0; }
+
+.mm-bar {
+    display: block;
+    height: 0.35em;
+    border-radius: 1em;
+    background: rgba(255, 255, 255, 0.13);
+    overflow: hidden;
+}
+
+.mm-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--hero);
+}
+
+/* Key figures side by side. */
+.m-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr));
+    gap: 1em 1.5em;
+}
+
+.m-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em;
+}
+
+.m-price {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.1em 0.45em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--gold);
+}
+
+.m-price .mm-icon,
+.choice-cards .m-price .mm-icon { width: 1.2em; height: 1.2em; margin: 0; color: inherit; }
+
+.m-price small {
+    font-size: 0.875em;
+    font-weight: 550;
+    color: var(--bad);
+}
+
+.is-poor .m-price { color: var(--bad); }
+
+.menu .is-bad { color: var(--bad); }
+.menu .is-gold:not(.m-tag, .m-fact) { color: var(--gold); }
+
+/* ── Settings ────────────────────────────────────────────────────────────── */
+
+.m-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.7em;
+    padding: 0.35em 0.5em;
+    border-radius: 0.5em;
+    color: var(--muted);
+}
+
+.m-toggle::after {
+    content: '';
+    width: 2.7em;
+    height: 1.5em;
+    border-radius: 1em;
+    background: radial-gradient(circle at 0.75em 50%, #fff 0.5em, transparent 0.54em) rgba(255, 255, 255, 0.24);
+}
+
+.m-toggle.active { color: var(--text); }
+.m-toggle.active::after { background: radial-gradient(circle at calc(100% - 0.75em) 50%, var(--dark) 0.5em, transparent 0.54em) var(--hero); }
+
+/* A box to tick. */
+.menu .m-check {
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    padding: 0.3em 0.4em;
+    margin-left: -0.4em;
+    border-radius: 0.4em;
+    color: var(--muted);
+}
+
+.m-check::before {
+    content: '';
+    width: 1.2em;
+    height: 1.2em;
+    border-radius: 0.3em;
+    box-shadow: inset 0 0 0 0.13em var(--muted);
+}
+
+.m-check[aria-checked='true'] { color: var(--text); }
+
+.m-check[aria-checked='true']::before {
+    background: linear-gradient(-45deg, transparent 47%, var(--dark) 47% 58%, transparent 58%) 65% 50% / 62% 100% no-repeat,
+        linear-gradient(45deg, transparent 47%, var(--dark) 47% 58%, transparent 58%) 0 90% / 45% 60% no-repeat, var(--hero);
+    box-shadow: none;
+}
+
+.m-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35em;
+    font-size: 0.9375em;
+    color: var(--muted);
+}
+
+.m-input {
+    width: 100%;
+    font: inherit;
+    font-size: max(1em, 14px);
+    color: var(--text);
+    padding: 0.7em 0.9em;
+    border: 0;
+    border-radius: 0.6em;
+    background: rgba(255, 255, 255, 0.1);
+    user-select: text;
+}
+
+textarea.m-input { resize: vertical; line-height: 1.45; }
+
+.m-input::placeholder { color: #98a1ba; }
+
+.m-status {
+    min-height: 1.35em;
+    color: var(--muted);
+}
+
+.m-status.is-good { color: var(--good); }
+.m-status.is-bad { color: var(--bad); }
+
+/* One of a few, side by side. */
+.mm-switch {
+    display: inline-flex;
+    background: var(--surface);
+    border-radius: 0.65em;
+    padding: 0.2em;
+}
+
+.mm-switch button {
+    padding: 0.35em 0.9em;
+    border-radius: 0.5em;
+    font-size: 0.9375em;
+    font-weight: 550;
+    color: var(--muted);
+    transition: background 0.15s, color 0.15s;
+}
+
+.mm-switch button:hover { color: var(--text); }
+
+.mm-switch button.active {
+    background: rgba(255, 255, 255, 0.17);
+    color: var(--text);
+}
+
+/* The same, but many: they wrap. The dot carries a colour of its own. */
+.m-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45em;
+}
+
+.m-chips button {
+    display: flex;
+    align-items: center;
+    gap: 0.55em;
+    padding: 0.5em 0.95em;
+    border-radius: 0.6em;
+    background: var(--surface);
+    font-weight: 550;
+    transition: background 0.15s;
+}
+
+.m-chips button::before {
+    content: '';
+    width: 0.7em;
+    height: 0.7em;
+    border-radius: 50%;
+    background: var(--dot, currentColor);
+}
+
+.m-chips button:hover { background: var(--surface-hover); }
+.m-chips button.active { background: var(--text); color: var(--dark); }
+
+/* ── Heroes ──────────────────────────────────────────────────────────────── */
+
+.hero-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35em;
+    border-radius: 0.75em;
+    background: var(--surface);
+    transition: background 0.15s, transform 0.15s;
+}
+
+.hero-tile:hover {
+    background: var(--surface-hover);
+    transform: translateY(-0.12em);
+}
+
+.hero-tile .mm-icon {
+    width: 2.1em;
+    height: 2.1em;
+    color: var(--tile);
+    text-align: center;
+}
+
+.hero-tile-name {
+    font-size: 0.875em;
+    font-weight: 600;
+}
+
+.hero-tile.is-p1 {
+    background: var(--tile);
+    color: var(--dark);
+}
+
+.hero-tile.is-p1 .mm-icon { color: inherit; }
+
+/* Outside the main menu: as many columns as fit. */
+.hero-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6em, 1fr));
+    grid-auto-rows: 5.2em;
+    gap: 0.5em;
+}
+
+.mm-mark {
+    font-size: 0.6875em;
+    font-weight: 750;
+    line-height: 1;
+    padding: 0.25em 0.4em;
+    border-radius: 0.35em;
+    background: var(--dark);
+    color: #fff;
+}
+
+/* ── Motion, contrast ────────────────────────────────────────────────────── */
+
+.menu-dialog .dialog-box { animation: menu-in 0.16s ease-out; }
+
+@keyframes menu-in {
+    from { opacity: 0; transform: translateY(0.6em); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .menu, .menu * { transition: none !important; animation: none !important; }
+}
+
+body.reduced-motion .menu,
+body.reduced-motion .menu * { transition: none !important; animation: none !important; }
+
+body.high-contrast .menu {
+    --muted: #fff;
+    --surface: #000;
+    --surface-hover: #333;
+}
+
+body.high-contrast .menu:is(.menu-page, .menu-run, .menu-dialog),
+body.high-contrast .dialog-box { background: #000; }
+body.high-contrast .menu-page::before { display: none; }
+
+body.high-contrast .menu :is(button, .m-card, .m-row, .m-input, .dialog-box) { box-shadow: inset 0 0 0 2px #fff; }
+
+body.high-contrast .menu :is(.is-primary, .is-danger, .is-p1, .active:not(.m-toggle), .m-tag) {
+    background: #fff;
+    color: #000;
+}
+
+body.high-contrast .menu .m-nav button.active .mm-icon { color: inherit; }

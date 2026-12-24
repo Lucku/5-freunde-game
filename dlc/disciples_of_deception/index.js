@@ -68,9 +68,9 @@ const DISCIPLES_OF_DECEPTION = {
         if (typeof ALTAR_TREE === 'undefined') return;
 
         ALTAR_TREE['psycho'] = [
-            { id: 'p1', req: 1, type: 'stat', stat: 'cooldown',         val: 0.9,  desc: 'Cooldowns -10%' },
-            { id: 'p2', req: 3, type: 'stat', stat: 'hysteriaGainMult', val: 1.25, desc: 'Hysteria Gain +25%' },
-            { id: 'p3', req: 5, type: 'unique',                                    desc: 'Bleeding Edge: Hysteria projectiles pierce all enemies' }
+            { id: 'py1', req: 1, type: 'stat', stat: 'cooldown',         val: 0.9,  desc: 'Cooldowns -10%' },
+            { id: 'py2', req: 3, type: 'stat', stat: 'hysteriaGainMult', val: 1.25, desc: 'Hysteria Gain +25%' },
+            { id: 'py3', req: 5, type: 'unique',                                    desc: 'Bleeding Edge: Hysteria projectiles pierce all enemies' }
         ];
 
         ALTAR_TREE['mirror'] = [

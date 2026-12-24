@@ -23,6 +23,10 @@ const { createSessionBiomes, SERVER_BIOMES } = require('./biomes');
 const { DLC_BIOMES, isStoryBossWave: _isStoryBossWave } = require(require('path').join(__dirname, '..', '..', 'Wave.js'));
 const { startObjective: _startObjective } = require(require('path').join(__dirname, '..', '..', 'core', 'objectives.js'));
 const { spawnHolyMask: _spawnHolyMask } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'holyMaskSystem.js'));
+const { ritualNetState: _ritualNetState } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'ritual.js'));
+const { viewChanges: _viewChanges, ownViewChanges: _ownViewChanges } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'netView.js'));
+const { statusBits } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'statusEffects.js'));
+const { packLook } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'projectileLooks.js'));
 const { performance } = require('perf_hooks'); // monotonic clock for the tick scheduler
 const {
     ARENA_WIDTH,
@@ -94,7 +98,7 @@ function _sanitizeLoadout(hero, raw) {
         : []);
     const knownAch   = new Set(_ACHIEVEMENTS.map(a => a.id));
     const knownChaos = new Set(_CHAOS_EFFECTS.map(e => e.id));
-    const knownAltar = new Set(Object.values(_ALTAR_TREE).flat().map(n => n.id));
+    const knownRunes = new Set(Object.values(_ALTAR_TREE).flat().map(r => r.id));
     const knownCards = new Set(Object.keys(_COLLECTOR_CARDS));
     const rec  = (raw[hero] && typeof raw[hero] === 'object') ? raw[hero] : {};
     const meta = {};
@@ -109,7 +113,7 @@ function _sanitizeLoadout(hero, raw) {
         metaUpgrades: meta,
         global:  { unlockedAchievements: ids(raw.global && raw.global.unlockedAchievements, knownAch, 2000), totalDamage: 0 },
         chaos:   { active: ids(raw.chaos && raw.chaos.active, knownChaos, 50) },
-        altar:   { active: ids(raw.altar && raw.altar.active, knownAltar, 100) },
+        altar:   { active: ids(raw.altar && raw.altar.active, knownRunes, 300) },
         collection: ids(raw.collection, knownCards, 1000),
         story:   { enabled: false },
     });
@@ -274,7 +278,7 @@ class GameSession {
         this._world.isCoopMode = true;
         this._world.HERO_LOGIC  = global.HERO_LOGIC;
         this._world.ENEMY_LOGIC = global.ENEMY_LOGIC;
-        this._world.saveData    = global.saveData;
+        this._world.saveData    = _DEFAULT_SAVE; // not `global.saveData`: ticks leave another match's save there
         this._world.currentRunStats = {
             missilesFired: 0, meleeHits: 0, damageDealt: 0,
             damageTaken: 0, goldCollected: 0, enemiesKilled: 0,
@@ -526,12 +530,13 @@ class GameSession {
         // set global._world so that lookup resolves to this session's world.
         global._world = this._world;
         // The constructor (getHeroStats, setupSpecial, DLC init) reads the
-        // global save — give it this player's progression while it runs.
-        const _prevSave = global.saveData;
-        if (save) global.saveData = save;
+        // global or the world's save — give both this player's progression
+        // while it runs.
+        const _prevSave = global.saveData, _prevWorldSave = this._world.saveData;
+        global.saveData = this._world.saveData = save || _DEFAULT_SAVE;
         let p;
         try { p = new global.Player(heroType, true); } // isCPU = true → no DOM writes
-        finally { global.saveData = _prevSave; }
+        finally { global.saveData = _prevSave; this._world.saveData = _prevWorldSave; }
         if (save) { p._save = save; this._bindPlayerSave(p, save); }
         p._world    = this._world;
         p.x         = x;
@@ -600,6 +605,7 @@ class GameSession {
         if (input.x        !== undefined) player.moveInput.x = input.x;
         if (input.y        !== undefined) player.moveInput.y = input.y;
         if (input.aimAngle !== undefined) player.aimAngle    = input.aimAngle;
+        if (input.beat     !== undefined) player.onBeat      = input.beat === true;
 
         // Latch one-shot actions so they aren't dropped between ticks
         if (input.shoot)   player._pendingShoot   = true;
@@ -1086,6 +1092,9 @@ class GameSession {
             isInvincible: !!pl.isInvincible,
             mx:           Math.round((pl.moveInput?.x || 0) * 100) / 100,
             my:           Math.round((pl.moveInput?.y || 0) * 100) / 100,
+            // Dream: Lucid Step (frames left) and the speed inside a Dreamscape
+            ...(pl.lucidStepPhase ? { ls: pl.lucidStepTimer } : {}),
+            ...(pl.dreamSpeedTimer > 0 ? { ds: 1 } : {}),
             // Power-up buffs (frames left: speed, multi, autoaim) — omitted
             // when none. The owner's client predicts its pickups and is
             // corrected from this.
@@ -1127,6 +1136,7 @@ class GameSession {
         if (rs.currentWeather)  shared.weather  = { id: rs.currentWeather.id,  left: Math.round(rs.weatherDuration) };
         if (rs.currentWeather2) shared.weather2 = { id: rs.currentWeather2.id, left: Math.round(rs.weatherDuration2) };
         const biomeNet = this._biomeNetState();
+        const ritual = JSON.stringify(_ritualNetState(rs));
         // Power-ups (server-spawned, picked up here): [[id, x, y, type], …];
         // omitted when there are none.
         if (rs.powerUpCount > 0) {
@@ -1182,6 +1192,18 @@ class GameSession {
                 perClient.bs = [biomeNet.type, biomeNet.state];
                 st.bsRev = biomeNet.rev; st.bsType = biomeNet.type; st.sinceBs = 0;
             }
+            // Sound's totems, Poison's infection and the biome they turned
+            if (st.ritual !== ritual) {
+                st.ritual = ritual;
+                perClient.rit = JSON.parse(ritual);
+            }
+            const p1 = roundP(viewP1), p2 = roundP(viewP2);
+            // What the partner's hero shows and leaves in the arena, and what
+            // the server decides about the own one: fields that changed.
+            const partnerView = viewP1 && _viewChanges(viewP1, st.partnerView, rs.frame);
+            if (partnerView) p1.v = partnerView;
+            const ownView = viewP2 && _ownViewChanges(viewP2, st.ownView, rs.frame);
+            if (ownView) p2.v = ownView;
             const msg = {
                 type:         'SNAPSHOT',
                 t,
@@ -1193,8 +1215,7 @@ class GameSession {
                 ...shared,
                 ...perClient,
                 events:       st.events,
-                p1:           roundP(viewP1),
-                p2:           roundP(viewP2),
+                p1, p2,
                 ...this._buildEntityDeltas(st, enemies, projectiles, viewP2),
             };
             st.events = [];
@@ -1224,6 +1245,9 @@ class GameSession {
                 bsRev:         -1, // biome net-state revision this client has
                 bsType:        null,
                 sinceBs:       0,
+                ritual:        'null', // JSON of the ritual state this client has
+                partnerView:   {},     // field → JSON this client has (netView.js)
+                ownView:       {},
                 sinceKeyframe: 0,
                 events:        [],
             };
@@ -1260,6 +1284,8 @@ class GameSession {
             const alpha = e.alpha !== 1 ? Math.round((e.alpha || 1) * 100) / 100 : 1;
             if (alpha !== 1) entry.alpha = alpha;
             if (e.frozenTimer > 0) entry.frozenTimer = Math.round(e.frozenTimer);
+            const fx = statusBits(e); // Bleed, Drowsy, Revealed, … for the marks
+            if (fx) entry.fx = fx;
             const hp = Math.round(e.hp);
             nextLastEnemyHp.set(e._id, hp);
             const prev = st.lastEnemyXY.get(e._id);
@@ -1323,6 +1349,8 @@ class GameSession {
                 entry.isExplosive = !!p.isExplosive;
                 entry.isCrit      = !!p.isCrit;
                 entry.type        = p.type || '';
+                const look = packLook(p);
+                if (look) entry.look = look;
                 if (ownPlayer && p.owner === ownPlayer) entry.mine = 1;
             }
             return entry;

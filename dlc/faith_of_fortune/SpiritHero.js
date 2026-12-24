@@ -1,6 +1,11 @@
 // Explicit renderer imports (was: window-shim lookup).
 import { FloatingText } from '../../Entities/FloatingText.js';
 import { Projectile } from '../../Entities/Projectile.js';
+import { runState } from '../../RunState.js';
+import { viewNow } from '../../core/viewClock.js';
+import { registerLooks } from '../../core/systems/projectileLooks.js';
+import { burn, hasRune, harm, holdGround, holdReduction, reveal, slow } from '../../core/systems/statusEffects.js';
+import { karmaHeal, luckFromRegen } from './karma.js';
 
 // `projectiles.push(plainObject)` is a no-op on the post--phase-5.10b ECS
 // proxy sentinel. Spawn through the ECS via `Projectile.acquire` so the slot
@@ -25,8 +30,96 @@ function _spawnSpiritProjectile(opts) {
     if (opts.owner    !== undefined) p.owner    = opts.owner;
     if (opts.onHit)                  p.onHit    = opts.onHit;
     if (opts.update)                 p.update   = opts.update;
-    if (opts.draw)                   p.draw     = opts.draw;
     return p;
+}
+
+// What the shots and fields look like (core/systems/projectileLooks.js)
+registerLooks({
+    VINE: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#27ae60"; ctx.lineWidth = 2; ctx.stroke();
+            ctx.restore();
+        },
+    },
+    SACRED_BEAM: {
+        draw(p, ctx) {
+            ctx.save(); ctx.translate(p.x, p.y);
+            ctx.shadowBlur = 25; ctx.shadowColor = '#F0D080';
+            ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, p.radius / 2, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#F0D080'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, p.radius, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        },
+    },
+    MANTRA: {
+        draw(p, ctx) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = p.color;
+            ctx.fillStyle = "#fff";
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius / 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            const angle = Math.atan2(p.velocity.y, p.velocity.x);
+            ctx.rotate(angle);
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = 0.6;
+            ctx.beginPath();
+            ctx.moveTo(-p.radius, -p.radius / 2);
+            ctx.lineTo(-p.radius * 4, 0);
+            ctx.lineTo(-p.radius, p.radius / 2);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+            ctx.restore();
+        },
+    },
+    SPIRIT_AURA: {
+        onPlayer: true,
+        draw(p, ctx) {
+            const a = viewNow() * 0.003;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(a);
+
+            ctx.strokeStyle = "rgba(240, 208, 128, 0.6)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, 60 + Math.sin(a * 2) * 5, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.rect(-40, -40, 80, 80);
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+            ctx.stroke();
+
+            ctx.rotate(Math.PI / 4);
+            ctx.beginPath();
+            ctx.rect(-40, -40, 80, 80);
+            ctx.stroke();
+
+            ctx.restore();
+        },
+    },
+});
+
+/** The figures turning around Spirit while the ultimate lasts. */
+function spawnAura(player) {
+    _spawnSpiritProjectile({
+        x: player.x, y: player.y, type: 'SPIRIT_AURA', radius: 100, life: 9999, pierce: 9999, owner: player,
+        update: function () {
+            if (!player.transformActive || player.currentForm !== 'ENLIGHTENED') { this.life = 0; return; }
+            this.x = player.x;
+            this.y = player.y;
+        }
+    });
 }
 
 // Spirit (Soft Amber) Hero Logic
@@ -42,6 +135,7 @@ class SpiritHero {
         // Unique Resource: Inner Peace (0 - 100)
         player.innerPeace = 50;
         player.maxInnerPeace = 100;
+        player.ownView = { innerPeace: 1 }; // online: what the server counts (core/systems/netView.js)
         player.meditationTimer = 0; // Tracks time standing still
 
         player.specialName = "TRANSCEND";
@@ -51,22 +145,34 @@ class SpiritHero {
         player.customSpecial = (world) => SpiritHero.useSpecial(player, world);
         player.shoot = (dx, dy, world) => SpiritHero.shootMantra(player, world);
 
-        // Override takeDamage to lose Inner Peace
-        player._originalTakeDamage = player.takeDamage;
-        player.takeDamage = (amount) => {
-            // Convergence: Golden Bell (cv_s_m)
-            const hasBell = SpiritHero.checkConvergence(player, 'cv_s_m');
+        // A hit costs Inner Peace and ends the meditation
+        player.onDamaged = () => {
+            player.innerPeace = Math.max(0, player.innerPeace - 15);
+            player.meditationTimer = 0;
+        };
+
+        // Nirvana: once per run
+        player.onLethal = () => {
+            if (player.nirvanaTimer > 0) { player.hp = Math.max(1, player.hp); return true; }
+            if (player.nirvanaUsed || !hasRune(player, 's3')) return false;
+            player.nirvanaUsed = true;
+            player.nirvanaTimer = 120;
+            player.isInvincible = true;
+            player.hp = player.maxHp * 0.3;
+            if (typeof showNotification === 'function') showNotification("NIRVANA", "#F0D080");
+            if (typeof createExplosion === 'function') createExplosion(player.x, player.y, '#F0D080', 60);
+            return true;
+        };
+
+        // Asked before every hit, whatever it comes from. True = dodged.
+        player.onHurt = (amount) => {
             // Convergence: Ascension (cv_s_a)
-            const hasAscension = SpiritHero.checkConvergence(player, 'cv_s_a');
-
-            // Ascension Dodge Check (seeded so the dodge outcome is deterministic
-            // in daily/weekly/online; falls back to Math.random in solo play)
-            if (hasAscension && (window.runState?.rng || Math.random)() < (player.dodgeChance || 0)) {
+            if (hasRune(player, 'cv_s_a') && runState.rng() < (player.dodgeChance || 0)) {
                 if (typeof showNotification === 'function') showNotification("DODGE", "#40e0d0");
-                return;
+                return true;
             }
-
-            if (hasBell && typeof enemies !== 'undefined') {
+            // Convergence: Golden Bell (cv_s_m)
+            if (hasRune(player, 'cv_s_m') && typeof enemies !== 'undefined') {
                 // Spirit Bell reflect — route through applyDamage so the
                 // AOE respects isInvincible + customOnDamage. noFloatText since
                 // the sparse explosion particles already convey the reflect.
@@ -81,17 +187,9 @@ class SpiritHero {
                     }
                 });
             }
-
-            // Skill: Spirit Shell
-            if (player.peaceShield && player.innerPeace > 50) {
-                amount *= 0.8; // 20% Damage Reduction
-            }
-
-            player.innerPeace = Math.max(0, player.innerPeace - 15); // Lose focus on hit
-            player.meditationTimer = 0; // Break concentration
-            if (player._originalTakeDamage) player._originalTakeDamage.call(player, amount);
-            else player.hp -= amount;
+            return false;
         };
+        holdGround(player); // Monolith
 
         // Form Name
         player.getFormName = function () { return 'ENLIGHTENED'; };
@@ -100,11 +198,7 @@ class SpiritHero {
     }
 
     static checkConvergence(player, id) {
-        if (typeof has === 'function') return has(id);
-        // Fallback if 'has' is not global (e.g. in DLC context before init)
-        // We assume 'has' is available from Player.js context or similar global
-        if (window.player && window.player.upgradeList) return window.player.upgradeList.includes(id);
-        return false;
+        return hasRune(player, id);
     }
 
     static getSkillTreeWeights() {
@@ -112,13 +206,13 @@ class SpiritHero {
     }
 
     static getSkillNodeDetails(type, val, desc) {
-        if (type === 'PEACE_REGEN') return { val: 2, desc: "+2 Peace Recharge Rate" };
+        if (type === 'PEACE_REGEN') return { val: 0.1, desc: "+10% Peace Recharge" };
         return { val, desc };
     }
 
     // SKILL TREE: Permanent Meta-Progression
     static applySkillNode(base, node) {
-        if (node.type === 'PEACE_REGEN') base.peaceRechargeRate = (base.peaceRechargeRate || 0) + node.value;
+        if (node.type === 'PEACE_REGEN') base.peaceRecharge = (base.peaceRecharge || 0) + node.value;
     }
 
     // LEVEL UP: Per-Run Upgrades
@@ -137,29 +231,7 @@ class SpiritHero {
                 createExplosion(player.x, player.y, '#F0D080', 50);
             }
             if (typeof showNotification === 'function') showNotification("DIVINE RADIANCE", "#F0D080");
-            {
-                const _aura = _spawnSpiritProjectile({
-                    x: player.x, y: player.y, vx: 0, vy: 0,
-                    life: 9999, type: 'SPIRIT_AURA', radius: 100,
-                    owner: player, damage: 0, knockback: 0, pierce: 9999,
-                    update: function () {
-                        if (!this.owner.transformActive || this.owner.currentForm !== 'ENLIGHTENED') { this.life = 0; return; }
-                        this.x = this.owner.x; this.y = this.owner.y;
-                        this._auraAngle = (this._auraAngle || 0) + 0.05;
-                    },
-                    draw: function () {
-                        const ctx = window.ctx; if (!ctx) return;
-                        const a = this._auraAngle || 0;
-                        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(a);
-                        ctx.strokeStyle = "rgba(240, 208, 128, 0.6)"; ctx.lineWidth = 3;
-                        ctx.beginPath(); ctx.arc(0, 0, 60 + Math.sin(a * 2) * 5, 0, Math.PI * 2); ctx.stroke();
-                        ctx.beginPath(); ctx.rect(-40, -40, 80, 80); ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.stroke();
-                        ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.rect(-40, -40, 80, 80); ctx.stroke();
-                        ctx.restore();
-                    }
-                });
-                if (_aura) _aura._auraAngle = 0;
-            }
+            spawnAura(player);
             return true;
         }
         if (type === 'max_peace') {
@@ -197,6 +269,25 @@ class SpiritHero {
             // if (typeof audioManager !== 'undefined') audioManager.play('menu_open');
         }
 
+        // Holy Water: whatever heals Spirit also pushes enemies away
+        if (player.hp > player._holyHp && hasRune(player, 'cv_s_w') && enemies) {
+            enemies.forEach(e => {
+                const d = Math.hypot(e.x - player.x, e.y - player.y);
+                if (d >= 200 || e.isBoss) return;
+                e.x += (e.x - player.x) / (d || 1) * 40;
+                e.y += (e.y - player.y) / (d || 1) * 40;
+            });
+            createExplosion?.(player.x, player.y, '#3498db', 12);
+        }
+        player._holyHp = player.hp;
+
+        if (player.nirvanaTimer > 0 && --player.nirvanaTimer === 0) player.isInvincible = false;
+        // Inner Peace: +1 HP per second
+        if (player.hp < player.maxHp && (frame ?? window.frame) % 60 === 0 && hasRune(player, 's1')) player.hp += 1;
+
+        // Spirit Shell: 20 % less damage while at peace
+        holdReduction(player, '_spiritShell', 0.2, !!player.peaceShield && player.innerPeace > 50);
+
         // 1. Meditation Logic
         const isMoving = (dx !== 0 || dy !== 0) || (keys && (keys['ArrowUp'] || keys['ArrowDown'] || keys['ArrowLeft'] || keys['ArrowRight']));
 
@@ -204,53 +295,30 @@ class SpiritHero {
         const hasTranquility = SpiritHero.checkConvergence(player, 'cv_s_i');
         const hasLotus = SpiritHero.checkConvergence(player, 'cv_s_p');
         const hasAscension = SpiritHero.checkConvergence(player, 'cv_s_a');
-        const hasKarma = SpiritHero.checkConvergence(player, 'cv_s_ch');
 
-        // Apply Karma (Luck <-> Regen)
-        if (hasKarma && (frame ?? window.frame) % 60 === 0) {
-            // (1 HP/s = 5 Luck)
-            const luckBonus = (player.regen || 0) * 5;
-            const regenBonus = (player.luck || 0) * 0.02; // 10 luck = 0.2 regen
-            // Apply buffs softly (not additive per frame)
-            // Just assume player logic handles base stats, we modify on top?
-            // Safer: Just set a temporary buff property
-            if (!player.karmaBuff) player.karmaBuff = { luck: 0, regen: 0 };
-            // Reset base (hard to track) - let's just do direct modification if careful
+        // Karma: this second's regeneration counts as Luck, Luck adds crit
+        // chance (as for the Chance hero) and heals.
+        if ((frame ?? window.frame) % 60 === 0) {
+            const regen = player.meditationTimer > 120 ? (player.meditationRegen ? 6 : 1) : 0;
+            const luck = hasRune(player, 'cv_s_ch') ? luckFromRegen(regen) : 0;
+            player.critChance += luck / 200 - (player._karmaCrit || 0);
+            player._karmaCrit = luck / 200;
+            karmaHeal(player, luck);
         }
 
         if (hasAscension) {
-            player.dodgeChance = isMoving ? 0.3 : 0; // 30% Dodge while moving
+            player.dodgeChance = isMoving ? 0.2 : 0; // 20% Dodge while moving
         } else {
             player.dodgeChance = 0;
         }
 
-        if (hasTranquility && !isMoving) {
-            // Slow nearby enemies — frame-tagged so they restore once outside range
-            if (enemies) {
-                enemies.forEach(e => {
-                    const d = Math.hypot(e.x - player.x, e.y - player.y);
-                    if (d < 300) {
-                        if (e._tranquilityBaseSpeed === undefined) e._tranquilityBaseSpeed = e.speedMultiplier ?? 1;
-                        e.speedMultiplier = e._tranquilityBaseSpeed * 0.5;
-                        e._tranquilityTagFrame = (frame ?? window.frame ?? 0);
-                        if (Math.random() < 0.05 && typeof createExplosion !== 'undefined') {
-                            createExplosion(e.x, e.y, "#aaddff", 2);
-                        }
-                    }
-                });
-            }
-        }
-        // Restore speed for enemies whose tag is stale (out of range or tranquility off)
-        if (enemies) {
-            const curFrame = (frame ?? window.frame ?? 0);
-            for (let i = 0; i < enemies.length; i++) {
-                const e = enemies[i];
-                if (e._tranquilityBaseSpeed !== undefined && (curFrame - (e._tranquilityTagFrame || 0)) > 2) {
-                    e.speedMultiplier = e._tranquilityBaseSpeed;
-                    delete e._tranquilityBaseSpeed;
-                    delete e._tranquilityTagFrame;
-                }
-            }
+        // Tranquility: slow nearby enemies
+        if (hasTranquility && !isMoving && enemies) {
+            enemies.forEach(e => {
+                if (Math.hypot(e.x - player.x, e.y - player.y) >= 300) return;
+                slow(e, 0.5, 3);
+                if (Math.random() < 0.05 && typeof createExplosion !== 'undefined') createExplosion(e.x, e.y, "#aaddff", 2);
+            });
         }
 
         if (!isMoving) {
@@ -271,7 +339,7 @@ class SpiritHero {
                 }
 
                 // Base Rate: 0.2 per frame -> ~12 per second
-                const rate = 0.2 + ((player.peaceRechargeRate || 0) * 0.05);
+                const rate = 0.2 * (1 + (player.stats.peaceRecharge || 0));
                 player.innerPeace = Math.min(player.maxInnerPeace, player.innerPeace + rate);
             }
 
@@ -297,13 +365,6 @@ class SpiritHero {
                         type: 'VINE',
                         radius: 15, color: '#2ecc71',
                         damage: 10, knockback: 0, owner: player,
-                        draw: function () {
-                            const ctx = window.ctx; if (!ctx) return;
-                            ctx.save(); ctx.translate(this.x, this.y);
-                            ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.fill();
-                            ctx.strokeStyle = "#27ae60"; ctx.lineWidth = 2; ctx.stroke();
-                            ctx.restore();
-                        }
                     });
                 }
             }
@@ -326,15 +387,17 @@ class SpiritHero {
 
             const pulseInterval = player._divineRadiance ? 10 : 15;
             const auraDmg = player._divineRadiance ? 40 : 20;
-            const auraRadius = player._divineRadiance ? 250 : 150;
+            const auraRadius = (player._divineRadiance ? 250 : 150) * (hasRune(player, 's2') ? 1.2 : 1);
 
             if ((frame ?? window.frame) % pulseInterval === 0) {
                 if (typeof enemies !== 'undefined') {
                     let hitsThisPulse = 0;
+                    const reveals = hasRune(player, 'cv_ror_lit_spirit'); // Inner Light
                     enemies.forEach(e => {
                         const dist = Math.hypot(e.x - player.x, e.y - player.y);
                         if (dist < auraRadius) {
-                            e.hp -= auraDmg * player.damageMultiplier;
+                            harm(e, auraDmg * player.damageMultiplier, player);
+                            if (reveals) reveal(e, 180);
                             e.x += (e.x - player.x) / (dist || 1) * 5;
                             e.y += (e.y - player.y) / (dist || 1) * 5;
                             hitsThisPulse++;
@@ -380,14 +443,6 @@ class SpiritHero {
                 life: 100, pierce: 10, knockback: 0,
                 type: 'SACRED_BEAM', owner: player,
                 onHit: function () { return 'DEFAULT'; },
-                draw: function () {
-                    const ctx = window.ctx; if (!ctx) return;
-                    ctx.save(); ctx.translate(this.x, this.y);
-                    ctx.shadowBlur = 25; ctx.shadowColor = '#F0D080';
-                    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, this.radius / 2, 0, Math.PI * 2); ctx.fill();
-                    ctx.strokeStyle = '#F0D080'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI * 2); ctx.stroke();
-                    ctx.restore();
-                }
             });
             player.rangeCooldown = player.stats.rangeCd * player.cooldownMultiplier * 0.5;
             return;
@@ -402,7 +457,10 @@ class SpiritHero {
         // 0 Peace = 50% dmg, 100 Peace = 150% dmg
         const peaceMod = 0.5 + (player.innerPeace / 100);
         const baseDmg = player.stats.rangeDmg || 15; // Use stats base instead of hardcoded
-        const dmg = baseDmg * peaceMod * player.damageMultiplier;
+        // Blood Discipline: the shot costs 1 HP instead of Peace and hits harder
+        const paidInBlood = hasRune(player, 'cv_ror_thr_spirit') && player.hp > 1;
+        if (paidInBlood) player.hp = Math.max(1, player.hp - 1);
+        const dmg = baseDmg * peaceMod * player.damageMultiplier * (paidInBlood ? 1.5 : 1);
 
         // Convergence Checks
         const hasSacredFlame = SpiritHero.checkConvergence(player, 'cv_s_f');
@@ -440,24 +498,19 @@ class SpiritHero {
                 life: 100,
                 damage: dmg,
                 pierce: player.pierceCount || 1,
-                knockback: 0,
+                knockback: hasHolyWater ? 20 : 0,
                 type: 'MANTRA',
                 owner: player,
                 onHit: function (enemy) {
-                    if (player && typeof player.innerPeace !== 'undefined') {
+                    if (!paidInBlood && typeof player.innerPeace !== 'undefined') {
                         player.innerPeace = Math.max(0, player.innerPeace - 5);
                         if (typeof floatingTexts !== 'undefined' && Math.random() < 0.3) {
                             floatingTexts.push(FloatingText.acquire(player.x, player.y - 40, "-Peace", "#cfcfcf", 15));
                         }
                     }
                     if (hasSacredFlame) {
-                        enemy.fireTicks = (enemy.fireTicks || 0) + 60;
+                        burn(enemy, 180, player); // 3s
                         createExplosion(enemy.x, enemy.y, "#e74c3c", 8);
-                    }
-                    if (hasHolyWater) {
-                        const angle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-                        enemy.vx = (enemy.vx || 0) + Math.cos(angle) * 5;
-                        enemy.vy = (enemy.vy || 0) + Math.sin(angle) * 5;
                     }
                     if (hasEnlightenment) {
                         if (Math.random() < 0.3 && typeof enemies !== 'undefined') {
@@ -470,35 +523,6 @@ class SpiritHero {
                     }
                     return 'DEFAULT';
                 },
-                draw: function () {
-                    const ctx = window.ctx;
-                    if (!ctx) return;
-                    ctx.save();
-                    ctx.translate(this.x, this.y);
-                    ctx.shadowBlur = 10;
-                    ctx.shadowColor = this.color;
-                    ctx.fillStyle = "#fff";
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius / 2, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.shadowBlur = 0;
-                    ctx.strokeStyle = this.color;
-                    ctx.lineWidth = 2;
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-                    ctx.stroke();
-                    const angle = Math.atan2(this.velocity.y, this.velocity.x);
-                    ctx.rotate(angle);
-                    ctx.fillStyle = this.color;
-                    ctx.globalAlpha = 0.6;
-                    ctx.beginPath();
-                    ctx.moveTo(-this.radius, -this.radius / 2);
-                    ctx.lineTo(-this.radius * 4, 0);
-                    ctx.lineTo(-this.radius, this.radius / 2);
-                    ctx.fill();
-                    ctx.globalAlpha = 1.0;
-                    ctx.restore();
-                }
             });
         }
 
@@ -529,57 +553,7 @@ class SpiritHero {
         if (typeof showNotification === 'function') showNotification("TRANSCENDENCE", "#F0D080");
         if (typeof audioManager !== 'undefined') audioManager.play('special_spirit');
 
-        // Spawn Visual Aura. Custom field `_auraAngle` is underscore-prefixed
-        // so the slot-proxy's `_*` trap routes it to per-slot extras storage.
-        const _aura = _spawnSpiritProjectile({
-            x: player.x,
-            y: player.y,
-            vx: 0,
-            vy: 0,
-            life: 9999,
-            type: 'SPIRIT_AURA',
-            radius: 100,
-            owner: player,
-            damage: 0,
-            knockback: 0,
-            pierce: 9999,
-            update: function () {
-                if (!this.owner.transformActive || this.owner.currentForm !== 'ENLIGHTENED') {
-                    this.life = 0;
-                    return;
-                }
-                this.x = this.owner.x;
-                this.y = this.owner.y;
-                this._auraAngle = (this._auraAngle || 0) + 0.05;
-            },
-            draw: function () {
-                const ctx = window.ctx;
-                if (!ctx) return;
-                const a = this._auraAngle || 0;
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                ctx.rotate(a);
-
-                ctx.strokeStyle = "rgba(240, 208, 128, 0.6)";
-                ctx.lineWidth = 3;
-                ctx.beginPath();
-                ctx.arc(0, 0, 60 + Math.sin(a * 2) * 5, 0, Math.PI * 2);
-                ctx.stroke();
-
-                ctx.beginPath();
-                ctx.rect(-40, -40, 80, 80);
-                ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
-                ctx.stroke();
-
-                ctx.rotate(Math.PI / 4);
-                ctx.beginPath();
-                ctx.rect(-40, -40, 80, 80);
-                ctx.stroke();
-
-                ctx.restore();
-            }
-        });
-        if (_aura) _aura._auraAngle = 0;
+        spawnAura(player);
     }
 }
 

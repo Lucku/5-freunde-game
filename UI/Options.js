@@ -1,221 +1,162 @@
-import { applyOneHandedScheme } from '../Config.js';
+import { applyOneHandedScheme, saveConfig, toggleSetting } from '../Config.js';
 // Explicit imports replace bare `CloudSaveManager` / `window.HUDLayout` reads.
 import { CloudSaveManager } from '../Managers/CloudSaveManager.js';
 import { HUDLayout } from '../Managers/HUDLayout.js';
+import { menuIcon } from './menuIcons.js';
+import { escapeHTML, keepFocus, openPage } from './menuKit.js';
+
+const VOLUMES = [[0, 'Mute'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']];
+
+// What the page shows. A setting is on or off, or has `values` to go through, or is
+// a button that opens something. The ids are fixed, the rest is free to change.
+const SECTIONS = [
+    { title: 'Audio', icon: 'audio', settings: [
+        { id: 'opt-musicvol-btn', key: 'musicVolume', label: 'Music volume', values: VOLUMES },
+        { id: 'opt-sfxvol-btn',   key: 'sfxVolume',   label: 'SFX volume',   values: VOLUMES },
+        { id: 'opt-voicevol-btn', key: 'voiceVolume', label: 'Voice volume', values: VOLUMES },
+        { id: 'opt-uivol-btn',    key: 'uiVolume',    label: 'UI volume',    values: VOLUMES },
+    ] },
+    { title: 'Visuals', icon: 'graphics', settings: [
+        { id: 'opt-dmg-btn',        key: 'damageNumbers',  label: 'Damage numbers' },
+        { id: 'opt-minimap-btn',    key: 'minimapEnabled', label: 'Minimap' },
+        { id: 'opt-hud-layout-btn', label: 'Customize HUD', button: 'Edit', run: () => window.openHudEdit() },
+        { id: 'opt-shake-btn',      key: 'screenShake',    label: 'Screen shake' },
+        { id: 'opt-postfx-btn',     key: 'postFX',         label: 'Post-FX' },
+        { id: 'opt-gpu-btn',        key: 'gpuRenderer',    label: 'GPU renderer' },
+        { id: 'opt-renderscale-btn', key: 'renderScale',   label: 'Render scale',
+            values: [['auto', 'Auto'], [0.75, '75%'], [1, '100%'], [1.5, '150%'], [2, '200%']] },
+        { id: 'opt-lighting-btn',   key: 'lighting',       label: 'Lighting',
+            values: [['auto', 'Auto'], ['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] },
+        { id: 'opt-vibration-btn',  key: 'controllerVibration', label: 'Controller vibration' },
+    ] },
+    { title: 'General', icon: 'general', settings: [
+        { id: 'opt-intro-btn',          key: 'showIntroScreens',    label: 'Intro screens' },
+        { id: 'opt-subtitles-btn',      key: 'subtitlesEnabled',    label: 'Hero subtitles' },
+        { id: 'opt-reduced-motion-btn', key: 'reducedMotion',       label: 'Reduced motion' },
+        { id: 'opt-colorblind-btn',     key: 'colorblindMode',      label: 'Colorblind mode',
+            values: [['off', 'Off'], ['deuteranopia', 'Deuteranopia'], ['protanopia', 'Protanopia'], ['tritanopia', 'Tritanopia']] },
+        { id: 'opt-crash-btn',          key: 'crashReportsEnabled', label: 'Crash reports' },
+        { id: 'opt-telemetry-btn',      key: 'telemetryEnabled',    label: 'Anonymous analytics' },
+    ] },
+    { title: 'Accessibility', icon: 'accessibility', settings: [
+        { id: 'opt-highcontrast-btn', key: 'highContrast',     label: 'High contrast UI' },
+        { id: 'opt-fontscale-btn',    key: 'fontScale',        label: 'UI font size',
+            values: [[0.8, 'Small'], [1, 'Normal'], [1.25, 'Large'], [1.5, 'Extra large']] },
+        { id: 'opt-aimassist-btn',    key: 'aimAssist',        label: 'Aim assist',
+            values: [[0, 'Off'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']] },
+        { id: 'opt-holdtofire-btn',   key: 'holdToFireToggle', label: 'Hold-to-fire toggle' },
+        { id: 'opt-onehand-btn',      key: 'oneHandedScheme',  label: 'One-handed scheme', set: applyOneHandedScheme,
+            values: [['off', 'Off'], ['leftHand', 'Left'], ['rightHand', 'Right']] },
+        { id: 'opt-remap-btn',         label: 'Customize keys',    button: 'Change', run: () => optionsUI.openRemap() },
+        { id: 'opt-gamepad-remap-btn', label: 'Customize buttons', button: 'Change', run: () => optionsUI.openGamepadRemap() },
+        { id: 'opt-pausefocus-btn',    key: 'pauseOnFocusLoss',         label: 'Pause on focus loss' },
+        { id: 'opt-pausegamepad-btn',  key: 'pauseOnGamepadDisconnect', label: 'Pause on controller disconnect' },
+        { id: 'opt-screenreader-btn',  key: 'screenReaderHints',        label: 'Screen reader hints' },
+    ] },
+    { title: 'Server & account', icon: 'server', settings: [
+        { id: 'opt-server-btn', label: () => `Server: ${CloudSaveManager._displayHost()}`, button: 'Change', run: () => window.openServerConfigModal() },
+        { id: 'opt-cloud-account-btn', label: () => (signedIn() ? `Signed in as ${window.gameConfig.account.username}` : 'Not signed in'),
+            button: () => (signedIn() ? 'Sign out' : 'Sign in'),
+            run: () => (signedIn() ? CloudSaveManager.logout() : CloudSaveManager.showLoginModal()) },
+    ] },
+    // Cloud sync only makes sense with an account.
+    { title: 'Cloud save', icon: 'cloud', shown: () => signedIn(), settings: [
+        { id: 'opt-cloud-btn', key: 'cloudSaveEnabled', label: 'Cloud sync' },
+    ] },
+];
+
+const signedIn = () => !!(window.gameConfig?.account?.username && window.gameConfig.account.token);
+const textOf = value => (typeof value === 'function' ? value() : value);
+
+/** Where the present value stands in the list; for a number in between, the nearest one. */
+function valueIndex({ key, values }) {
+    const value = window.gameConfig[key];
+    const exact = values.findIndex(([v]) => v === value);
+    if (exact !== -1 || typeof value !== 'number') return Math.max(0, exact);
+    const distance = ([v]) => (typeof v === 'number' ? Math.abs(v - value) : Infinity);
+    return values.reduce((best, v, i) => (distance(v) < distance(values[best]) ? i : best), 0);
+}
 
 class OptionsUI {
+    constructor() {
+        this._section = SECTIONS[0];
+    }
+
     openOptions() {
-        if (window.setUIState) window.setUIState('OPTIONS');
-        const screen = document.getElementById('options-screen');
-        if (screen) screen.style.display = 'flex';
+        openPage('options-screen');
+        this._section = SECTIONS[0];
         this.updateOptionButtons();
+        window.setUIState?.('OPTIONS');
     }
 
     closeOptions() {
-        if (window.setUIState) window.setUIState('MENU');
-        const screen = document.getElementById('options-screen');
-        if (screen) screen.style.display = 'none';
+        document.getElementById('options-screen').style.display = 'none';
+        window.initMenu?.();
     }
 
     toggleOption(key) {
-        if (typeof window.gameConfig === 'undefined') return;
+        // Whoever switches this here has answered the question of the first launch.
+        if (key === 'telemetryEnabled') window.gameConfig.telemetryConsentSeen = true;
+        toggleSetting(key);
+        this.updateOptionButtons();
+    }
 
-        // toggleSetting is in Config.js
-        if (typeof window.toggleSetting === 'function') {
-            window.toggleSetting(key);
-        } else {
-            // Fallback if toggleSetting is explicitly local to game.js (unlikely for config)
-            window.gameConfig[key] = !window.gameConfig[key];
-            if (localStorage) {
-                localStorage.setItem('5FreundeConfig', JSON.stringify(window.gameConfig));
-            }
-        }
-        // Toggling telemetry from Options also marks consent as seen,
-        // otherwise the first-launch modal would re-prompt on next boot.
-        if (key === 'telemetryEnabled') {
-            window.gameConfig.telemetryConsentSeen = true;
-            if (typeof window.saveConfig === 'function') window.saveConfig();
-            else if (localStorage) {
-                try { localStorage.setItem('5FreundeConfig', JSON.stringify(window.gameConfig)); } catch (_) {}
-            }
+    /**
+     * Next or previous value of a setting with several values.
+     * @param {string} id of its button
+     * @param {1|-1} direction
+     * @returns {boolean} false if the button has no such setting
+     */
+    stepOption(id, direction = 1) {
+        const setting = SECTIONS.flatMap(s => s.settings).find(s => s.id === id && s.values);
+        if (!setting) return false;
+        const { key, values, set } = setting;
+        const [value] = values[(valueIndex(setting) + direction + values.length) % values.length];
+        if (set) set(value);
+        else {
+            window.gameConfig[key] = value;
+            saveConfig();
         }
         this.updateOptionButtons();
+        return true;
     }
 
     updateOptionButtons() {
-        if (typeof window.gameConfig === 'undefined') return;
+        const nav = document.getElementById('options-categories'), list = document.getElementById('options-list');
+        if (!nav || !list || !window.gameConfig) return;
+        const sections = SECTIONS.filter(s => !s.shown || s.shown());
+        if (!sections.includes(this._section)) this._section = sections[0];
 
-        const map = {
-            'damageNumbers':           'opt-dmg-btn',
-            'minimapEnabled':          'opt-minimap-btn',
-            'screenShake':             'opt-shake-btn',
-            'postFX':                  'opt-postfx-btn',
-            'gpuRenderer':             'opt-gpu-btn',
-            'controllerVibration':     'opt-vibration-btn',
-            'showIntroScreens':        'opt-intro-btn',
-            'subtitlesEnabled':        'opt-subtitles-btn',
-            'reducedMotion':           'opt-reduced-motion-btn',
-            'crashReportsEnabled':     'opt-crash-btn',
-            'telemetryEnabled':        'opt-telemetry-btn',
-            'cloudSaveEnabled':        'opt-cloud-btn',
-            'highContrast':            'opt-highcontrast-btn',
-            'screenReaderHints':       'opt-screenreader-btn',
-            'holdToFireToggle':        'opt-holdtofire-btn',
-            'pauseOnFocusLoss':        'opt-pausefocus-btn',
-            'pauseOnGamepadDisconnect': 'opt-pausegamepad-btn'
-        };
-
-        for (const k in map) {
-            const btn = document.getElementById(map[k]);
-            if (btn) {
-                const isActive = window.gameConfig[k];
-                btn.innerText = isActive ? "ON" : "OFF";
-                btn.className = isActive ? "opt-toggle-btn active" : "opt-toggle-btn";
-            }
-        }
-
-        // Volume sliders rendered as percent buttons.
-        const volMap = {
-            'musicVolume': 'opt-musicvol-btn',
-            'sfxVolume':   'opt-sfxvol-btn',
-            'voiceVolume': 'opt-voicevol-btn',
-            'uiVolume':    'opt-uivol-btn'
-        };
-        for (const key in volMap) {
-            const btn = document.getElementById(volMap[key]);
-            if (!btn) continue;
-            const pct = Math.round((Number(window.gameConfig[key]) || 0) * 100);
-            btn.innerText = pct === 0 ? 'MUTE' : `${pct}%`;
-            btn.className = (pct === 0) ? 'opt-toggle-btn' : 'opt-toggle-btn active';
-        }
-
-        // Colorblind cycles through 4 modes — render label rather than ON/OFF
-        const cbBtn = document.getElementById('opt-colorblind-btn');
-        if (cbBtn) {
-            const mode = window.gameConfig.colorblindMode || 'off';
-            const labels = { off: 'OFF', deuteranopia: 'DEUTAN', protanopia: 'PROTAN', tritanopia: 'TRITAN' };
-            cbBtn.innerText = labels[mode] || 'OFF';
-            cbBtn.className = (mode === 'off') ? 'opt-toggle-btn' : 'opt-toggle-btn active';
-        }
-
-        const scaleBtn = document.getElementById('opt-renderscale-btn');
-        if (scaleBtn) {
-            const scale = Number(window.gameConfig.renderScale);
-            scaleBtn.innerText = scale ? `${scale * 100}%` : 'AUTO';
-            scaleBtn.className = scale ? 'opt-toggle-btn active' : 'opt-toggle-btn';
-        }
-        const lightBtn = document.getElementById('opt-lighting-btn');
-        if (lightBtn) {
-            const level = window.gameConfig.lighting || 'auto';
-            lightBtn.innerText = level.toUpperCase();
-            lightBtn.className = level === 'auto' || level === 'off' ? 'opt-toggle-btn' : 'opt-toggle-btn active';
-        }
-
-        // Font scale: cycle through preset sizes — render label.
-        const fontBtn = document.getElementById('opt-fontscale-btn');
-        if (fontBtn) {
-            const scale = Number(window.gameConfig.fontScale) || 1.0;
-            const labels = [
-                { v: 0.8,  label: 'SMALL' },
-                { v: 1.0,  label: 'NORMAL' },
-                { v: 1.25, label: 'LARGE' },
-                { v: 1.5,  label: 'X-LARGE' }
-            ];
-            const match = labels.find(l => Math.abs(l.v - scale) < 0.01) || labels[1];
-            fontBtn.innerText = match.label;
-            fontBtn.className = (Math.abs(match.v - 1.0) < 0.01) ? 'opt-toggle-btn' : 'opt-toggle-btn active';
-        }
-
-        // Aim assist: percent label.
-        const aimBtn = document.getElementById('opt-aimassist-btn');
-        if (aimBtn) {
-            const pct = Math.round((Number(window.gameConfig.aimAssist) || 0) * 100);
-            aimBtn.innerText = pct === 0 ? 'OFF' : `${pct}%`;
-            aimBtn.className = (pct === 0) ? 'opt-toggle-btn' : 'opt-toggle-btn active';
-        }
-
-        // One-handed scheme: label.
-        const oneHandBtn = document.getElementById('opt-onehand-btn');
-        if (oneHandBtn) {
-            const scheme = window.gameConfig.oneHandedScheme || 'off';
-            const labels = { off: 'OFF', leftHand: 'LEFT', rightHand: 'RIGHT' };
-            oneHandBtn.innerText = labels[scheme] || 'OFF';
-            oneHandBtn.className = (scheme === 'off') ? 'opt-toggle-btn' : 'opt-toggle-btn active';
-        }
-
-        this._updateCloudAccountRow();
+        keepFocus(nav, () => nav.replaceChildren(...sections.map(section => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = section === this._section ? 'active' : '';
+            btn.innerHTML = `${menuIcon(section.icon)}${escapeHTML(section.title)}`;
+            btn.onclick = () => {
+                this._section = section;
+                list.scrollTop = 0;
+                this.updateOptionButtons();
+            };
+            return btn;
+        })));
+        keepFocus(list, () => list.replaceChildren(...this._section.settings.map(setting => this._row(setting))));
     }
 
-    cycleColorblindMode() {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = ['off', 'deuteranopia', 'protanopia', 'tritanopia'];
-        const cur = window.gameConfig.colorblindMode || 'off';
-        const next = order[(order.indexOf(cur) + 1) % order.length];
-        window.gameConfig.colorblindMode = next;
-        if (typeof saveConfig === 'function') saveConfig();
-        this.updateOptionButtons();
-    }
-
-    cycleVolume(key) {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = [0, 0.25, 0.5, 0.75, 1.0];
-        const cur = Number(window.gameConfig[key]);
-        let idx = order.findIndex(v => Math.abs(v - cur) < 0.01);
-        if (idx < 0) idx = order.length - 1;
-        window.gameConfig[key] = order[(idx + 1) % order.length];
-        if (typeof saveConfig === 'function') saveConfig();
-        if (typeof window.audioManager !== 'undefined') window.audioManager.updateSettings();
-        this.updateOptionButtons();
-    }
-
-    cycleRenderScale() {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = ['auto', 0.75, 1, 1.5, 2];
-        window.gameConfig.renderScale = order[(order.indexOf(window.gameConfig.renderScale) + 1) % order.length];
-        if (typeof saveConfig === 'function') saveConfig();
-        this.updateOptionButtons();
-    }
-
-    cycleLighting() {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = ['auto', 'off', 'low', 'medium', 'high', 'ultra'];
-        window.gameConfig.lighting = order[(order.indexOf(window.gameConfig.lighting) + 1) % order.length];
-        if (typeof saveConfig === 'function') saveConfig();
-        this.updateOptionButtons();
-    }
-
-    cycleFontScale() {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = [0.8, 1.0, 1.25, 1.5];
-        const cur = Number(window.gameConfig.fontScale) || 1.0;
-        let idx = order.findIndex(v => Math.abs(v - cur) < 0.01);
-        if (idx < 0) idx = 1;
-        window.gameConfig.fontScale = order[(idx + 1) % order.length];
-        if (typeof saveConfig === 'function') saveConfig();
-        this.updateOptionButtons();
-    }
-
-    cycleAimAssist() {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = [0, 0.25, 0.5, 0.75, 1.0];
-        const cur = Number(window.gameConfig.aimAssist) || 0;
-        let idx = order.findIndex(v => Math.abs(v - cur) < 0.01);
-        if (idx < 0) idx = 0;
-        window.gameConfig.aimAssist = order[(idx + 1) % order.length];
-        if (typeof saveConfig === 'function') saveConfig();
-        this.updateOptionButtons();
-    }
-
-    cycleOneHandedScheme() {
-        if (typeof window.gameConfig === 'undefined') return;
-        const order = ['off', 'leftHand', 'rightHand'];
-        const cur = window.gameConfig.oneHandedScheme || 'off';
-        const next = order[(order.indexOf(cur) + 1) % order.length];
-        // Direct import; was `window.applyOneHandedScheme(next)`
-        applyOneHandedScheme(next);
-        this.updateOptionButtons();
-        // Rebuild remap rows in case modal is open.
-        if (typeof this.renderRemapRows === 'function') this.renderRemapRows();
+    /** One setting. The whole line is the button. */
+    _row(setting) {
+        const { id, key, label, values, button, run } = setting;
+        const on = window.gameConfig[key];
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.id = id;
+        row.className = 'm-row option';
+        row.innerHTML = `<span class="m-row-text">${escapeHTML(textOf(label))}</span>` + (
+            button ? `<span class="m-btn">${textOf(button)}</span>`
+            : values ? `<span class="option-value">${values[valueIndex(setting)][1]}</span>`
+            : `<span class="m-toggle${on ? ' active' : ''}">${on ? 'On' : 'Off'}</span>`);
+        if (!button && !values) row.setAttribute('aria-pressed', !!on);
+        row.onclick = run || (() => (values ? this.stepOption(id) : this.toggleOption(key)));
+        return row;
     }
 
     openRemap() {
@@ -251,48 +192,45 @@ class OptionsUI {
     renderRemapRows() {
         const list = document.getElementById('remap-list');
         if (!list) return;
-        const cfg = window.gameConfig || {};
-        const bindings = cfg.keyBindings || {};
+        const bindings = window.gameConfig?.keyBindings || {};
         const ACTIONS = [
-            { id: 'moveUp',    label: 'Move Up' },
-            { id: 'moveDown',  label: 'Move Down' },
-            { id: 'moveLeft',  label: 'Move Left' },
-            { id: 'moveRight', label: 'Move Right' },
+            { id: 'moveUp',    label: 'Move up' },
+            { id: 'moveDown',  label: 'Move down' },
+            { id: 'moveLeft',  label: 'Move left' },
+            { id: 'moveRight', label: 'Move right' },
             { id: 'shoot',     label: 'Shoot (key)' },
             { id: 'melee',     label: 'Melee' },
             { id: 'dash',      label: 'Dash' },
             { id: 'special',   label: 'Special' },
             { id: 'pause',     label: 'Pause' }
         ];
-        list.innerHTML = '';
-        for (const a of ACTIONS) {
-            const row = document.createElement('div');
-            row.className = 'options-row';
-            const labelKeys = (bindings[a.id] || []).map(k => k === ' ' ? 'Space' : k.toUpperCase()).join(' / ') || '—';
-            row.innerHTML = `
-                <div class="options-row-left">
-                    <span class="options-icon">⌨</span>
-                    <span class="options-label">${a.label}</span>
-                </div>
-                <button class="opt-toggle-btn" data-action="${a.id}">${labelKeys}</button>
-            `;
-            const btn = row.querySelector('button');
-            btn.addEventListener('click', () => {
-                btn.innerText = 'PRESS KEY...';
-                btn.classList.add('active');
-                window.inputManager.beginRemap(a.id, () => {
-                    this.renderRemapRows();
-                });
-            });
-            list.appendChild(row);
-        }
+        const keysOf = id => (bindings[id] || []).map(k => k === ' ' ? 'Space' : k.toUpperCase()).join(' / ') || '—';
+        this._renderBindings(list, ACTIONS, keysOf, 'Press key…', (id, done) => window.inputManager.beginRemap(id, done));
+    }
+
+    /**
+     * Lines of an action and what it is bound to. A click waits for the new key or button.
+     * @param {(id: string, done: () => void) => void} listen starts waiting; `done` also runs on cancel
+     */
+    _renderBindings(list, actions, textFor, waiting, listen) {
+        const render = waitingFor => keepFocus(list, () => list.replaceChildren(...actions.map(({ id, label }) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = `m-row option${id === waitingFor ? ' is-waiting' : ''}`;
+            row.innerHTML = `<span class="m-row-text">${label}</span><span class="option-value">${id === waitingFor ? waiting : escapeHTML(textFor(id))}</span>`;
+            row.onclick = () => {
+                listen(id, () => render());
+                render(id);
+            };
+            return row;
+        })));
+        render();
     }
 
     renderGamepadRemapRows() {
         const list = document.getElementById('gamepad-remap-list');
         if (!list) return;
-        const cfg = window.gameConfig || {};
-        const bindings = cfg.gamepadBindings || {};
+        const bindings = window.gameConfig?.gamepadBindings || {};
         const ACTIONS = [
             { id: 'shoot',   label: 'Shoot' },
             { id: 'melee',   label: 'Melee' },
@@ -306,30 +244,8 @@ class OptionsUI {
             8: 'Back', 9: 'Start', 10: 'LS', 11: 'RS',
             12: 'DPad↑', 13: 'DPad↓', 14: 'DPad←', 15: 'DPad→'
         };
-        const labelFor = (idx) => BUTTON_NAMES[idx] !== undefined ? BUTTON_NAMES[idx] : `Btn ${idx}`;
-        list.innerHTML = '';
-        for (const a of ACTIONS) {
-            const row = document.createElement('div');
-            row.className = 'options-row';
-            const ids = bindings[a.id] || [];
-            const labelBtns = ids.length ? ids.map(labelFor).join(' / ') : '—';
-            row.innerHTML = `
-                <div class="options-row-left">
-                    <span class="options-icon">🎮</span>
-                    <span class="options-label">${a.label}</span>
-                </div>
-                <button class="opt-toggle-btn" data-action="${a.id}">${labelBtns}</button>
-            `;
-            const btn = row.querySelector('button');
-            btn.addEventListener('click', () => {
-                btn.innerText = 'PRESS BUTTON...';
-                btn.classList.add('active');
-                window.inputManager.beginGamepadRemap(a.id, () => {
-                    this.renderGamepadRemapRows();
-                });
-            });
-            list.appendChild(row);
-        }
+        const buttonsOf = id => (bindings[id] || []).map(i => BUTTON_NAMES[i] ?? `Btn ${i}`).join(' / ') || '—';
+        this._renderBindings(list, ACTIONS, buttonsOf, 'Press button…', (id, done) => window.inputManager.beginGamepadRemap(id, done));
     }
 
     announce(message) {
@@ -348,60 +264,13 @@ class OptionsUI {
         void live.offsetWidth;
         live.textContent = message;
     }
-
-    _updateCloudAccountRow() {
-        const hostLabel = document.getElementById('opt-server-host-label');
-        if (hostLabel) {
-            hostLabel.textContent = (typeof CloudSaveManager !== 'undefined')
-                ? CloudSaveManager._displayHost()
-                : (window.gameConfig?.serverUrl || 'localhost');
-        }
-
-        const label = document.getElementById('cloud-account-label');
-        const btn   = document.getElementById('opt-cloud-account-btn');
-        const account = window.gameConfig?.account || {};
-
-        const loggedIn = !!(account.username && account.token);
-
-        if (loggedIn) {
-            if (label) label.textContent = `${account.username}`;
-            if (btn) {
-                btn.textContent = 'LOGOUT';
-                btn.onclick = () => {
-                    if (typeof CloudSaveManager !== 'undefined') CloudSaveManager.logout();
-                };
-            }
-        } else {
-            if (label) label.textContent = 'Not signed in';
-            if (btn) {
-                btn.textContent = 'LOGIN';
-                btn.onclick = () => {
-                    if (typeof CloudSaveManager !== 'undefined') CloudSaveManager.showLoginModal();
-                };
-            }
-        }
-
-        // Cloud Sync toggle only makes sense when logged in
-        const cloudSection = document.getElementById('opt-cloud-section');
-        if (cloudSection) cloudSection.style.display = loggedIn ? '' : 'none';
-    }
 }
 
 const optionsUI = new OptionsUI();
 window.openOptions = () => optionsUI.openOptions();
 window.closeOptions = () => optionsUI.closeOptions();
-window.toggleOption = (key) => optionsUI.toggleOption(key);
 window.updateOptionButtons = () => optionsUI.updateOptionButtons();
-window.cycleColorblindMode = () => optionsUI.cycleColorblindMode();
-window.cycleVolume = (key) => optionsUI.cycleVolume(key);
-window.cycleRenderScale = () => optionsUI.cycleRenderScale();
-window.cycleLighting = () => optionsUI.cycleLighting();
-window.cycleFontScale = () => optionsUI.cycleFontScale();
-window.cycleAimAssist = () => optionsUI.cycleAimAssist();
-window.cycleOneHandedScheme = () => optionsUI.cycleOneHandedScheme();
-window.openRemap = () => optionsUI.openRemap();
 window.closeRemap = () => optionsUI.closeRemap();
-window.openGamepadRemap = () => optionsUI.openGamepadRemap();
 window.closeGamepadRemap = () => optionsUI.closeGamepadRemap();
 window.a11yAnnounce = (msg) => optionsUI.announce(msg);
 
@@ -415,16 +284,6 @@ window.openHudEdit = function () {
     const screen = document.getElementById('options-screen');
     if (screen) screen.style.display = 'none';
     HUDLayout.enterEditMode();
-};
-
-window.showQuitWarning = function () {
-    const el = document.getElementById('quit-run-warning');
-    if (el) el.style.opacity = 1;
-};
-
-window.hideQuitWarning = function () {
-    const el = document.getElementById('quit-run-warning');
-    if (el) el.style.opacity = 0;
 };
 
 export { OptionsUI, optionsUI };

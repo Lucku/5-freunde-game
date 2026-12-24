@@ -287,6 +287,27 @@ for (const [name, key] of _F32) {
         configurable: true,
     });
 }
+
+/**
+ * HP after a hit on something that takes extra damage. `fx` holds what
+ * core/systems/statusEffects.js worked out for this step: `_takenBonus`
+ * (0.3 = 30 % more) and `_execute` (any hit kills). Healing passes unchanged.
+ */
+export function hpAfterHit(hp, next, fx) {
+    if (!(next < hp)) return next;
+    if (fx._execute) return Math.min(0, next);
+    return fx._takenBonus > 0 ? hp - (hp - next) * (1 + fx._takenBonus) : next;
+}
+// Every source of damage is a plain `e.hp -= x`, so extra damage belongs here.
+Object.defineProperty(EnemySlotInternal.prototype, 'hp', {
+    get() { return this._slot >= 0 ? this._rs.enemyHp[this._slot] : 0; },
+    set(v) {
+        if (this._slot < 0) return;
+        const fx = this._rs.enemyExtras[this._slot];
+        this._rs.enemyHp[this._slot] = fx && fx._fxOn ? hpAfterHit(this._rs.enemyHp[this._slot], v, fx) : v;
+    },
+    configurable: true,
+});
 for (const [name, key] of _I32) {
     Object.defineProperty(EnemySlotInternal.prototype, name, {
         get() { return this._slot >= 0 ? this._rs[key][this._slot] : 0; },

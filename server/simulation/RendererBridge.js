@@ -108,6 +108,9 @@ function syncWorldToGlobals(session) {
     // session's, not whichever session created a player last.
     global._world        = w;
     global.arena         = w.arena;
+    // Player.melee() adds its swipe to the world's list; the shared update code
+    // reads the bare name. Not aliased, no melee swing ever hit anything online.
+    global.meleeAttacks  = w.meleeAttacks;
     global.player        = session.players[0];
     global.player2       = session.players[1];
     global.frame         = w.frame;
@@ -176,6 +179,8 @@ function syncWorldToGlobals(session) {
         rs.isVersusMode = !!w.isVersusMode;
         rs.isCoopMode   = !!w.isCoopMode;
         rs.bossActive   = !!w.bossActive;
+        // Sound and Poison ask the bare name whether they are in their own biome.
+        global.currentBiomeType = rs.currentBiomeType;
         rs.player       = session.players[0];
         rs.player2      = session.players[1];
         // Player.levelUp() reads the bare global: no level-ups during the
