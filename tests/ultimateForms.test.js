@@ -41,12 +41,29 @@ describe('touching an enemy', () => {
     });
 });
 
-it.each(['fire', 'earth'])('an enemy shot ends the form of %s', (hero) => {
-    a = openArena({ heroes: [hero, 'water'] });
-    a.transform();
-    a.enemyShot(5, 0, 0, 0);
-    a.step(2);
-    expect(inForm(a.host)).toBe(false);
+describe('an enemy shot', () => {
+    const shootAt = (p) => a.enemyShot(p.x - a.host.x + 5, p.y - a.host.y, 0, 0);
+
+    it.each(['fire', 'earth'])('ends the form of %s, for whichever player it hits', (hero) => {
+        a = openArena({ heroes: [hero, hero] });
+        for (const p of [a.host, a.partner]) a.transform(p);
+        shootAt(a.partner);
+        a.step(2);
+        expect([inForm(a.host), inForm(a.partner)]).toEqual([true, false]);
+        shootAt(a.host);
+        a.step(2);
+        expect(inForm(a.host)).toBe(false);
+    });
+
+    it("online, does not decide about the partner's form: the server does", () => {
+        a = openArena({ heroes: ['fire', 'fire'] });
+        a.transform(a.partner);
+        a.partner._ghost = true;
+        shootAt(a.partner);
+        a.step(2);
+        expect(a.enemyShots().length).toBe(0); // it did hit
+        expect(inForm(a.partner)).toBe(true);
+    });
 });
 
 it("a golem that was shot down leaves nothing for the next one, which has its full 15 s", () => {

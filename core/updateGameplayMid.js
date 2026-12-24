@@ -75,6 +75,10 @@ function _thornmail(player, enemy, ownsEnemy) {
 
 /** Touching an enemy ends an ultimate form. Not Earth's golem: it is built to ram. */
 const _touchEndsForm = (player) => player.transformActive && player.type !== 'earth';
+function _endForm(player) {
+    player.transformActive = false;
+    player.currentForm = 'NONE';
+}
 
 // An enemy runs into a player who is invincible (Iron Will and others): the
 // enemy takes the damage. Same for P1 and P2.
@@ -1121,8 +1125,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             projectiles.splice(_pi, 1);
 
             if (runState.player.transformActive) {
-                runState.player.transformActive = false;
-                runState.player.currentForm = 'NONE';
+                _endForm(runState.player);
                 showNotification("FORM BROKEN!");
             }
         } else if ((runState.isCoopMode || runState.isAICompanionMode) && runState.player2 && !runState.player2.isDead && !runState.player2.isInvincible) {
@@ -1137,6 +1140,8 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                 createExplosion(runState.player2.x, runState.player2.y, _proj.color);
                 Projectile.release(_proj);
                 projectiles.splice(_pi, 1);
+                // Online the partner's form is the server's to end
+                if (runState.player2.transformActive && !runState.player2._ghost) _endForm(runState.player2);
                 if (runState.player2.hp <= 0) _player2Fell();
             }
         }
@@ -1262,8 +1267,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             createExplosion(runState.player.x, runState.player.y, '#5e3939');
 
             if (_touchEndsForm(runState.player)) {
-                runState.player.transformActive = false;
-                runState.player.currentForm = 'NONE';
+                _endForm(runState.player);
                 showNotification("FORM BROKEN!");
             }
 
@@ -1286,7 +1290,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     tookHit(runState.player2, p2Dmg);
                     floatingTexts.push(FloatingText.acquire(runState.player2.x, runState.player2.y - 20, Math.ceil(p2Dmg), '#e74c3c', 20));
                 }
-                if (_touchEndsForm(runState.player2)) { runState.player2.transformActive = false; runState.player2.currentForm = 'NONE'; }
+                if (_touchEndsForm(runState.player2)) _endForm(runState.player2);
                 const a2 = Math.atan2(enemy.y - runState.player2.y, enemy.x - runState.player2.x);
                 if (!(enemy instanceof Boss)) { enemy.x += Math.cos(a2) * 20; enemy.y += Math.sin(a2) * 20; }
                 // P2 death in co-op

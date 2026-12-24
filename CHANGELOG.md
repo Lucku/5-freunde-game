@@ -111,6 +111,7 @@ All notable changes to this project will be documented in this file, starting wi
 - **Plant and Psycho, and Lightning and Love, no longer share runes.** Switching on one hero's rune also switched on the other's. Saves are converted, and whoever had a shared rune on keeps it for both heroes ([Managers/SaveManager.js](Managers/SaveManager.js)).
 - **Skill tree, shop and hard mode count for every hero.** Love, Time, Void, Sound, Psycho, Mirror, Air and Chance overwrote parts of them at the start of a run, and Lightning's cooldown nodes made it slower.
 - **Love's ultimate, Heart of Unity, works.** It never started from the Ultimate card ([dlc/echos_of_eternity/LoveHero.js](dlc/echos_of_eternity/LoveHero.js)).
+- **In co-op, an enemy shot ends player 2's ultimate form, as it does for player 1.** Before, only touching an enemy did ([core/updateGameplayMid.js](core/updateGameplayMid.js)).
 - After a golem was broken early, Earth's next golem only lasted for the time that had been left ([dlc/rise_of_the_rock/EarthHero.js](dlc/rise_of_the_rock/EarthHero.js)).
 - **Void's Rift Slash dashes, stuns and leaves Echoes.** That part of the swing never ran ([dlc/champions_of_chaos/VoidHero.js](dlc/champions_of_chaos/VoidHero.js), [Player.js](Player.js)).
 - **After about 28 uses of Acid Rain nobody could shoot any more.** Each use left 18 invisible drops behind until the limit for shots was reached ([core/updateGameplayMid.js](core/updateGameplayMid.js)).

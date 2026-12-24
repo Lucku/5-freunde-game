@@ -45,7 +45,7 @@ class EarthHero {
 
         // Set Special Name
         player.specialName = "TECTONIC SHIELD";
-        player.specialMaxCooldown = 2400; // 40s (Increased from 20s)
+        player.specialMaxCooldown = 1200; // 20s
 
         // Seismic Slam (melee) runes. Rune III, the aftershock, is in melee().
         if (hasRune(player, 'e1')) player.meleeMaxCooldown *= 0.9;
@@ -512,10 +512,10 @@ class EarthHero {
             }
         }
 
-        // Cooldown Management (Since we override update, we must handle this)
+        // Cooldown Management (Since we override update, we must handle this;
+        // Player.update has already counted the special down)
         if (player.meleeCooldown > 0) player.meleeCooldown--;
         if (player.rangeCooldown > 0) player.rangeCooldown--;
-        if (player.specialCooldown > 0) player.specialCooldown--;
         if (player._rollImpactCooldown > 0) player._rollImpactCooldown--;
 
         // Clamp to Arena
