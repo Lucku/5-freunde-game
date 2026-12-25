@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import { packBoss, unpackBoss } from '../core/systems/bossView.js';
 
 // Online co-op: server bosses reach clients as Boss-prototype ghosts
 // (Boss.createGhost) so boss music hooks, the HP bar and the intro camera —
@@ -61,5 +62,31 @@ describe('Boss.createGhost', () => {
         expect(g.type).toBe('NEEDS_STATE');
         expect(() => g.drawGhost()).not.toThrow(); // straight to the plain body
         expect(depth).toBe(0);
+    });
+});
+
+describe('what a boss shows', () => {
+    const over = b => { const ghost = { type: b.type }; unpackBoss(ghost, JSON.parse(JSON.stringify(packBoss(b)))); return ghost; };
+
+    it('costs nothing while it is as always', () => expect(packBoss({ type: 'TANK', phase: 1, attackCooldown: 90, telegraphTimer: 0 })).toEqual({}));
+
+    it('arrives as it is: values, things, a single thing, and what is over', () => {
+        const goblin = { type: 'GREEN_GOBLIN', goblinState: 'DIVE', diveWindupTimer: 12.349, magnetTimer: 0, diveTarget: { x: 10, y: 20 }, diveVelocity: null };
+        expect(over(goblin)).toMatchObject({ goblinState: 'DIVE', diveWindupTimer: 12.35, diveTarget: { x: 10, y: 20 }, diveVelocity: null });
+        const golem = { type: 'CLOUD_GOLEM', _chargeState: null, _lightningStrikes: [{ x: 1, y: 2, radius: 60, life: 30, maxLife: 60 }] }, ghost = { type: 'CLOUD_GOLEM' };
+        unpackBoss(ghost, packBoss(golem));
+        const strike = ghost._lightningStrikes[0];
+        golem._lightningStrikes[0].life = 10; unpackBoss(ghost, packBoss(golem));
+        expect(ghost._lightningStrikes[0]).toBe(strike); // goes on, is not a new one
+        expect(strike.life).toBe(10);
+        golem._lightningStrikes = []; unpackBoss(ghost, packBoss(golem));
+        expect(ghost._lightningStrikes).toEqual([]);
+    });
+
+    it('stays as it began when the server runs the kind without its rules', () => {
+        expect(packBoss({ type: 'CHROME_LEVIATHAN' }).bv).toBeUndefined();
+        const ghost = { type: 'CHROME_LEVIATHAN', _laserAngle: 1.5 };
+        unpackBoss(ghost, packBoss({ type: 'CHROME_LEVIATHAN' }));
+        expect(ghost._laserAngle).toBe(1.5);
     });
 });

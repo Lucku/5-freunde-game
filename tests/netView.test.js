@@ -150,6 +150,17 @@ describe('the partner does not see', () => {
 });
 
 describe('what is sent', () => {
+    it('that a special was used: the body shows the cast', () => {
+        a = openArena({ heroes: ['water', 'fire'] });
+        const { ghost } = ghostOf(a.host);
+        a.step(5);
+        const before = ghost.specialCooldown || 0;
+        a.press(SPECIAL);
+        a.within(() => a.gs._sendSnapshot());
+        expect(a.host.specialCooldown).toBeGreaterThan(before + 20);
+        expect(Math.abs(ghost.specialCooldown - a.host.specialCooldown)).toBeLessThan(5);
+    });
+
     it('a garden once, then again when it is gone', () => {
         a = openArena({ heroes: ['thorn', 'water'] });
         const { ghost, sent } = ghostOf(a.host);

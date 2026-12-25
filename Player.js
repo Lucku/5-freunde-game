@@ -1224,20 +1224,21 @@ class Player {
     draw(gpu = null) {
         drawFires(ctx, this.fires);
         // DLC hook: customDraw replaces the whole draw. Heroes that only add
-        // effects around the normal figure call player.drawBody() themselves.
-        if (this.customDraw) this.customDraw(ctx);
+        // effects around the normal figure call player.drawBody(gpu) themselves.
+        if (this.customDraw) this.customDraw(ctx, gpu);
         else this.drawBody(gpu);
     }
 
     /** The standard hero figure: auras, buff rings, sprite, dash bar. `gpu`: see draw. */
     drawBody(gpu = null) {
+        const sculpted = !!gpu?.hasHero(this); // shows all of its states on the body
         ctx.save();
         ctx.translate(this.x, this.y);
         // Use stored aimAngle instead of calculating from mouse every frame
         ctx.rotate(this.aimAngle);
 
         // Black Hero Aura Visual
-        if (this.type === 'black') {
+        if (this.type === 'black' && !sculpted) {
             ctx.beginPath();
             ctx.arc(0, 0, 150, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(142, 68, 173, 0.1)'; // Faint purple
@@ -1248,7 +1249,7 @@ class Player {
         }
 
         // Metal Hero Invincibility Visual
-        if (this.type === 'metal' && this.invincibleTimer > 0) {
+        if (this.type === 'metal' && this.invincibleTimer > 0 && !sculpted) {
             ctx.beginPath();
             ctx.arc(0, 0, this.radius + 5, 0, Math.PI * 2);
             ctx.strokeStyle = '#bdc3c7'; // Silver/Metal color
@@ -1263,7 +1264,7 @@ class Player {
         }
 
         // Transformation Aura (all heroes — uses hero accent colour automatically)
-        if (this.transformActive && !gpu?.hasHero(this)) {
+        if (this.transformActive && !sculpted) {
             const t  = viewNow() / 1000;
             const hc = this.stats.color;
 
@@ -1308,7 +1309,7 @@ class Player {
         }
 
         // True Golden Mask Visuals
-        if (this.isGolden) {
+        if (this.isGolden && !sculpted) {
             // Golden Aura
             ctx.beginPath();
             ctx.arc(0, 0, this.radius + 15, 0, Math.PI * 2);
@@ -1327,9 +1328,9 @@ class Player {
         const _fireRaise = this._fireAnimTimer > 0
             ? Math.sin(this._fireAnimTimer / 8 * Math.PI) : 0;
         ctx.rotate(-this.aimAngle); ctx.translate(-this.x, -this.y); // the GPU places parts in the world
-        const _sculpted = gpu?.hero(runState, this);
+        if (sculpted) gpu.hero(runState, this);
         ctx.translate(this.x, this.y); ctx.rotate(this.aimAngle);
-        if (!_sculpted) drawHeroSprite(ctx, this.isGolden ? '#f1c40f' : this.stats.color, this.radius,
+        if (!sculpted) drawHeroSprite(ctx, this.isGolden ? '#f1c40f' : this.stats.color, this.radius,
             { lean: this._lean, fireRaise: _fireRaise });
         ctx.restore();
 

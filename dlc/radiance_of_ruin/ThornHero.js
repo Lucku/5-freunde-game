@@ -235,7 +235,7 @@ window.HERO_LOGIC['thorn'] = {
         // low-HP pulse were drawn from update() via window.ctx, so the draw-phase
         // canvas clear wiped them — the ultimate "did nothing" on screen even
         // though its damage ticked. customDraw runs in the draw pass (camera active).
-        player.customDraw    = (ctx) => { player.drawBody(); _self.draw(player, ctx); };
+        player.customDraw    = (ctx, gpu) => { player.drawBody(gpu); _self.draw(player, ctx); };
 
         // Special UI — Crimson Garden
         player.setupSpecial = function () {

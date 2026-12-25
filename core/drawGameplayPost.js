@@ -26,11 +26,13 @@ export function _drawGameplayPost() {
     const _canvas = globalThis.canvas;
     if (!_ctx || !_canvas) return; // server stub path — should never hit since loader installs a no-op
 
-    const _weatherParticles = globalThis.weatherParticles || [];
+    // The renderer has weather of its own, in the world and lit (render/weather.js).
+    const _own = !!globalThis.gameEffects?.on;
+    const _weatherParticles = (!_own && globalThis.weatherParticles) || [];
     const _currentWeather   = globalThis.currentWeather || null;
     const _weatherDuration  = globalThis.weatherDuration || 0;
-    const _weatherFlash     = globalThis._weatherFlash || 0;
-    const _weatherBolts     = globalThis._weatherBolts || [];
+    const _weatherFlash     = (!_own && globalThis._weatherFlash) || 0;
+    const _weatherBolts     = (!_own && globalThis._weatherBolts) || [];
     const _frame            = globalThis.frame || 0;
     const _isPlayerDying    = globalThis.isPlayerDying || false;
     const _playerDeathTimer = globalThis.playerDeathTimer || 0;
@@ -113,7 +115,7 @@ export function _drawGameplayPost() {
     }
     // DLC custom weather draw hook (screen-space, after all base weather)
     const _drawHooks = globalThis.window?._weatherDrawHooks;
-    if (_currentWeather && _drawHooks && _drawHooks[_currentWeather.id]) {
+    if (!_own && _currentWeather && _drawHooks && _drawHooks[_currentWeather.id]) {
         const _wBiomeLocks = globalThis.window?._weatherBiomeLocks;
         const _dhLock = _wBiomeLocks && _wBiomeLocks[_currentWeather.id];
         const _dhDlc = _dhLock && _dhLock.dlcId;

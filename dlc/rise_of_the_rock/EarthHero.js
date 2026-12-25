@@ -33,7 +33,7 @@ class EarthHero {
         player.customUpdate = (dx, dy, world) => EarthHero.update(player, dx, dy, world);
         // What the partner is shown online (core/systems/netView.js)
         player.netView = { isRolling: true, momentum: 1, rockShield: ['active', 'hp', 'maxHp'] };
-        player.customDraw = (ctx) => EarthHero.draw(player, ctx);
+        player.customDraw = (ctx, gpu) => EarthHero.draw(player, ctx, gpu);
         player.customSpecial = (world) => EarthHero.useSpecial(player, world);
         player.melee = (world) => EarthHero.melee(player, world); // Tremor Attack
         player.shoot = (dx, dy, world) => EarthHero.shoot(player, world); // Rock Throw
@@ -672,7 +672,9 @@ class EarthHero {
         return true; // Return true to block default Player.update movement
     }
 
-    static draw(player, ctx) {
+    static draw(player, ctx, gpu = null) {
+        const sculpted = !!gpu?.hasHero(player);
+        if (sculpted) player.drawBody(gpu);
         ctx.save();
         ctx.translate(player.x, player.y);
 
@@ -687,7 +689,9 @@ class EarthHero {
         const lightColor = isObsidian ? '#3a2828' : shadeColor(player.stats.color, +42);
         const accentClr  = isObsidian ? '#f1c40f' : player.stats.color;
 
-        if (player.isRolling) {
+        if (sculpted) {
+            // The body, the boulder and what shines on them are parts.
+        } else if (player.isRolling) {
             // ── ROLLING: momentum aura + ultimate aura + boulder ─────────
 
             // Momentum aura ring

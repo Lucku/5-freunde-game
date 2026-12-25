@@ -26,7 +26,7 @@
 /** Every hero has these. */
 const COMMON = {
     transformActive: true, currentForm: true, isGolden: true, invincibleTimer: 'timer',
-    _fireAnimTimer: 'timer', dashCooldown: 'timer', dashMaxCooldown: 1,
+    _fireAnimTimer: 'timer', dashCooldown: 'timer', dashMaxCooldown: 1, specialCooldown: 'timer',
     fires: [['x', 'y', 'radius', '-life']],
 };
 const shownOf = (player) => ({ ...COMMON, ...player.netView });

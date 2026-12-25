@@ -3,131 +3,32 @@
 // nothing of it, and it reads only what online snapshots carry too, so that a
 // partner's screen shows the same.
 //
-// `pose` functions work in the character's own space: the body's radius is 1,
-// x points where it looks. They place parts from the ground upwards.
+// The poses themselves: render/poses/.
 
 import { viewNow } from '../core/viewClock.js';
-import { BOMB, WINDUP_STEPS, getEnemySubType, windingUp } from '../core/systems/enemySystem.js';
+import { BOMB, WINDUP_STEPS, acquireEnemySlot, attackIn, windingUp } from '../core/systems/enemySystem.js';
+import { STATUS, poisonShown, statusBits } from '../core/systems/statusEffects.js';
 import { PROJ_FLAG } from '../core/systems/projectileSystem.js';
-import { EYE, GOLEM, IMP, KEG } from './parts/enemies.js';
-import { SIEGE } from './parts/tank.js';
 import { FIRE_HERO } from './parts/fire.js';
+import * as enemyParts from './parts/enemies.js';
+import { rgba } from './color.js';
 import { layoutOf } from './ground.js';
+import { DEBRIS, ENEMY_POSES } from './poses/enemies.js';
+import { BASE_BOSSES } from './poses/bosses.js';
+import { DLC_BOSSES } from './poses/dlcBosses.js';
+import { hasPose, poseHero } from './poses/heroes.js';
+import { crestOf, sufferOver, sufferUnder } from './poses/extras.js';
+import { PI, atan2, clamp, cos, hypot, max, min, mix, near, sin, turned } from './poses/math.js';
 
 const STEP = 1000 / 60;        // rates below are per simulation step
 const MAX_REMAINS = 160;       // pieces of the fallen
 const FALLEN = 46;             // steps until they are gone
 
-const { sin, cos, abs, min, max, hypot, atan2, PI } = Math;
-const clamp = (v, lo = 0, hi = 1) => min(hi, max(lo, v));
-const mix = (a, b, t) => a + (b - a) * t;
-const near = (rate, dt) => 1 - (1 - rate) ** dt; // share of the way in `dt` steps
-const turned = (from, to) => atan2(sin(to - from), cos(to - from));
-
-const WHITE = [255, 255, 255], FROST = [150, 205, 255], TOXIC = [57, 211, 83], HOT = [255, 70, 20], SHADE = [18, 8, 8];
-
-const POSES = {
-    // Runs on all fours, throws itself forward when it is close enough to bite.
-    BASIC(s, put) {
-        const step = sin(s.walk), lunge = s.close * (0.5 + 0.5 * sin(s.time * 0.35)), bob = 0.03 * abs(step) * s.run;
-        put(IMP.foot, -0.30 + step * 0.34, 0.42, 0, 1, 1, 8);
-        put(IMP.foot, -0.30 - step * 0.34, -0.42, 0, 1, 1, 8);
-        put(IMP.hand, 0.52 - step * 0.30 * s.run + lunge * 0.30, 0.64 - lunge * 0.22, -0.2 - lunge * 0.4, 1, 1, 14);
-        put(IMP.hand, 0.52 + step * 0.30 * s.run + lunge * 0.30, -0.64 + lunge * 0.22, 0.2 + lunge * 0.4, 1, -1, 14);
-        put(IMP.body, -0.04 + lunge * 0.06, 0, step * 0.10 * s.run, 1 + bob, 1 - bob, 26);
-        put(IMP.head, 0.30 + lunge * 0.16 + 0.015 * sin(s.time * 0.07), 0, -step * 0.07 * s.run + 0.10 * sin(s.time * 0.05 + s.seed), 1, 1, 34);
-    },
-
-    // Hovers. The lens narrows and burns while it takes aim.
-    SHOOTER(s, put, fx) {
-        const flap = sin(s.time * 0.22 + s.seed), aim = s.wind, up = 1 + 0.04 * sin(s.time * 0.08 + s.seed);
-        const back = s.shot * 0.22 + aim * 0.10;
-        put(EYE.fin, -0.45, 0.55, PI - 0.75 + flap * 0.22, up, -up, 30);
-        put(EYE.fin, -0.45, -0.55, PI + 0.75 - flap * 0.22, up, up, 30);
-        put(EYE.ball, -back * 0.4, 0, 0, up * (1 - aim * 0.04), up * (1 + aim * 0.05), 46);
-        put(EYE.barrel, 0.42 - back, 0, 0, up, up, 52);
-        const x = 0.86 - back;
-        put(EYE.lens, x, 0, 0, 1, 1 - 0.68 * aim, 54);
-        fx.glow(s, x + 0.1, 0, 0.30 + aim * 0.55, '#ffb030', 0.7 + aim * 3.2);
-    },
-
-    // Heavy: the body swings over the standing foot, the fists come down in turn.
-    BRUTE(s, put) {
-        const step = sin(s.walk), lift = cos(s.walk), smash = s.close * (0.5 + 0.5 * sin(s.time * 0.16));
-        const sway = step * 0.10 * s.run;
-        put(GOLEM.foot, -0.28 + step * 0.36, 0.44, 0, 1, 1, 10);
-        put(GOLEM.foot, -0.28 - step * 0.36, -0.44, 0, 1, 1, 10);
-        for (const side of [1, -1]) {
-            const swing = side * step * s.run, up = max(0, side * lift) * s.run, x = 0.56 - swing * 0.38 + smash * 0.26, y = side * (0.86 - smash * 0.32);
-            s.link(GOLEM.arm, 0.05, side * 0.70, x, y, 0.62, 30);
-            put(GOLEM.fist, x, y, -side * (0.25 + smash * 0.5), 1 + up * 0.12, side * (1 + up * 0.12), 26 + up * 18);
-        }
-        put(GOLEM.body, -0.02, sway * 0.6, sway, 1, 1, 48);
-        put(GOLEM.head, 0.50 + smash * 0.08, sway * 0.4, -sway * 0.8, 1, 1, 50);
-    },
-
-    // Waddles. The closer its target, the faster the fuse burns.
-    BOMBER(s, put, fx) {
-        const step = sin(s.walk * 1.2), beat = 0.5 + 0.5 * sin(s.fuse), swell = 1 + 0.07 * s.close * beat;
-        put(KEG.foot, step * 0.34, 0.45, 0.1, 1, 1, 9);
-        put(KEG.foot, -step * 0.34, -0.45, -0.1, 1, 1, 9);
-        put(KEG.hand, 0.35 - step * 0.25, 0.86, 0.4, 1, 1, 18);
-        put(KEG.hand, 0.35 + step * 0.25, -0.86, -0.4, 1, -1, 18);
-        if (s.close > 0) s.tint(HOT, s.close * beat * 0.55);
-        const wobble = step * 0.13 * s.run;
-        put(KEG.body, 0, 0, wobble, swell, swell, 44);
-        put(KEG.fuse, -0.66, 0.06, wobble + 0.2, 1, 1, 50);
-        s.tint(null);
-        fx.sparkle(s, -0.80, 0.34, 0.10 + s.close * 0.35, '#ffb040');
-        fx.glow(s, -0.80, 0.34, 0.30 + 0.25 * s.close * beat, '#ff9030', 1.6 + 3 * s.close * beat);
-    },
-
-    // The hull follows the tracks, the mask follows its target.
-    TANK(s, put, fx) {
-        const slam = s.slam, up = slam > 0 ? sin(min(slam / 0.85, 1) * PI * 0.5) * (slam > 0.93 ? (1 - slam) / 0.07 : 1) : 0;
-        s.turn += (0.004 + s.wind * 0.09) * s.dt;      // spins up before it fires
-        const size = 1 + up * 0.13 - s.shot * 0.02, shake = s.rage * 0.008 * sin(s.time * 1.7);
-        const way = turned(s.face, s.way);
-        put(s.rage ? SIEGE.broken : SIEGE.hull, shake, shake, way, size, size, 62 + up * 60);
-        for (const side of [1, -1]) {
-            const x = cos(way) * -0.80 - sin(way) * side * 0.46, y = sin(way) * -0.80 + cos(way) * side * 0.46;
-            put(SIEGE.stack, x * size, y * size, 0, size, size, 80 + up * 60);
-            fx.smoke(s, x * size, y * size, 0.05 + s.rage * 0.08);
-        }
-        const kick = 1 + s.shot * 0.10;
-        put(SIEGE.turret, 0, 0, s.turn - s.face, size * kick, size * kick, 84 + up * 60);
-        put(SIEGE.mask, 0.24, 0, 0, size, size, 92 + up * 60);
-        fx.glow(s, 0, 0, 0.45, s.rage ? '#ff5020' : '#ff8a30', 0.35 + s.shot * 3 + s.wind * 1.4 + up * 1.6 + s.rage * 0.25);
-    },
-};
-
-// Horned mask, plates of magma, a cape that burns at its hem.
-function poseFire(s, p, put, fx) {
-    const step = sin(s.walk), along = turned(s.face, s.way), run = s.run;
-    for (const side of [1, -1]) put(FIRE_HERO.foot, cos(along) * side * step * 0.36 * run - 0.05, side * 0.30 + sin(along) * side * step * 0.30 * run, along * 0.4 * run, 1, 1, 8);
-
-    const c = s.cape;
-    for (let i = c.length - 1; i > 0; i--) s.ribbon(FIRE_HERO.cape, i - 1, c.length - 1, c[i - 1], c[i], 1 + 0.03 * i + 0.04 * sin(s.time * 0.14 - i * 0.7), 14 + (c.length - i) * 1.5);
-    const end = c[c.length - 1];
-    fx.cape(s, end.x, end.y, atan2(end.y - c[c.length - 2].y, end.x - c[c.length - 2].x), run);
-
-    // Right hand: throws fire, or swings the blade from one side to the other.
-    const swing = s.swing, twist = swing >= 0 ? mix(-0.45, 0.45, swing) : -s.shot * 0.22 + step * 0.06 * run;
-    let rx = 0.62 + step * 0.16 * run + s.shot * 0.48, ry = 0.60 - s.shot * 0.34;
-    if (swing >= 0) { const a = mix(-1.15, 1.15, swing * swing * (3 - 2 * swing)); rx = cos(a) * 0.98; ry = sin(a) * 0.98; }
-    const lx = 0.60 - step * 0.16 * run - s.shot * 0.12, ly = -0.60;
-    const shoulder = side => [-0.04 * cos(twist) - side * 0.62 * sin(twist), side * 0.62 * cos(twist)];
-    s.link(FIRE_HERO.arm, ...shoulder(1), rx, ry, 0.56, 24);
-    s.link(FIRE_HERO.arm, ...shoulder(-1), lx, ly, 0.56, 24);
-    put(FIRE_HERO.hand, rx, ry, swing >= 0 ? atan2(ry, rx) : -0.2, 1.25, 1.25, 26);
-    put(FIRE_HERO.hand, lx, ly, 0.2, 1.25, -1.25, 26);
-    put(FIRE_HERO.torso, 0, 0, twist, 1 + 0.015 * sin(s.time * 0.06), 1, 36);
-    put(FIRE_HERO.head, 0.16, 0, twist * 0.35, 1.12, 1.12, 46);
-    const heat = p.transformActive ? 1 : 0;
-    fx.glow(s, rx + 0.14, ry, 0.34 + s.shot * 0.4 + heat * 0.25, '#ff7a20', 0.55 + s.shot * 2.4 + heat * 1.6);
-    fx.glow(s, lx + 0.14, ly, 0.30 + heat * 0.25, '#ff7a20', 0.45 + heat * 1.6);
-    if (heat) fx.ablaze(s);
-}
+const WHITE = [255, 255, 255], GOLDEN = [255, 210, 60], FROST = [150, 205, 255], TOXIC = [57, 211, 83], ROSY = [255, 110, 170], SCORCHED = [255, 120, 40], SHADE = [18, 8, 8];
+const RIM = 1.1;               // world units of bright edge around a hero
+const COMES = 34;              // steps a boss takes to arrive
+const BOSSES = { ...BASE_BOSSES, ...DLC_BOSSES };
+const RANGE = { SHOOTER: 260, STORM_ELEMENTAL: 400 }; // further away these do not attack
 
 export function createRigs(forge, fx) {
     const known = new Map();             // entity → how it moves
@@ -139,7 +40,7 @@ export function createRigs(forge, fx) {
         const p = placed[count++] ||= {};
         p.cell = cell;
         p.x = x; p.y = y; p.angle = angle; p.sx = sx; p.sy = sy; p.height = height;
-        p.opacity = opacity; p.tint = tint; p.amount = amount;
+        p.opacity = opacity; p.tint = tint; p.amount = amount; p.rim = false;
         return p;
     }
 
@@ -147,12 +48,18 @@ export function createRigs(forge, fx) {
         const s = {
             x, y, face: 0, way: 0, walk: Math.random() * 6, run: 0, time: 0, seed: Math.random() * 6, radius: 20,
             close: 0, wind: 0, shot: 0, fuse: 0, hurt: 0, slam: 0, rage: 0, swing: -1, turn: 0, dt: 0, vx: 0, vy: 0, squash: 0,
-            cape: null, last: frame, fresh: true, type: '', away: 1e9, wasSlam: 0,
+            pace: 0, lean: 0, spin: 0, alpha: 1, grow: 1, phase: 1, hem: 0.235, of: null, who: null, all: null, links: null, echoes: null, near: 0, // of bosses
+            sway: 0, dash: 0, cast: 0, joy: 0, down: 0, hp: null, special: 1e9, mark: 0, trail: [], // of heroes
+            cape: null, last: frame, fresh: true, type: '', pose: null, away: 1e9, wasSlam: 0,
             tint(color, much = 0) { tint = color || s.base; amount = color ? max(much, 0) : s.baseAmount; },
             base: null, baseAmount: 0,
+            /** Shown like this, however see-through the rules have made it. */
+            solid(much = 1) { opacity = much; },
+            /** A share of how visible it is as a whole. */
+            veil(much = 1) { opacity = s.alpha * much; },
             put(part, px, py, angle = 0, sx = 1, sy = 1, height = 20) {
-                const k = s.radius / part.radius, c = cos(s.face), n = sin(s.face), flat = 1 - s.squash * 0.16, wide = 1 + s.squash * 0.12;
-                px *= s.radius * flat; py *= s.radius * wide;
+                const k = s.radius * s.grow / part.radius, c = cos(s.face), n = sin(s.face), flat = 1 - s.squash * 0.16, wide = 1 + s.squash * 0.12;
+                px *= s.radius * s.grow * flat; py *= s.radius * s.grow * wide;
                 place(part, s.x + px * c - py * n, s.y + px * n + py * c, s.face + angle, sx * k * flat, sy * k * wide, height * k);
             },
             /** Slice `i` of `n` of a long part, between two points of the world. */
@@ -162,6 +69,34 @@ export function createRigs(forge, fx) {
             },
             /** A limb between two points; `length`: of the part as sculpted. */
             link(part, x0, y0, x1, y1, length, height) { s.put(part, (x0 + x1) / 2, (y0 + y1) / 2, atan2(y1 - y0, x1 - x0), max(0.35, hypot(x1 - x0, y1 - y0) / length), 1, height); },
+            /** World → own space, without its turn. */
+            within(wx, wy) { const c = cos(s.face), n = sin(s.face), dx = (wx - s.x) / s.radius, dy = (wy - s.y) / s.radius; return [dx * c + dy * n, dy * c - dx * n]; },
+            /** `n` places behind it, `gap` apart, as a snake follows its head: own space, with the direction of each. */
+            tail(n, gap) {
+                const far = gap * s.radius * s.grow;
+                s.links ||= Array.from({ length: n + 1 }, (_, i) => ({ x: s.x - cos(s.face) * far * i, y: s.y - sin(s.face) * far * i }));
+                s.links[0].x = s.x; s.links[0].y = s.y;
+                return s.links.slice(1).map((b, i) => {
+                    const a = s.links[i], d = hypot(b.x - a.x, b.y - a.y) || 1;
+                    b.x = a.x + (b.x - a.x) / d * far; b.y = a.y + (b.y - a.y) / d * far;
+                    const [x, y] = s.within(b.x, b.y);
+                    return { x, y, angle: atan2(a.y - b.y, a.x - b.x) - s.face };
+                });
+            },
+            /** The cloth down its back, once `cape` has moved it. */
+            cloth(part, wide, height) { for (let i = s.cape.length - 1; i > 0; i--) s.ribbon(part, i - 1, s.cape.length - 1, s.cape[i - 1], s.cape[i], wide + 0.03 * i, height + (s.cape.length - i) * 1.5); },
+            /** Its body once more, somewhere else in the world and see-through: echoes, decoys. `i`: which one. */
+            echo(i, x, y, size, much, color, shade = 0.6) {
+                const e = (s.echoes ||= [])[i] ||= create(x, y);
+                if (s.of._ghost && hypot(x - e.x, y - e.y) < 160) { x = mix(e.x, x, near(0.35, dt)); y = mix(e.y, y, near(0.35, dt)); } // a snapshot comes only every few frames
+                move(e, x, y, s.radius * size, atan2(s.who.y - y, s.who.x - x), false);
+                Object.assign(e, { type: s.type, of: s.of, who: s.who, all: s.all, phase: s.phase, rage: s.rage, hem: s.hem, base: color, baseAmount: shade, alpha: much });
+                const before = [tint, amount, opacity];
+                tint = color; amount = shade; opacity = much;
+                if (s.cape) cape(e);
+                s.pose(e, e.put, fx.silent, s.of);
+                [tint, amount, opacity] = before;
+            },
             /** Own space → world. */
             at(px, py) { const c = cos(s.face) * s.radius, n = sin(s.face) * s.radius; return [s.x + px * c - py * n, s.y + px * n + py * c]; },
         };
@@ -169,15 +104,20 @@ export function createRigs(forge, fx) {
     }
 
     /** Follow an entity: how far it went, where it looks. */
-    function follow(key, x, y, radius, look, still) {
+    function follow(key, ...how) {
         let s = known.get(key);
-        if (!s) known.set(key, s = create(x, y));
+        if (!s) known.set(key, s = create(how[0], how[1]));
+        return move(s, ...how);
+    }
+
+    function move(s, x, y, radius, look, still) {
         const dx = x - s.x, dy = y - s.y, moved = hypot(dx, dy), jump = moved > 160 || s.fresh;
         s.radius = radius;
-        if (jump) { s.face = look; s.way = look; s.cape = null; s.fresh = false; s.vx = s.vy = 0; } else if (dt > 0) {
+        if (jump) { s.face = look; s.way = look; s.cape = null; s.links = null; s.trail.length = 0; s.fresh = false; s.vx = s.vy = s.pace = 0; } else if (dt > 0) {
             s.vx = dx / dt; s.vy = dy / dt;
             const speed = moved / dt;
             s.run = mix(s.run, clamp(speed / 1.2), near(0.2, dt));
+            s.pace = mix(s.pace, speed, near(0.25, dt));
             s.walk += moved / radius * 1.5;
             if (speed > 0.15) s.way += turned(s.way, atan2(dy, dx)) * near(0.18, dt);
             if (!still) s.face += turned(s.face, look) * near(0.3, dt);
@@ -196,7 +136,7 @@ export function createRigs(forge, fx) {
     }
 
     function cape(s) {
-        const back = s.radius * 0.235, bx = s.x + cos(s.face) * s.radius * 0.10, by = s.y + sin(s.face) * s.radius * 0.10;
+        const back = s.radius * s.hem, bx = s.x + cos(s.face) * s.radius * 0.10, by = s.y + sin(s.face) * s.radius * 0.10;
         s.cape ||= Array.from({ length: 10 }, (_, i) => ({ x: bx - cos(s.face) * back * i, y: by - sin(s.face) * back * i }));
         s.cape[0].x = bx; s.cape[0].y = by;
         let angle = s.face + PI;
@@ -219,74 +159,124 @@ export function createRigs(forge, fx) {
         return range(from);
     }
 
-    // Colour over the whole body: hits, frost, poison.
-    function mood(s, hit, frozen, poison) {
-        if (hit > s.hurt + 0.3) s.squash = 1;
-        s.hurt = hit;
-        s.base = null; s.baseAmount = 0;
-        if (hit > 0) { s.base = WHITE; s.baseAmount = hit * 0.75; } else if (frozen > 0) { s.base = FROST; s.baseAmount = 0.55; } else if (poison > 0) { s.base = TOXIC; s.baseAmount = 0.25 + min(1, poison / 100) * 0.35; }
-        tint = s.base; amount = s.baseAmount;
+    // A thin bright edge, so that a hero stands out from the ground of their own
+    // colour too: the same parts once more behind them, a little larger and pale.
+    function rim(from, color) {
+        const n = count - from;
+        for (let i = from; i < from + n; i++) {
+            const p = placed[i], out = 1 + RIM / (p.cell.half * hypot(p.sx, p.sy) * 0.6);
+            Object.assign(placed[i + n] ||= {}, p);
+            if (p.cell.wide === p.cell.half) p.sx *= out; // slices of a cape lie end to end
+            p.sy *= out; p.tint = color; p.amount = 1; p.opacity *= p.opacity; p.rim = true;
+        }
+        count += n;
     }
 
-    /** Has this boss just fired in all directions? Told by the shots around it, so online looks the same. */
-    function fires(rs, b) {
+    // Colour over the whole body: hits, frost, fire, poison.
+    function mood(s, hit, frozen, poison, bits) {
+        if (hit > s.hurt + 0.3) s.squash = 1;
+        s.hurt = hit;
+        const [color, much] = hit > 0 ? [WHITE, hit * 0.75]
+            : bits & STATUS.charmed ? [ROSY, 0.40]
+            : frozen ? [FROST, 0.55]
+            : bits & STATUS.burning ? [SCORCHED, 0.22 + 0.08 * sin(s.time * 0.4)]
+            : poison > 0 ? [TOXIC, 0.12 + min(1, poison / 100) * 0.26] : [null, 0];
+        s.base = tint = color; s.baseAmount = amount = much;
+    }
+
+    /** How many shots of enemies are right at its body: told by the shots themselves, so online looks the same. */
+    function shotsAt(rs, b) {
         let n = 0;
         for (let i = 0; i < rs.projectileCount; i++) if (rs.projectileFlags[i] & PROJ_FLAG.IS_ENEMY && hypot(rs.projectileX[i] - b.x, rs.projectileY[i] - b.y) < b.radius * 0.7) n++;
-        return n > 6;
+        return n;
     }
 
     // Whoever was there a moment ago and is not any more falls apart.
     function fall(s) {
-        if (s.type === 'hero') return;
+        if (!s.pose) return; // a hero
         const from = count, before = dt, heavy = s.radius > 45;
         dt = 0; s.dt = 0;
-        POSES[s.type](s, s.put, fx.silent);
+        s.alpha = 1;
+        s.grow = 1;
+        s.pose(s, s.put, fx.silent, s.of);
         dt = before;
         for (let i = from; i < count && remains.length < MAX_REMAINS; i++) {
             const p = placed[i], a = atan2(p.y - s.y, p.x - s.x) + (Math.random() - 0.5) * 1.2, push = (0.6 + Math.random() * 2.2) * (heavy ? 2.2 : 1);
             remains.push({ ...p, vx: cos(a) * push + s.vx * 0.5, vy: sin(a) * push + s.vy * 0.5, spin: (Math.random() - 0.5) * 0.3, lift: 0, up: 1.5 + Math.random() * 2, age: heavy ? -90 : 0, tint: null, amount: 0 });
         }
-        count = from; tint = null; amount = 0;
-        if (heavy) fx.slam(s); else fx.fallen(s);
+        count = from; tint = null; amount = 0; opacity = 1;
+        if (heavy) { fx.slam(s); fx.fallen(s, BOSSES[s.type]?.debris); } else fx.fallen(s, DEBRIS[s.type]);
         if (s.type === 'BOMBER' && s.away < BOMB.trigger + 12) fx.blast({ x: s.x, y: s.y, color: '#ff8a30', size: 50 }); // it was not shot, it went off
     }
 
-    function enemy(rs, key, type, x, y, radius, alpha, frozen, cooldown, hit, poison) {
-        const from = count, who = nearestPlayer(rs, x, y), away = hypot(who.x - x, who.y - y);
+    // `e` is a slot of the entity table, or online the ghost that the snapshot
+    // told of. Both are read the same way, so both look the same.
+    function enemy(rs, key, e) {
+        const { subType: type, x, y, alpha } = e, from = count, who = nearestPlayer(rs, x, y), away = hypot(who.x - x, who.y - y), frozen = e.frozenTimer > 0;
         const beyond = clamp((max(-x, -y, x - edge.width, y - edge.height) + 12) / 70); // still climbing up the cliff
-        const s = follow(key, x, y, radius * (1 - 0.45 * beyond), atan2(who.y - y, who.x - x), frozen > 0);
-        s.type = type; s.away = away;
+        const s = follow(key, x, y, e.radius * (1 - 0.45 * beyond), atan2(who.y - y, who.x - x), frozen);
+        const bits = statusBits(e), poison = poisonShown(e), left = attackIn(e), crest = crestOf(e);
+        s.type = type; s.pose = ENEMY_POSES[type]; s.away = away; s.alpha = alpha; 
+        s.spin = e._ghost ? s.spin + turned(s.spin, e.shieldAngle || 0) * near(0.4, dt) : e.shieldAngle || 0; // a snapshot comes only every few frames
         if (!frozen) {
             const reach = type === 'BOMBER' ? 190 : s.radius + 46;
             s.close = mix(s.close, type === 'BOMBER' ? clamp((reach - away) / 130) : away < reach ? 1 : 0, near(0.15, dt));
             s.fuse += (0.10 + s.close * 0.55) * dt;
             if (type === 'BOMBER') fx.warn(x, y, BOMB.reach, clamp((170 - away) / (170 - BOMB.trigger)));
         }
-        if (type === 'SHOOTER') {
-            const ready = windingUp(cooldown) && away <= 260 && !frozen;
-            if (s.wind > 0.5 && !ready) s.shot = 1;
-            s.wind = ready ? mix(s.wind, 1 - cooldown / WINDUP_STEPS, near(0.6, dt)) : max(0, s.wind - 0.2 * dt);
-        }
-        mood(s, clamp(hit / 6), frozen, poison);
+        const ready = windingUp(left) && !frozen && away <= (RANGE[type] || Infinity);
+        if (s.wind > 0.5 && !ready) s.shot = 1;
+        s.wind = ready ? mix(s.wind, 1 - left / WINDUP_STEPS, near(0.6, dt)) : max(0, s.wind - 0.2 * dt);
+        mood(s, clamp((e._ghost ? e._hitFlash || 0 : e.hitFlashTimer) / 6), frozen, poison, bits);
         if (beyond > 0 && !s.base) { s.base = tint = SHADE; s.baseAmount = amount = beyond * 0.7; }
         opacity = alpha;
-        return finish(s, POSES[type], from);
+        crest?.under(s, s.put, fx);
+        sufferUnder(s, bits, s.put);
+        s.pose(s, s.put, fx);
+        s.tint(null);
+        crest?.over(s, s.put, fx);
+        tint = null; amount = 0;
+        sufferOver(s, bits, frozen, poison, s.put, fx);
+        opacity = 1;
+        return range(from);
     }
 
     function boss(rs, b) {
-        const from = count, who = nearestPlayer(rs, b.x, b.y);
-        const s = follow(b, b.x, b.y, b.radius, atan2(who.y - b.y, who.x - b.x), b.frozenTimer > 0);
-        s.type = b.type;
-        s.rage = b.phase >= 2 ? 1 : 0;
+        const from = count, who = nearestPlayer(rs, b.x, b.y), frozen = b.frozenTimer > 0, kind = BOSSES[b.type];
+        // `size`: thin ones are drawn larger, so that they fill the circle that hits.
+        const s = follow(b, b.x, b.y, b.radius * (kind.size || 1), atan2(who.y - b.y, who.x - b.x), frozen);
+        s.type = b.type; s.pose = kind.body; s.of = b; s.who = who;
+        s.all = rs.player2 && !rs.player2.isDead ? [rs.player, rs.player2] : [rs.player];
+        s.phase = b.phase || 1; s.rage = b.phase >= 2 ? 1 : 0;
+        s.close = mix(s.close, hypot(who.x - b.x, who.y - b.y) < b.radius + 70 ? 1 : 0, near(0.15, dt));
+
+        // It comes down from above, or opens up out of nothing.
+        const come = clamp(s.time / COMES), left = 1 - come;
+        s.grow = kind.floats ? 1 - 0.85 * left ** 3 : 1 + 0.9 * left * left;
+        if (s.come < 1 && come === 1) { s.squash = 1; if (kind.floats) fx.landed(s); else fx.slam(s); }
+        s.come = come;
+
         s.slam = b.telegraphTimer > 0 && b.telegraphData ? clamp(1 - b.telegraphTimer / 60, 0.001, 1) : 0;
         if (s.wasSlam > 0.8 && !s.slam) { s.squash = 1; fx.slam(s); }
         s.wasSlam = s.slam;
-        const left = b.attackCooldown, ready = windingUp(left) && !s.slam && !(b.frozenTimer > 0);
-        s.wind = ready ? mix(s.wind, 1 - left / WINDUP_STEPS, near(0.6, dt)) : max(0, s.wind - 0.2 * dt);
-        if (s.shot < 0.3 && fires(rs, b)) { s.shot = 1; fx.muzzles(s, b.radius); }
-        mood(s, clamp((b._hitFlash || b.hitFlashTimer || 0) / 6) * 0.6, b.frozenTimer, b.poisonStacks || 0);
+        const wait = b.attackCooldown, ready = windingUp(wait) && !s.slam && !frozen;
+        s.wind = ready ? mix(s.wind, 1 - wait / WINDUP_STEPS, near(0.6, dt)) : max(0, s.wind - 0.2 * dt);
+        const shots = shotsAt(rs, b);
+        if (shots > s.near) { if (s.shot < 0.3 && shots > 6 && b.type === 'TANK') fx.muzzles(s, b.radius); s.shot = 1; }
+        s.near = shots;
+
+        const bits = statusBits(b), poison = poisonShown(b);
+        mood(s, clamp((b._hitFlash || b.hitFlashTimer || 0) / 6) * 0.6, frozen, poison, bits);
+        s.alpha = opacity = (b.alpha ?? 1) * min(1, come * 1.6);
+        if (kind.cape) { s.hem = kind.cape; cape(s); }
         if (b.immune) fx.shield(s);
-        return finish(s, POSES[b.type], from);
+        kind.around?.(s, s.put, fx, b);
+        sufferUnder(s, bits, s.put);
+        s.pose(s, s.put, fx, b);
+        tint = null; amount = 0;
+        sufferOver(s, bits, false, poison, s.put, fx);
+        opacity = 1;
+        return range(from);
     }
 
     return {
@@ -297,7 +287,9 @@ export function createRigs(forge, fx) {
         begin(arena) {
             const t = viewNow();
             dt = clamp((t - now) / STEP, 0, 6);
-            if (t < now || t - now > 1000 || layout !== layoutOf(arena)) { known.clear(); remains = []; }
+            const fresh = layout !== layoutOf(arena);
+            if (t < now || t - now > 1000 || fresh) { known.clear(); remains = []; }
+            if (forge.tidy(fresh)) remains = [];
             layout = layoutOf(arena); edge = arena;
             now = t; frame++; count = 0;
         },
@@ -314,30 +306,37 @@ export function createRigs(forge, fx) {
         },
 
         /** Has this entity a body made of parts? */
-        has: e => !!POSES[e.isBoss ? e.type : e.subType] && !(e.isBoss && e.type !== 'TANK'),
-
-        hasType: type => type !== 'TANK' && !!POSES[type],
+        has: e => !!(e.isBoss ? BOSSES[e.type] : ENEMY_POSES[e.subType]),
+        hasType: type => !!ENEMY_POSES[type],
 
         /** An enemy of the entity table. */
-        enemy: (rs, i) => enemy(rs, rs.enemyId[i], getEnemySubType(rs, i), rs.enemyX[i], rs.enemyY[i], rs.enemyRadius[i],
-            rs.enemyAlpha[i], rs.enemyFrozenTimer[i], rs.enemyShootCooldown[i], rs.enemyHitFlashTimer[i], rs.enemyPoisonStacks[i]),
+        enemy: (rs, i) => enemy(rs, rs.enemyId[i], acquireEnemySlot(rs, i)),
 
-        /** One of `bossInstances`: a boss, or online any enemy at all, as the snapshot told. */
-        body: (rs, b) => (b.isBoss ? boss(rs, b)
-            : enemy(rs, b, b.subType, b.x, b.y, b.radius, b.alpha, b.frozenTimer, b.shootCooldown, b._hitFlash || 0, b.poisonStacks || 0)),
+        /** One of `bossInstances`: a boss, or online any enemy at all. */
+        body: (rs, b) => (b.isBoss ? boss(rs, b) : enemy(rs, b, b)),
         /** True for heroes that have parts. */
-        hasHero: p => p.type === 'fire',
+        hasHero: hasPose,
 
         hero(rs, p) {
-            const from = count, s = follow(p, p.x, p.y, p.radius || 20, p.aimAngle, false);
-            s.type = 'hero';
+            const from = count, s = follow(p, p.x, p.y, p.radius || 20, p.aimAngle, false), down = p.isDead || p.hp <= 0 || rs.isPlayerDying && p === rs.player;
             if (p._fireAnimTimer > 0) s.shot = max(s.shot, p._fireAnimTimer / 8);
             const blow = (rs.meleeAttacks || []).find(m => (m.owner || rs.player) === p);
             s.swing = blow ? 1 - blow.life / blow.maxLife : -1;
+            // What it does is read from what it is like now, not told by the simulation.
+            const go = (much, to, rate) => mix(much, to, near(rate, dt)), left = p.specialCooldown || 0;
+            s.dash = down ? 0 : go(s.dash, clamp((s.pace - 9) / 4), 0.4);
+            s.cast = left > s.special + 20 ? 1 : max(0, s.cast - 0.05 * dt);
+            s.joy = go(s.joy, rs.bossDeathTimer > 0 && !down ? 1 : 0, 0.08);
+            s.down = down ? min(1, s.down + 0.05 * dt) : max(0, s.down - 0.07 * dt);
+            if (p.hp < s.hp - 0.5) { s.hurt = min(1, 0.45 + (s.hp - p.hp) / (p.maxHp || 60) * 3); s.squash = 1; } else s.hurt = max(0, s.hurt - 0.12 * dt);
+            s.special = left; s.hp = p.hp;
+            if (s.time > s.mark + 3 && s.pace > 1) { s.mark = s.time; s.trail.unshift({ x: s.x, y: s.y, face: s.face }); if (s.trail.length > 4) s.trail.pop(); } else if (s.pace <= 1) s.trail.length = 0;
             cape(s);
-            tint = s.base = p.isGolden ? [255, 210, 60] : null;
-            amount = s.baseAmount = p.isGolden ? 0.55 : 0;
-            return finish(s, (state, put, effects) => poseFire(state, p, put, effects), from);
+            [s.base, s.baseAmount] = s.hurt > 0 ? [WHITE, s.hurt * 0.7] : p.isGolden ? [GOLDEN, 0.46] : [null, 0];
+            tint = s.base; amount = s.baseAmount;
+            finish(s, (state, put, effects) => poseHero(state, p, put, effects), from);
+            rim(from, rgba(p.isGolden ? '#fff0b0' : p.stats?.color || '#ffffff').map(v => mix(v, 255, 0.6)));
+            return range(from);
         },
 
         /** Pieces of the fallen; under the living. */
@@ -358,15 +357,15 @@ export function createRigs(forge, fx) {
                 r.lift = max(0, r.lift + r.up * dt); r.up -= 0.22 * dt;
                 if (r.lift === 0) r.up = 0;
                 const left = clamp((FALLEN - r.age) / 14), p = placed[count++] ||= {};
-                Object.assign(p, r);
+                Object.assign(p, r); p.rim = false;
                 p.height = r.height * 0.5 + r.lift; p.sx = r.sx * mix(0.6, 1, left); p.sy = r.sy * mix(0.6, 1, left); p.opacity = left;
             }
             return range(from);
         },
 
-        /** Sculpt every part now, while nobody waits for it. */
+        /** Sculpt what nearly every run needs, while nobody waits for it. The rest follows at its first use. */
         warmUp() {
-            for (const set of [IMP, EYE, GOLEM, KEG, SIEGE, FIRE_HERO]) for (const part of Object.values(set)) forge.cell(part);
+            for (const set of [...Object.values(enemyParts), FIRE_HERO]) for (const part of Object.values(set)) forge.cell(part);
         },
     };
 }

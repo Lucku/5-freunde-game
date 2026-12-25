@@ -45,6 +45,12 @@ function writeSlotConfig(slot, saveDir) {
         pauseOnFocusLoss: false,       // clicking one window must not pause the other
     };
     fs.writeFileSync(file, JSON.stringify(config, null, 2));
+    // A new save has every DLC off; a match with a DLC hero needs that DLC on both sides.
+    const dlcFile = path.join(saveDir, 'dlcs.json');
+    if (!fs.existsSync(dlcFile)) {
+        const folders = fs.readdirSync(path.join(__dirname, '..', '..', 'dlc'), { withFileTypes: true });
+        fs.writeFileSync(dlcFile, JSON.stringify(folders.filter(d => d.isDirectory()).map(d => d.name)));
+    }
 }
 
 function relayCode(slotId) {
@@ -125,6 +131,14 @@ app.whenReady().then(() => {
     const left = firstWin.getBounds().x;
     firstWin.setBounds(tile(left, 0));
     rest.forEach((slot, i) => createWindow(slot, tile(left, i + 1)));
+    if (cfg.pictures) {
+        fs.mkdirSync(cfg.pictures, { recursive: true });
+        let n = 0;
+        setInterval(() => {
+            n++;
+            for (const [id, win] of Object.entries(windows)) if (!win.isDestroyed()) win.webContents.capturePage().then(image => fs.writeFileSync(path.join(cfg.pictures, `${id}-${n}.png`), image.toPNG())).catch(() => {});
+        }, 10000);
+    }
 });
 
 app.on('window-all-closed', () => app.quit());

@@ -246,9 +246,9 @@ window.HERO_LOGIC['dream'] = {
         // Draw-pass hook: Dreamscape aura / drowsy Zz / dream-pool / Long Sleep
         // tint were inlined in update() → wiped by the draw-phase clear. customDraw
         // replaces the whole draw, so the normal figure is drawn here too.
-        player.customDraw = function (ctx) {
+        player.customDraw = function (ctx, gpu) {
             _self.draw(player, ctx);
-            player.drawBody();
+            player.drawBody(gpu);
         };
 
         // Special UI — Lucidity gauge for Dreamscape

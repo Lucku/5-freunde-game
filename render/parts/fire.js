@@ -1,4 +1,4 @@
-// fire.js — the hero of fire: horned mask, plates of cooled magma, ember cape.
+// fire.js — the hero of fire: red helmet, plates of cooled magma, ember cape.
 
 import { part } from './part.js';
 
@@ -12,15 +12,22 @@ export const FIRE_HERO = {
         s.limb(0.26, 0.09, 0.01, { x: -0.10, y: 0.90, turn: 1.9, both: true, z: 0.42, rise: 0.36, edge: 0.07, of: 'obsidian' });
         s.box(0.10, 0.20, 0.05, { x: 0.28, z: 0.3, rise: 0.25, edge: 0.08, of: 'basalt' });
     }),
-    head: part('fire head', { ...HERO, half: 1.15 }, s => {
-        s.bow(0.46, 1.15, 0.115, { x: -0.40, y: 0.24, turn: 1.0, both: true, z: 0.5, rise: 0.42, edge: 0.1, of: 'horn' });       // horns, swept back
-        s.disc(0.42, 0.38, { x: -0.02, z: 0.45, rise: 0.4, edge: 0.36, of: 'obsidian' });
-        s.poly(0.40, 6, { x: 0.10, stretch: 0.92, z: 0.6, rise: 0.34, edge: 0.18, of: 'mask' });
-        s.limb(0.40, 0.055, 0.02, { x: 0.42, turn: Math.PI, on: true, rise: 0.12, edge: 0.05, of: 'mask' });                    // ridge
-        s.limb(0.20, 0.075, 0.03, { x: 0.29, y: 0.10, turn: 2.05, both: true, on: true, rise: -0.16, edge: 0.04, of: 'dark' });
-        s.limb(0.15, 0.048, 0.02, { x: 0.29, y: 0.11, turn: 2.05, both: true, on: true, rise: 0.05, edge: 0.04, of: 'hot' });
-        s.limb(0.12, 0.022, 0.01, { x: 0.05, y: 0.20, turn: 2.6, both: true, on: true, rise: -0.08, edge: 0.02, of: 'ember' });  // war paint
-        s.disc(0.05, 0.05, { x: 0.0, on: true, rise: 0.08, edge: 0.04, of: 'ember' });
+    // The helmet all five friends wear (images/title.png): dome with a ridge, one
+    // dark visor from side to side, below it two jaw plates with a slit between them.
+    head: part('fire head', { ...HERO, half: 0.8 }, s => {
+        s.disc(0.58, 0.46, { x: -0.02, z: 0.04, rise: 0.06, edge: 0.1, of: 'dark' });                                             // keeps it apart from the cape
+        s.box(0.13, 0.08, 0.03, { x: 0.52, z: 0.04, rise: 0.08, edge: 0.05, of: 'dark' });
+        s.disc(0.38, 0.38, { x: 0.08, z: 0.44, rise: 0.10, edge: 0.2, of: 'visor' });                                            // one slit from cheek to cheek
+        s.poly(0.225, 4, { x: 0.52, y: 0.172, turn: Math.PI / 4 + 0.16, both: true, z: 0.30, rise: 0.24, edge: 0.06, of: 'crimson' });               // jaw, …
+        s.poly(0.150, 4, { x: 0.535, y: 0.172, turn: Math.PI / 4 + 0.16, both: true, on: true, rise: -0.14, edge: 0.10, form: 'flat' });               // … hollowed
+        s.box(0.22, 0.055, 0.03, { x: 0.21, y: 0.395, turn: -0.24, both: true, z: 0.42, rise: 0.28, edge: 0.05, of: 'crimson' });                   // cheeks
+        s.disc(0.36, 0.41, { x: -0.17, z: 0.42, rise: 0.36, edge: 0.3, of: 'crimson' });
+        s.disc(0.35, 0.33, { x: -0.17, z: 0.62, rise: 0.36, edge: 0.33, form: 'flat', of: 'crimson', melt: 0.03 });              // two slopes up to the ridge
+        s.bow(0.365, 1.0, 0.026, { x: -0.17, on: true, rise: 0.08, edge: 0.03, of: 'glint' });                                   // brow
+        s.limb(0.71, 0.026, 0.045, { x: -0.50, on: true, rise: 0.09, edge: 0.03, of: 'glint' });                                 // ridge
+        s.limb(0.17, 0.020, 0.020, { x: 0.03, y: 0.10, turn: 1.75, both: true, on: true, rise: -0.10, edge: 0.02, of: 'dark' });  // engraved panels
+        s.limb(0.33, 0.020, 0.012, { x: 0.00, y: 0.265, turn: Math.PI - 0.06, both: true, on: true, rise: -0.10, edge: 0.02, of: 'dark' });
+        s.box(0.10, 0.045, 0.03, { x: -0.15, y: 0.42, both: true, z: 0.5, rise: 0.2, edge: 0.05, of: 'glint' });                 // ears
     }),
     arm: part('fire arm', { ...HERO, half: 0.62 }, s => { s.limb(0.56, 0.17, 0.13, { x: -0.28, z: 0.2, rise: 0.3, edge: 0.15, of: 'basalt' }); s.box(0.10, 0.16, 0.05, { x: 0.12, on: true, rise: 0.1, edge: 0.05, of: 'magma' }); }),
     hand: part('fire hand', { ...HERO, half: 0.5 }, s => {

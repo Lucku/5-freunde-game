@@ -44,6 +44,10 @@ export const BOMB = { trigger: 60, reach: 100 };  // BOMBER: goes off this close
 export const WINDUP_STEPS = 30;                   // steps before a shot in which the aim shows
 /** Is it about to shoot? Snapshots carry the cooldown only then. */
 export const windingUp = cooldown => cooldown > 0 && cooldown <= WINDUP_STEPS;
+// Types that announce their attack, and what counts down to it.
+const COUNTDOWN = { SHOOTER: 'shootCooldown', SNIPER: 'shootCooldown', SUMMONER: 'summonCooldown', STORM_ELEMENTAL: 'shootCooldown', ENTROPY_MAGE: 'shootCooldown' };
+/** Steps until this enemy attacks; 0: it does not say. Online the last WINDUP_STEPS travel as `wu`. */
+export const attackIn = e => (COUNTDOWN[e.subType] ? e[e._ghost ? 'shootCooldown' : COUNTDOWN[e.subType]] || 0 : 0);
 
 // Subtype enum — base 11 subtypes + DLC-extended.
 export const ENEMY_SUBTYPES = [

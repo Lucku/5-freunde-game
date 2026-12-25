@@ -5,7 +5,7 @@
 import { viewNow } from '../core/viewClock.js';
 
 export const MAX_PARTICLES = 20000;
-export const KIND = { spark: 0, ember: 1, smoke: 2, chip: 3, fire: 4 };
+export const KIND = { spark: 0, ember: 1, smoke: 2, chip: 3, fire: 4, flake: 5, bubble: 6, mote: 7, rain: 8, sand: 9 };
 
 const FIELDS = 12, STEP = 1000 / 60;
 const LONGEST = 240;      // steps a particle may live

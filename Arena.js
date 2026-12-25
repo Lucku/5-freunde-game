@@ -118,11 +118,12 @@ class Arena {
         console.log(`Generating Arena: Layout ${layout}, Biome ${biomeType}, Size ${this.width}x${this.height}, Wave ${currentWave}`);
 
         // --- Biome Generation ---
-        // DLC Hook
+        // Zones and obstacles a biome places itself (DLC); the base biomes only
+        // reset what they draw there, their zones follow below.
         if (window.BIOME_LOGIC && window.BIOME_LOGIC[biomeType]) {
             window.BIOME_LOGIC[biomeType].generate(this);
         }
-        else if (biomeType === 'fire') {
+        if (biomeType === 'fire') {
             this.biomeZones.push(new BiomeZone(cx - 600, cy - 600, 300, 300, 'LAVA'));
             this.biomeZones.push(new BiomeZone(cx + 300, cy + 300, 300, 300, 'LAVA'));
             this.biomeZones.push(new BiomeZone(cx - 300, cy + 300, 200, 200, 'LAVA'));
@@ -142,8 +143,8 @@ class Arena {
         } else if (biomeType === 'black') {
             // Dark Energy Patches
             for (let i = 0; i < 8; i++) {
-                const bx = Math.random() * (this.width - 400) + 200;
-                const by = Math.random() * (this.height - 400) + 200;
+                const bx = Math.random() * (this.width - 650) + 200;
+                const by = Math.random() * (this.height - 650) + 200;
                 this.biomeZones.push(new BiomeZone(bx, by, 250, 250, 'DARK_ENERGY'));
             }
         }
@@ -439,12 +440,16 @@ class Arena {
         if (!gpu?.ground(this)) this._drawFloor(ctx, theme);
 
         // Draw Biome Zones
-        this.biomeZones.forEach(zone => { if (!gpu?.paintsZone(zone)) zone.draw(ctx); });
+        this.biomeZones.forEach(zone => { if (!gpu?.paints(zone)) zone.draw(ctx); });
 
         // Draw Traps
-        this.traps.forEach(trap => trap.draw(ctx));
+        this.traps.forEach(trap => { if (!gpu?.paints(trap)) trap.draw(ctx); });
 
-        if (gpu?.blocks(this)) return;
+        const drawn = gpu?.blocks(this);
+        if (drawn) {
+            for (const obs of this.obstacles) if (!drawn(obs)) obs.draw(ctx);
+            return;
+        }
         // Draw Obstacles — blit baked layer. Auto-rebuild if DLC adds /
         // removes obstacles (PoisonFlask spawn or consume) since last bake.
         if (this._staticObstacleLayerDirty()) this._rebuildStaticObstacleLayer();
@@ -628,6 +633,12 @@ class Arena {
         }
     }
 
+    /** This dark energy is used up; the zone goes at the end of the step. */
+    exhaustZone(zone) {
+        zone.depleted = true;
+        floatingTexts.push(FloatingText.acquire(zone.x + zone.w / 2, zone.y + zone.h / 2, "DEPLETED", "#555", 20));
+    }
+
     _applyZoneToPlayer(zone, player) {
         // Player Interaction
         if (player.x > zone.x && player.x < zone.x + zone.w &&
@@ -640,10 +651,7 @@ class Arena {
                     zone.healthYielded += 1;
                     floatingTexts.push(FloatingText.acquire(player.x, player.y - 30, "+1", "#9b59b6", 14));
 
-                    if (zone.healthYielded >= zone.maxHealthYield) {
-                        zone.depleted = true;
-                        floatingTexts.push(FloatingText.acquire(zone.x + zone.w / 2, zone.y + zone.h / 2, "DEPLETED", "#555", 20));
-                    }
+                    if (zone.healthYielded >= zone.maxHealthYield && !runState.isOnlineMode) this.exhaustZone(zone); // online: the server says when
                 }
             } else {
                 // Damage other heroes (Makuta Fight Logic)

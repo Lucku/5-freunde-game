@@ -189,7 +189,7 @@ window.HERO_LOGIC['void'] = {
             echoes: [['x', 'y', 'angle', '-delay', '-life']],
             _corruptionRings: [['x', 'y', '+age']],
         };
-        player.customDraw = (ctx) => { this.draw(player, ctx); player.drawBody(); };
+        player.customDraw = (ctx, gpu) => { this.draw(player, ctx); player.drawBody(gpu); };
         player.customUpdate = (dx, dy) => {
             this.update(player, dx, dy);
             return false; // allow normal movement processing

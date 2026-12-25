@@ -78,7 +78,7 @@ class ChanceHero {
 
         player.customUpdate = (dx, dy, world) => ChanceHero.update(player, dx, dy, world);
         player.customSpecial = (world) => ChanceHero.useSpecial(player, world);
-        player.customDraw = (ctx) => { player.drawBody(); ChanceHero.draw(player, ctx); };
+        player.customDraw = (ctx, gpu) => { player.drawBody(gpu); ChanceHero.draw(player, ctx); };
         player.shoot = (dx, dy, world) => ChanceHero.shootDice(player, dx, dy, world);
 
         // Form Name

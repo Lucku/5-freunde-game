@@ -321,9 +321,9 @@ class PoisonHero {
         // Draw-pass hook: the Alchemy (flask) HUD used to be drawn from update()
         // via drawFlaskUI, so the draw-phase canvas clear wiped it. drawFlaskUI
         // self-manages its (screen-space) transform, so it's safe in the draw pass.
-        player.customDraw = (ctx) => {
+        player.customDraw = (ctx, gpu) => {
             if (!ctx) return;
-            player.drawBody();
+            player.drawBody(gpu);
             if (!player._ghost) PoisonHero.drawFlaskUI(player); // online the partner has their own HUD
             PoisonHero.drawToxicity(player, ctx);
         };

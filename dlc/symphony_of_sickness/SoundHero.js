@@ -133,10 +133,10 @@ class SoundHero {
         // Draw-pass hook (camera transform active). The sync/BPM meter, totems and
         // beat indicator used to be drawn from handlePassiveLogic during the UPDATE
         // phase, so the draw-phase canvas clear wiped them — the meter never showed.
-        player.customDraw = (ctx) => {
+        player.customDraw = (ctx, gpu) => {
             if (!ctx) return;
             SoundHero.drawTotems(ctx, player);
-            player.drawBody();
+            player.drawBody(gpu);
             SoundHero.drawUI(player, ctx);
             SoundHero.drawBeatIndicator(player, ctx);
         };

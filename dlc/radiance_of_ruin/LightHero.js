@@ -294,7 +294,7 @@ window.HERO_LOGIC['light'] = {
         // icon), aurum trail and revelation ring used to be drawn from update()
         // via window.ctx, so the draw-phase canvas clear wiped them — the mask
         // state stopped showing. customDraw runs in the draw pass (camera active).
-        player.customDraw    = (ctx) => { player.drawBody(); _self.draw(player, ctx); };
+        player.customDraw    = (ctx, gpu) => { player.drawBody(gpu); _self.draw(player, ctx); };
 
         // Special UI (Revelation gauge = Integrity)
         player.setupSpecial = function () {

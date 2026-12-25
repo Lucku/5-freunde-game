@@ -59,7 +59,7 @@ npm run online:test -- --server my-pi       # against a running server instead o
 ```
 The launcher rebuilds `dist/`, starts a throwaway local server on port 3101 (data in the OS temp dir), and logs in the test accounts `ot-host` / `ot-guest`. It then opens the real game and walks it through the real lobby into a match. The autopilot partner walks a loop while shooting (with full aim assist), picks the first upgrade on level-up and continues story chapters. Every 2 s each window prints a status line (wave, positions as seen by both sides, enemy count, round-trip time). Ctrl+C or closing the windows stops everything.
 
-Useful options (`--help` lists all): `--p1 auto` (watch both play), `--p2 you` (play both windows yourself), `--hero1` / `--hero2`, `--mode STORY`, `--dev` (use the running Vite dev server), `--no-build`. `--hidden --duration 60` runs both players offscreen and exits non-zero if one never got into the match or the game threw an error on one of the screens (printed once, with its stack), which makes a quick check after netcode changes. `--server` takes the same forms as the in-game server field (a bare host means port 3001). On a shared server, set `ONLINE_TEST_PASSWORD` so the test accounts aren't guessable.
+Useful options (`--help` lists all): `--p1 auto` (watch both play), `--p2 you` (play both windows yourself), `--hero1` / `--hero2`, `--mode STORY`, `--dev` (use the running Vite dev server), `--no-build`. `--hidden --duration 60` runs both players offscreen and exits non-zero if one never got into the match or the game threw an error on one of the screens (printed once, with its stack), which makes a quick check after netcode changes. `--pictures <dir>` saves what both players see every 10 seconds. `--server` takes the same forms as the in-game server field (a bare host means port 3001). On a shared server, set `ONLINE_TEST_PASSWORD` so the test accounts aren't guessable.
 
 The older tools still work: **Online Sim** in the browser build (`npm run dev`, then `D` on the main menu; needs a login, idle bot, Testing Grounds rules) and the headless `test-arena.js` (its server address is hardcoded at the top).
 
@@ -75,7 +75,7 @@ npm run visual:perf                         # frame times of five heavy scenes
 
 To measure on a player's machine, start the game with `--benchmark`. On the Steam Deck: Steam → right-click the game → Properties → Launch Options → `--benchmark`. It takes about a minute, shows the frame and GPU times of three lighting levels and writes them to `benchmark.txt` next to the save files. Remove the launch option afterwards.
 
-`npm run slice` starts a fixed fight in the new look (Volcano, Fire hero, four enemies, TANK in wave 5; on the Steam Deck the launch option `--slice`). Nothing in it is saved. The rules of that look are in [ART.md](ART.md).
+`npm run slice` starts a fixed fight in the new look (Volcano, Fire hero, four enemies, a TANK at the end of each of the five waves; on the Steam Deck the launch option `--slice`). Nothing in it is saved. The rules of that look are in [ART.md](ART.md).
 
 `npm run forge` opens the forge viewer: one hero, enemy, boss or pickup under a light that follows the mouse. ←→ changes the thing, ↑↓ the biome, 1–6 the view (lit, clay, slope, height, silhouette, gloss and glow), Z between large and game size, C the light colour, B the colour vision, Esc leaves. Nothing is saved.
 

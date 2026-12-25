@@ -332,6 +332,7 @@ class WaterBiome {
     }
 
     draw(ctx, arena) {
+        if (window.gameEffects?.on) return; // the renderer has its own air
         if (!this.bubbles.length) return;
         ctx.save();
         this.bubbles.forEach(b => {
@@ -520,6 +521,7 @@ class IceBiome {
     }
 
     draw(ctx, arena) {
+        if (window.gameEffects?.on) return; // the renderer has its own air
         if (!this.snowflakes.length) return;
         ctx.save();
         ctx.fillStyle = '#ddeeff';
@@ -700,6 +702,7 @@ class PlantBiome {
     }
 
     draw(ctx, arena) {
+        if (window.gameEffects?.on) return; // the renderer has its own air
         if (!this.spores.length) return;
         ctx.save();
         this.spores.forEach(s => {
@@ -924,6 +927,7 @@ class MetalBiome {
     }
 
     draw(ctx, arena) {
+        if (window.gameEffects?.on) return; // the renderer has its own air
         if (!this.particles.length) return;
         ctx.save();
         this.particles.forEach(p => {
@@ -1249,6 +1253,7 @@ class BlackBiome {
 
     // Called after all entities — screen-space shadow overlay
     draw(ctx, arena) {
+        if (window.gameEffects?.on) return; // the renderer has its own air
         const cam = arena.camera;
         const t   = this._t;
 

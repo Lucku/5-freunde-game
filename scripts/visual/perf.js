@@ -29,7 +29,28 @@ const SCENES = [
         tick: `createExplosion(1300 + Math.random() * 400, 1350 + Math.random() * 300, '#ff6600');` },
     { id: 'weather', setup: START.replace('BIOME', "'water'") + `TestingGrounds.setWeather('THUNDERSTORM'); weatherDuration -= 130;`,
         tick: `weatherDuration = Math.max(weatherDuration, 600);` },
+    // The dearest floor with snow settling on it.
+    { id: 'weather-snow', setup: START.replace('BIOME', "'plant'") + `TestingGrounds.setWeather('BLIZZARD'); weatherDuration -= 130;`,
+        tick: `weatherDuration = Math.max(weatherDuration, 600);` },
 ];
+// One floor each, only on request: --only floor
+const WORLDS = ['fire', 'ice', 'water', 'plant', 'metal', 'black', ...require('./shots.js').DLC];
+const FLOORS = WORLDS.map(b => ({ id: `floor-${b}`, setup: START.replace('BIOME', `'${b}'`) }));
+// Into another world every 16 frames, each for the first time: its longest frame is the hitch of a new wave. For --seconds 5.
+FLOORS.push({ id: 'first-visits', setup: `globalThis.visits = 0; ${START.replace('BIOME', "'fire'")}`,
+    tick: `const worlds = ${JSON.stringify(WORLDS)}; if (++visits % 16 === 0 && worlds[visits / 16]) V.stage(worlds[visits / 16]);` });
+// Every kind of enemy at once, one in ten an elite, half with something on them; and the same without either. On request: --only mixed
+for (const more of [true, false]) FLOORS.push({ id: more ? 'mixed150' : 'mixed150-bare', setup: START.replace('BIOME', "'metal'") + `
+    const types = window.ENEMY_TYPES, ill = [{ burnTimer: 1e9 }, { poisonStacks: 60 }, { _stunTimer: 1e9 }, { _slowTimer: 1e9, _slowFactor: 0.9 }, { _lightRevealed: 1e9 }];
+    for (let i = 0; i < 150; i++) {
+        const a = i * 2.399, r = 150 + i * 3.4, e = V.enemy(types[i % types.length], 1500 + Math.cos(a) * r, 1500 + Math.sin(a) * r * 0.7);
+        e.hp = e.maxHp = 1e9; e.speed = 1;
+        e.isElite = ${more} && i % 10 === 0; e.eliteType = e.isElite ? ELITE_TYPES[i / 10 % 4] : null;
+        if (${more} && i % 2 === 0) Object.assign(e, { _fxOn: true }, ill[i / 2 % 5]);
+    }` });
+// A new boss every 16 frames: its longest frame is the hitch when one enters. For --seconds 7.
+FLOORS.push({ id: 'first-bosses', setup: `globalThis.visits = 0; ${START.replace('BIOME', "'metal'")}`,
+    tick: `const all = __perf.bosses ||= ['TANK', 'SPEEDSTER', 'SUMMONER', 'NOVA', 'RHINO', 'HYDRA', 'MAKUTA', 'GREEN_GOBLIN', 'ZEUS', 'CLOUD_GOLEM', 'TEMPEST', ...Object.keys(_DLC_BOSS_REGISTRY)]; if (++visits % 16 === 0 && all[visits / 16 - 1]) { enemies.length && enemies.splice(0, enemies.length); V.boss(all[visits / 16 - 1]); }` });
 
 // Page side: time every rAF callback; one sample per frame.
 const PROBE = `(() => {
@@ -65,7 +86,7 @@ async function runPerf({ js, app, job, sleep, progress, errors }) {
     const gpuCpuSeconds = () => (app.getAppMetrics().find(m => m.type === 'GPU')?.cpu.cumulativeCPUUsage) ?? 0;
 
     const scenes = {};
-    for (const scene of SCENES) {
+    for (const scene of job.only ? [...SCENES, ...FLOORS].filter(s => new RegExp(job.only).test(s.id)) : SCENES) {
         await js(`__perf.tick = null; __vis.seed(1234); (() => { ${scene.setup} })(); __perf.tick = () => { ${scene.tick || ''} }; 1`);
         await sleep(1500);
         const cpu0 = gpuCpuSeconds();
@@ -79,6 +100,7 @@ async function runPerf({ js, app, job, sleep, progress, errors }) {
         scenes[scene.id] = { frames, js: summarize(r.js), interval: summarize(r.interval), gpu: summarize(r.gpu), gpuCpu: round((gpuCpuSeconds() - cpu0) * 1000 / frames), objects: r.objects, scale: r.scale };
         progress(`  measured ${scene.id}`);
     }
+    progress(`  the renderer needed ${Math.round(await js(`gameRenderer.stats?.startMs ?? 0`))} ms to start`);
     return { scenes, errors: [...new Set(errors)] };
 }
 

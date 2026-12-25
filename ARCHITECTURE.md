@@ -64,8 +64,11 @@ The game is moving from Canvas 2D to WebGL 2 step by step (plan: [`tasks/graphic
 | [`render/level.js`](render/level.js), [`render/benchmark.js`](render/benchmark.js) | Automatic lighting level; `--benchmark` |
 | [`render/viewer.js`](render/viewer.js), [`render/stage.js`](render/stage.js) | Forge viewer (`--forge`); the empty stage it shares with the benchmark |
 | [`render/forge.js`](render/forge.js), [`render/parts/`](render/parts/materials.js) | New art: parts of characters and props as data (rounded shapes, height, material), sculpted once on the GPU |
-| [`render/rigs.js`](render/rigs.js) | Puts characters together from parts and moves them; pieces of the fallen |
-| [`render/ground.js`](render/ground.js), [`render/quads.js`](render/quads.js) | Floors with a material: plates, pools, cliff, blocks, marks, props |
+| [`render/rigs.js`](render/rigs.js) | Follows every character (gait, wind-up, hits), places its parts; pieces of the fallen |
+| [`render/poses/`](render/poses/enemies.js) | How each enemy, boss and hero is put together and moves; crests of elites and states in `extras.js` |
+| [`render/ground.js`](render/ground.js), [`render/quads.js`](render/quads.js) | Floors with a material: plates, zones, traps, edge, blocks, marks, props |
+| [`render/floors.js`](render/floors.js), [`render/shaders/biomes/`](render/shaders/biomes/volcano.glsl) | Which floor a biome has; one file with ground, edge and blocks for each |
+| [`render/weather.js`](render/weather.js) | Weather in the lit world: particles, and what lies on the ground |
 | [`render/effects.js`](render/effects.js), [`render/particles.js`](render/particles.js) | What shines: shots, blades, danger marks, blasts; 20,000 particles moved by the vertex shader |
 | [`render/slice.js`](render/slice.js) | `--slice`: a fixed fight in the new look |
 | [`UI/Hud.js`](UI/Hud.js), [`hud.css`](hud.css) | The HUD (DOM, on top of the picture) |
@@ -75,8 +78,15 @@ The game is moving from Canvas 2D to WebGL 2 step by step (plan: [`tasks/graphic
 
 **New art (Phase 4, look in [`ART.md`](ART.md)).** It is used while the GPU renderer and lighting are on (`modern()` in `render/index.js`); otherwise, and for everything not ported yet, the Canvas 2D art stays. The drawing code asks: `gpu.ground(arena)`, `gpu.blocks(arena)`, `gpu.hasBody(enemy)`, `gpu.hero(runState, player)`, `gpu.showsShot(…)`. A `false` means "paint it yourself".
 
-- **A character** is a set of parts in `render/parts/` plus a pose in `POSES` (`render/rigs.js`). Rigs keep what they need for the motion (gait, springs, wind-up) themselves, on the view clock. They never write to the entity.
-- **Enemies come from two places.** In singleplayer they are slots of the entity table (`rigs.enemy(rs, i)`). Online every enemy is a plain object in `runState.bossInstances` with `isBoss: false` (`rigs.body(rs, e)`). Both end in the same function. A pose may only read what snapshots carry; wind-ups travel as `wu`, the last 30 steps of a cooldown.
+- **A character** is a set of parts in `render/parts/` plus a pose in `render/poses/`. The forge sculpts a part when it is first drawn. Its sheet holds what is in play: when it is full, a part is missing for one frame and `tidy()` starts the sheet over. Rigs keep what they need for the motion (gait, springs, wind-up) themselves, on the view clock. They never write to the entity.
+- **Enemies come from two places.** In singleplayer they are slots of the entity table (`rigs.enemy(rs, i)`). Online every enemy is a plain object in `runState.bossInstances` with `isBoss: false` (`rigs.body(rs, e)`). Both end in the same function. A pose may only read what snapshots carry; wind-ups travel as `wu`, the last 30 steps of a cooldown (`attackIn` says which one counts).
+- **A boss** has a `body` and, for what surrounds it in the world, `around`: strikes, rings, lasers, echoes. Its canvas drawing does not run while it has a body.
+- **A floor** is one GLSL file with four functions: `ground`, `beyond` (outside the arena), `top` and `wall` (blocks). `floor.frag` and `block.frag` are the frame around it, compiled once for colour and once for relief. A biome without an entry in `render/floors.js` keeps its Canvas 2D ground. Zones and traps lie on top of any floor, so custom maps can mix them. `gpu.paints(thing)` says which of them the renderer draws.
+  - **What a floor knows of its rules** comes from the biome's `BIOME_LOGIC` object, read only: `mood` (four numbers for the shader, such as wind or gravity), `things` (what the rules put on the floor, such as a sanctuary) and `dangers` (warnings, drawn by `render/effects.js`). Online, what the server decides reaches these fields through the biome's `netState`.
+  - **Zones** are in two sets of shaders, `base` and `dlc` ([`render/shaders/zones/`](render/shaders/zones/base.glsl)). `ZONES` names the set, the kind and, for round zones, the list in the rules that says where they work.
+  - **`drawSigns(ctx, arena)` of a DLC biome** is the part of its `draw` that players need to see. It runs instead of `draw` while the renderer draws the floor.
+  - **Floors of the base game compile behind the loading ring, those of the DLCs afterwards**, one shader at a time (`later` in `addProgram`, `compileNext`). A floor that is needed sooner compiles at once.
+- **A change of biome** between two waves is one picture of the old world and one of the new, joined along a moving front (`startFront`, `drawFront` in `render/index.js`).
 - **Effects are light**, drawn into the lit picture before bloom, so they lie over everything. That is why a blast on a hero's own spot opens in the middle. The simulation asks for one with `globalThis.gameEffects?.blast(…)`; it does not exist on the server.
 
 Rules:
@@ -86,7 +96,7 @@ Rules:
 - **A flash of light:** `globalThis.gameLights?.add({ x, y, color, radius, intensity, ttl })`, a ring in the air: `gameLights?.wave({ x, y, radius })`. The `?.` matters: neither exists on the server. Lights that follow an entity belong in `render/scene.js`.
 - **What the player cannot see must not get a light or a shape** (`_netHidden`, burrowed, nearly transparent enemies), or the light gives it away.
 - **`draw()` of a hero, boss or DLC enemy runs twice per frame**, once for the picture and once for its shape. It must not count or change anything. On the form sheet, `shadowBlur` and light added with `lighter` or `screen` do not count as shape, and drawing after an absolute `setTransform` is ignored.
-- **A new biome** gets an entry in `render/looks.js`, or a `look` on its `BIOME_LOGIC` entry if it comes with a DLC. Check that walls and enemies stay readable: `npm run visual -- --only biome/`.
+- **A new biome** gets a floor in `render/floors.js` (with its zones in `ZONES`; [tests/dlcGround.test.js](tests/dlcGround.test.js) fails without) and an entry in `render/looks.js`, or a `look` on its `BIOME_LOGIC` entry if it comes with a DLC. Check that walls and enemies stay readable: `npm run visual -- --only biome/`.
 - **Porting an entity:** put its picture into a shared draw function in its system file, use that for both renderers, add a feed in `render/sprites.js`, then compare with `npm run visual` and `npm run visual:diff`.
 
 ### State access
@@ -155,7 +165,7 @@ Pools: `Particle` and `FloatingText` have static `acquire()` / `release()` pools
 - **Slows** scale the distance an enemy covered in its own `update()` (`updateEnemy`), which also covers DLC enemies and bosses. Writing `vx`, `speedMultiplier` or similar on an enemy has no effect.
 - **Player hooks:** `player.onDamaged(dmg)` runs for every way a player loses health to an enemy (contact at most once per half second); never wrap `takeDamage` for this. `player.onHurt(dmg)` returning true dodges a hit, `player.onLethal()` returning true prevents a death, `player.onKill(enemy)` gets the enemy, `player.onMeleeHit(enemy)` runs per melee hit.
 - **Runes:** `hasRune(player, id)` reads that player's own list. `runeHolder(id)` finds whoever carries a rune for two heroes; such runes have `team: true` in their definition, which adds "Needs both heroes in play" to the altar card.
-- **Online:** the server calculates, `statusBits(e)` travels as `fx` in the snapshot, and clients only draw the marks.
+- **Online:** the server calculates, `statusBits(e)` travels as `fx` in the snapshot, and clients only draw it: `STATUS` on the body (render/poses/extras.js), the rest as marks above it.
 
 [`core/systems/crimsonGarden.js`](core/systems/crimsonGarden.js) is the garden that Thorn's special and some runes plant.
 
@@ -263,6 +273,7 @@ saveData = {
 
 - **Snapshots**: cubic-Hermite-interpolated entity positions (Catmull-Rom tangents). Delta-encoded per entity (first appearance carries full payload, subsequent frames send only changed fields).
 - **What a hero shows and leaves in the arena** ([`core/systems/netView.js`](core/systems/netView.js)): a hero's `init` lists the fields its drawing reads in `player.netView`, and the partner's screen gets them (`p1.v`), only when they change. `player.ownView` lists what only the server knows for sure about the own hero (`p2.v`); its own client counts along and is set right when it stays off for more than 20 steps. Every hero's form is in there. A new ability needs its fields in one of the lists, and `tests/netView.test.js` compares both drawings.
+- **What a boss shows** ([`core/systems/bossView.js`](core/systems/bossView.js)): `packBoss` on the server and `unpackBoss` on the client hold both ends of the same list. A new boss field that is drawn goes into `SHOWN`. Elites travel as `el`, with the first sight of an enemy.
 - **Projectiles** of the packs carry `look` in their first snapshot (life, growth and the look's `sent` fields). The client goes on from there by itself.
 - **Own shots** appear at once: `Player.fire()` runs the hero's `shoot` and tags the shots as predicted. The server's copy then takes their place, or hands over what it rolled (`adoptLook`).
 - **Biome rituals** travel as `rit` (totems, infection count, turned biome).

@@ -106,8 +106,11 @@ const fadeIn = (weather, left) => Math.min(1, (weather.duration - left) / FADE_I
 export function updateWeatherVisuals(rs, W, H) {
     const parts = rs.weatherParticles;
     const w1 = rs.currentWeather, w2 = rs.currentWeather2;
-    if (w1 && rs.weatherDuration > 0) SPAWN[w1.id]?.(parts, W, H, fadeIn(w1, rs.weatherDuration));
-    if (w2 && rs.weatherDuration2 > 0) SPAWN_SECOND[w2.id]?.(parts, W, H, fadeIn(w2, rs.weatherDuration2));
+    if (globalThis.gameEffects?.on) parts.length = 0; // the renderer has its own, see render/weather.js
+    else {
+        if (w1 && rs.weatherDuration > 0) SPAWN[w1.id]?.(parts, W, H, fadeIn(w1, rs.weatherDuration));
+        if (w2 && rs.weatherDuration2 > 0) SPAWN_SECOND[w2.id]?.(parts, W, H, fadeIn(w2, rs.weatherDuration2));
+    }
 
     for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];

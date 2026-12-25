@@ -6,7 +6,7 @@
 // window shows before and after.
 
 async function runCheck({ win, js, errors, job, sleep, progress }) {
-    const { PAGE_HELPERS } = require('./shots.js');
+    const { PAGE_HELPERS, DLC } = require('./shots.js');
     const failed = [];
     let count = 0;
     const check = (name, ok, detail = '') => {
@@ -87,7 +87,8 @@ async function runCheck({ win, js, errors, job, sleep, progress }) {
     same('lighting high again: same picture', paused, await picture());
 
     // The baked shapes, read back from the GPU: something in the middle, nothing cut off at the edge.
-    await js(`[0, 3, 4, 5, 6].forEach((sides, i) => { V.enemy('SPEEDSTER', 1300 + i * 80, 1300).sides = sides; }); 1`);
+    // Enemies of a type without sculpted parts still use them.
+    await js(`[0, 3, 4, 5, 6].forEach((sides, i) => { V.enemy('PLAIN', 1300 + i * 80, 1300).sides = sides; }); 1`);
     await redraw();
     const baked = await js(`(() => {
         const { gl } = gameRenderer.device, { forms } = gameRenderer.lighting, frame = gl.createFramebuffer(), before = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -267,6 +268,33 @@ async function runCheck({ win, js, errors, job, sleep, progress }) {
     same('boss intro: paused and resized keeps the picture', intro, await picture(), 6);
     await resize(job.width, job.height);
     await js(`togglePause(); gameRunning = false; initMenu(); document.getElementById('menu-overlay').style.display = 'none'; __vis.step(30); 1`);
+
+    await start('fire');
+    // ── Enemy shots on every floor ───────────────────────────────────────
+    // One that flies towards you must be seen in time.
+    await setting('lighting', 'high');
+    const light = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    for (const biome of ['fire', 'ice', 'water', 'plant', 'metal', 'black', ...DLC]) {
+        // Flying to the right, in places without a zone where possible; what is around them is measured first.
+        await js(`V.enemyShots('${biome}'); 1`);
+        await step(20);
+        const at = await js(`Array.from({ length: runState.projectileCount }, (_, i) => [Math.round(runState.projectileX[i] - arena.camera.x), Math.round(runState.projectileY[i] - arena.camera.y)])`);
+        // Its middle is bright, its rim dark: one of the two is always far from the ground.
+        // 32 points of the ground: with fewer, one that hits a thin crack would count for far more than the crack covers.
+        const around = (x, y, r, n) => Array.from({ length: n }, (_, i) => [Math.round(x + Math.cos(i * 2 * Math.PI / n) * r), Math.round(y + Math.sin(i * 2 * Math.PI / n) * r)]);
+        const RIM = [12, 14, 16, 18], GROUND = 32, mean = list => list.reduce((sum, v) => sum + v, 0) / list.length;
+        const seen = (await pixelAt(...at.flatMap(([x, y]) => [[x, y], ...around(x, y, 34, GROUND), ...RIM.flatMap(r => around(x, y, r, 8))]))).map(light), each = 1 + GROUND + 8 * RIM.length;
+        const ratios = at.map((_, i) => {
+            const [middle, ...rest] = seen.slice(i * each, (i + 1) * each), ground = mean(rest.slice(0, GROUND));
+            const rims = RIM.map((_r, k) => mean(rest.slice(GROUND + k * 8, GROUND + k * 8 + 8)));
+            return Math.max(contrast(middle, ground), contrast(Math.min(...rims), ground));
+        });
+        check(`enemy shots stand out: ${biome}`, at.length === 6 && Math.min(...ratios) >= 3, ratios.map(r => r.toFixed(1)).join(' '));
+        await js(`projectiles.length = 0; 1`);
+    }
+
+    await js(`gameRunning = false; initMenu(); document.getElementById('menu-overlay').style.display = 'none'; __vis.step(30); 1`);
 
     await start('chance');
     await js(`V.stage('plant'); __vis.step(5); 1`);

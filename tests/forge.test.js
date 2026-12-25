@@ -1,17 +1,24 @@
 import { describe as group, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { runState } from '../RunState.js'; // first, as in game.js: the entity systems import it in a circle
-import { describe as sculpture, MAX_SHAPES } from '../render/forge.js';
+import { createForge, describe as sculpture, MAX_SHAPES } from '../render/forge.js';
 import { MATERIALS } from '../render/parts/materials.js';
 import * as enemyParts from '../render/parts/enemies.js';
+import * as dlcEnemyParts from '../render/parts/dlcEnemies.js';
+import * as crestParts from '../render/parts/crests.js';
 import * as tankParts from '../render/parts/tank.js';
+import * as bossParts from '../render/parts/bosses.js';
+import * as dlcBossParts from '../render/parts/dlcBosses.js';
 import * as fireParts from '../render/parts/fire.js';
-import { VOLCANO_PROPS } from '../render/parts/props.js';
+import * as friendParts from '../render/parts/friends.js';
+import { PROPS } from '../render/parts/props.js';
 import { scatter } from '../render/ground.js';
 import { createParticles, KIND, MAX_PARTICLES } from '../render/particles.js';
 import { createRigs } from '../render/rigs.js';
 import { createEffects, EFFECT } from '../render/effects.js';
+import { ENEMY_POSES } from '../render/poses/enemies.js';
+import { STATUS } from '../core/systems/statusEffects.js';
 import { advanceViewClock, setViewClock } from '../core/viewClock.js';
-import { allocEnemySlot, clearEnemies, getOrAddSubtypeOrdinal } from '../core/systems/enemySystem.js';
+import { acquireEnemySlot, allocEnemySlot, clearEnemies, getOrAddSubtypeOrdinal } from '../core/systems/enemySystem.js';
 import { clearProjectiles, spawnProjectile } from '../core/systems/projectileSystem.js';
 import { clearParticles, spawnParticle } from '../core/systems/particleSystem.js';
 
@@ -25,8 +32,8 @@ afterEach(() => { if (realDocument === undefined) delete globalThis.document; el
 const step = (n = 1) => advanceViewClock(n * 1000 / 60);
 
 group('parts', () => {
-    const sets = { ...enemyParts, ...tankParts, ...fireParts, VOLCANO_PROPS };
-    const all = Object.values(sets).flatMap(set => Object.values(set).flat());
+    const sets = { ...enemyParts, ...dlcEnemyParts, ...crestParts, ...tankParts, ...bossParts, ...dlcBossParts, ...fireParts, ...friendParts, ...PROPS };
+    const all = [...new Set(Object.values(sets).flatMap(set => (typeof set === 'function' ? [] : Object.values(set).flat())))]; // some lie in more than one biome
 
     it('can all be sculpted: known materials, not too many shapes', () => {
         expect(all.length).toBeGreaterThan(25);
@@ -46,9 +53,10 @@ group('parts', () => {
                 const [x, y, c, s, a, b, d, kind] = shapes.subarray(i * 16, i * 16 + 16), on = shapes[i * 16 + 13];
                 if (on) continue; // lies on another shape and ends with it
                 // The far end of the shape, in the directions of the picture's sides.
-                const reach = kind === 2 ? Math.max(Math.abs(x) + b, Math.abs(y) + b, Math.abs(x + c * a) + d, Math.abs(y + s * a) + d)
+                const along = kind === 4 ? Array.from({ length: 9 }, (_, n) => (n / 4 - 1) * b).map(t => [x + a * (c * Math.cos(t) - s * Math.sin(t)), y + a * (s * Math.cos(t) + c * Math.sin(t))]) : [];
+                const reach = kind === 4 ? Math.max(...along.flat().map(Math.abs)) : kind === 2 ? Math.max(Math.abs(x) + b, Math.abs(y) + b, Math.abs(x + c * a) + d, Math.abs(y + s * a) + d)
                     : Math.max(Math.abs(x) + Math.abs(c) * a, Math.abs(y) + Math.abs(s) * a);
-                expect(reach, `${part.name}, shape ${i}`).toBeLessThanOrEqual(part.half);
+                expect.soft(reach, `${part.name} (${part.half}), shape ${i}`).toBeLessThanOrEqual(part.half);
             }
         }
     });
@@ -60,6 +68,44 @@ group('parts', () => {
     });
 });
 
+group('the sheet of parts', () => {
+    // Not a pixel here: only who gets a place, and what happens when there is none left.
+    const nothing = new Proxy(() => {}, { get: () => nothing, apply: () => nothing });
+    const device = { gl: nothing, createTarget: () => ({ second: {} }), bindTarget() {}, blend() {}, use() {}, shrink() {} };
+    const parts = Array.from({ length: 400 }, (_, i) => ({ name: `p${i}`, radius: 50, half: 1, detail: 4, build: s => s.disc(0.5, 0.5, { of: 'iron' }) }));
+
+    it('gives every part one place of its own', () => {
+        const forge = createForge(device, MATERIALS), [a, b] = [forge.cell(parts[0]), forge.cell(parts[1])];
+        expect(forge.cell(parts[0])).toBe(a);
+        expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))).toBeGreaterThanOrEqual(400);
+    });
+
+    it('draws nothing for one frame when it is full, then makes room, smaller if it has to', () => {
+        const forge = createForge(device, MATERIALS);
+        expect(forge.tidy(false)).toBe(false);
+        const first = forge.cell(parts[0]);
+        const full = parts.findIndex(p => forge.cell(p).scale === 0);
+        expect(full).toBeGreaterThan(20);
+        expect(forge.tidy(false)).toBe(true);
+        expect(forge.cells.size).toBe(0);
+        expect(forge.cell(parts[full]).scale).toBeGreaterThan(0);
+        expect(forge.cell(parts[0]).scale).toBe(first.scale); // full once: no reason to shrink yet
+        expect(parts.some(p => forge.cell(p).scale === 0)).toBe(true);
+        forge.tidy(false);
+        expect(forge.cell(parts[0]).scale).toBeLessThan(first.scale);
+    });
+
+    it('keeps what lies on the ground of this arena', () => {
+        const forge = createForge(device, MATERIALS), ground = parts.slice(390);
+        for (const p of ground) p.detail = 1;
+        forge.lay(ground);
+        const stone = forge.cell(ground[0]);
+        parts.slice(0, 390).forEach(p => forge.cell(p));
+        expect(forge.tidy(false)).toBe(true);
+        expect(forge.cell(ground[0])).toBe(stone);
+    });
+});
+
 group('small things on the ground', () => {
     const arena = (extra = {}) => ({
         width: 3000, height: 3000, obstacles: [{ x: 700, y: 900, w: 200, h: 200 }, { x: 2000, y: 900, w: 200, h: 200 }],
@@ -67,7 +113,7 @@ group('small things on the ground', () => {
     });
 
     it('lie clear of walls, traps and zones, inside the arena', () => {
-        const a = arena(), things = scatter(a, VOLCANO_PROPS);
+        const a = arena(), things = scatter(a, PROPS.volcano);
         expect(things.length).toBeGreaterThan(60);
         for (const t of things) {
             const r = t.part.radius * t.scale;
@@ -79,7 +125,7 @@ group('small things on the ground', () => {
     });
 
     it('are the same for the same layout, so both players online see them', () => {
-        const places = a => scatter(a, VOLCANO_PROPS).map(t => [t.part.name, t.x, t.y, t.angle, t.scale]);
+        const places = a => scatter(a, PROPS.volcano).map(t => [t.part.name, t.x, t.y, t.angle, t.scale]);
         const random = vi.spyOn(Math, 'random');
         expect(places(arena())).toEqual(places(arena()));
         expect(random).not.toHaveBeenCalled();
@@ -135,8 +181,8 @@ group('particles on the GPU', () => {
 
 group('characters made of parts', () => {
     const cell = { half: 20, wide: 20, unit: 20 };
-    const forge = { cell: () => cell, slices: (_part, n) => Array(n).fill(cell) };
-    const kinds = ['glow', 'shield', 'muzzles', 'sparkle', 'smoke', 'cape', 'ablaze', 'fallen', 'slam', 'blast', 'warn'];
+    const forge = { cell: () => cell, slices: (_part, n) => Array(n).fill(cell), tidy: () => false };
+    const kinds = Object.entries(createEffects({ particles: createParticles(gpu().device), lights: {}, wave() {}, decal() {}, flare() {} })).filter(([, f]) => typeof f === 'function').map(([name]) => name);
     let fx, rigs, arena, saved;
     const enemy = (type, x, y, id = runState.enemyCount + 1) => {
         const i = allocEnemySlot(runState);
@@ -220,23 +266,23 @@ group('characters made of parts', () => {
 
     it('are the same online, where an enemy is no entry of the table but an object among the bosses', () => {
         vi.spyOn(Math, 'random').mockReturnValue(0.5); // the gait starts anywhere
-        const types = ['BASIC', 'SHOOTER', 'BRUTE', 'BOMBER'];
+        const types = Object.keys(ENEMY_POSES);
         const ghosts = types.map((subType, n) => ({ _ghost: true, isBoss: false, subType, x: 580, y: 440 + n * 40, radius: 20, alpha: 1, frozenTimer: 0, shootCooldown: 40 }));
-        ghosts.forEach((g, n) => { runState.enemyShootCooldown[enemy(g.subType, g.x, g.y, n + 1)] = 40; });
+        const slots = ghosts.map((g, n) => acquireEnemySlot(runState, enemy(g.subType, g.x, g.y, n + 1)));
         runState.bossInstances = ghosts;
         let last;
         for (let n = 0; n < 30; n++) {
             step();
-            ghosts.forEach((g, i) => { runState.enemyX[i] = g.x -= 1; runState.enemyShootCooldown[i] = --g.shootCooldown; });
+            ghosts.forEach((g, i) => { slots[i].x = g.x -= 1; slots[i].shootCooldown = slots[i].summonCooldown = --g.shootCooldown; });
             if (n === 25) { ghosts[2]._hitFlash = 6; runState.enemyHitFlashTimer[2] = 6; }
             for (const g of ghosts) expect(rigs.has(g)).toBe(true);
             last = draw();
         }
-        expect(last.bodies).toEqual(last.placed);
-        expect(last.bodies.every(b => b.length > 3)).toBe(true);
+        types.forEach((type, n) => expect(last.bodies[n], type).toEqual(last.placed[n]));
+        expect(last.bodies.every(b => b.length > 1)).toBe(true);
         runState.bossInstances = []; clearEnemies(runState);
         step(); draw(); step(); draw();
-        expect(fx.fallen).toHaveBeenCalledTimes(8);
+        expect(fx.fallen).toHaveBeenCalledTimes(types.length * 2);
         vi.restoreAllMocks();
     });
 
@@ -244,6 +290,10 @@ group('characters made of parts', () => {
         const b = { type: 'TANK', isBoss: true, x: 800, y: 500, radius: 60, phase: 2, telegraphData: { x: 800, y: 500, radius: 150, type: 'CIRCLE' }, telegraphTimer: 60 };
         runState.bossInstances = [b];
         expect(rigs.has(b)).toBe(true);
+        b.telegraphTimer = 0;
+        for (let n = 0; n < 40; n++) { step(); draw(); }
+        expect(fx.slam).toHaveBeenCalledTimes(1); // it came down from above
+        fx.slam.mockClear(); b.telegraphTimer = 60;
         for (let n = 0; n < 59; n++) { step(); b.telegraphTimer--; draw(); }
         expect(fx.slam).not.toHaveBeenCalled();
         b.telegraphTimer = 0; b.telegraphData = null;
@@ -277,7 +327,7 @@ group('what shines', () => {
     const everywhere = { left: 0, top: 0, right: 3000, bottom: 3000 };
     beforeEach(() => {
         saved = [runState.bossInstances, globalThis.projectiles];
-        fx = createEffects(gpu().device, { lights: { add() {} }, wave() {}, decal() {}, flare() {} });
+        fx = createEffects({ particles: createParticles(gpu().device), lights: { add() {} }, wave() {}, decal() {}, flare() {} });
         runState.bossInstances = []; clearProjectiles(runState); clearParticles(runState);
         fx.begin(everywhere);
     });

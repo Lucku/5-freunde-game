@@ -11,7 +11,7 @@ import { Particle } from './Entities/Particle.js';
 import { Projectile } from './Entities/Projectile.js';
 import { drawEnemyBody, enemyGradient, enemyOutline, hasOwnArt } from './core/systems/enemyArt.js';
 import { runState, hazardTargets } from './RunState.js';
-import { tookHit } from './core/systems/statusEffects.js';
+import { poisonShown, tookHit } from './core/systems/statusEffects.js';
 import {
     allocEnemySlot, copyToEnemySlot, registerEnemyPrototype, acquireEnemySlot, MAX_ENEMIES,
 } from './core/systems/enemySystem.js';
@@ -500,8 +500,9 @@ class Enemy {
         }
 
         // Poison overlay — scales with stack intensity
-        if (this.poisonStacks > 0) {
-            const stackPct = Math.min(1, this.poisonStacks / 100);
+        const poison = poisonShown(this);
+        if (poison > 0) {
+            const stackPct = Math.min(1, poison / 100);
             ctx.save();
 
             // Green body tint

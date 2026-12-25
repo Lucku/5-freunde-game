@@ -25,7 +25,8 @@ const { startObjective: _startObjective } = require(require('path').join(__dirna
 const { spawnHolyMask: _spawnHolyMask } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'holyMaskSystem.js'));
 const { ritualNetState: _ritualNetState } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'ritual.js'));
 const { viewChanges: _viewChanges, ownViewChanges: _ownViewChanges } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'netView.js'));
-const { windingUp } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'enemySystem.js'));
+const { attackIn, windingUp } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'enemySystem.js'));
+const { packBoss } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'bossView.js'));
 const { statusBits } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'statusEffects.js'));
 const { packLook } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'projectileLooks.js'));
 const { performance } = require('perf_hooks'); // monotonic clock for the tick scheduler
@@ -168,25 +169,6 @@ function _sanitizeArenaLayout(raw, W, H) {
         out.traps.push(e);
     }
     return out;
-}
-
-// A boss's state the client draws (phase look, shield, attack telegraphs,
-// goblin bombs, Makuta's channel) — omitted while at the default.
-function _bossVisuals(b) {
-    const v = {};
-    if (b.phase && b.phase !== 1) v.ph = b.phase;
-    if (b.immune) v.im = 1;
-    if (b.state) v.st = b.state;
-    if (windingUp(b.attackCooldown)) v.wu = Math.ceil(b.attackCooldown);
-    if (b.telegraphTimer > 0 && b.telegraphData) {
-        const t = b.telegraphData;
-        v.tg = [Math.round(t.x), Math.round(t.y), Math.round(t.radius || 0), t.type, b.telegraphTimer];
-    }
-    if (b.pendingBombs && b.pendingBombs.length) {
-        v.bb = b.pendingBombs.map(k => [Math.round(k.x), Math.round(k.y), k.timer, k.maxTimer, k.radius]);
-    }
-    if (b.mkState && b.mkState !== 'IDLE') v.ms = b.mkState;
-    return v;
 }
 
 // The gameplay part of a story chapter the host sent (STORY_EVENT): which
@@ -882,6 +864,7 @@ class GameSession {
             const SUB_STEPS = this._subSteps();
             const _waveBefore = this.wave;
             const _bossDeathBefore = this._runState.bossDeathTimer || 0;
+            const _zonesBefore = this._world.arena.biomeZones;
             for (let s = 0; s < SUB_STEPS; s++) {
                 bridge.runUpdate(this, 1000 / 60);
                 if (this.isLevelingUp) break; // a level-up pauses the game here
@@ -899,6 +882,8 @@ class GameSession {
             if (_bossDeathBefore === 0 && (this._runState.bossDeathTimer || 0) > 0) {
                 this._events.push({ type: 'boss_defeated', wave: this.wave });
             }
+            // Dark energy that ran dry in this tick goes on both clients too.
+            for (const z of _zonesBefore) if (z.depleted) this._events.push({ type: 'zone_dry', x: z.x, y: z.y });
             if (this.wave !== _waveBefore) this._onWaveAdvanced();
 
             // Leaf-module spawn pushes through `enemies.push(new Enemy())` — the
@@ -1288,7 +1273,9 @@ class GameSession {
             if (e.frozenTimer > 0) entry.frozenTimer = Math.round(e.frozenTimer);
             const fx = statusBits(e); // Bleed, Drowsy, Revealed, … for the marks
             if (fx) entry.fx = fx;
-            if (e.subType === 'SHOOTER' && windingUp(e.shootCooldown)) entry.wu = Math.ceil(e.shootCooldown);
+            const left = attackIn(e);
+            if (windingUp(left)) entry.wu = Math.ceil(left);
+            if (!e.isBoss && e.shieldAngle) entry.sa = Math.round(e.shieldAngle % (Math.PI * 2) * 100) / 100; // where the orbs of an Entropy Mage are; they hurt
             const hp = Math.round(e.hp);
             nextLastEnemyHp.set(e._id, hp);
             const prev = st.lastEnemyXY.get(e._id);
@@ -1313,8 +1300,9 @@ class GameSession {
                 entry.sides   = e.sides;
                 entry.radius  = e.radius;
                 if (e.isBoss) entry.boss = e.type; // client builds a Boss ghost (art, music, HP bar)
+                else if (e.isElite && e.eliteType) entry.el = e.eliteType.id;
             }
-            if (e.isBoss) Object.assign(entry, _bossVisuals(e));
+            if (e.isBoss) Object.assign(entry, packBoss(e));
             return entry;
         });
         st.knownEnemyIds = nextKnownEnemyIds;

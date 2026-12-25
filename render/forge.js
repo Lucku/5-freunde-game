@@ -1,7 +1,8 @@
 // forge.js — sculpts the parts of characters and props. A part is a list of
 // rounded shapes with a height and a material (render/parts/*.js). The GPU turns
 // it once into a picture and its shape (sculpt.frag, finish.frag), kept on two
-// sheets: colour for the sprites, height, gloss and glow for the light.
+// sheets: colour for the sprites, height, gloss and glow for the light. They hold
+// what is in play, not everything there is.
 //
 // In a part, the body's radius is 1, x points where the character looks, and
 // heights run from 0 (ground) to 1.
@@ -13,7 +14,9 @@ import sculptFrag from './shaders/sculpt.frag.glsl?raw';
 import finishFrag from './shaders/finish.frag.glsl?raw';
 
 const SIZE = 2048, GAP = 4;    // the sheets; room between cells, for their smaller copies
+const LOOSE = 384;             // height of the strip below, for what lies around in the present arena
 const LARGEST = 512;           // cell, in texels
+const ROOMY = 0.4;             // share of the sheet that may be taken when a new arena begins
 export const MAX_SHAPES = 48, MAX_MATERIALS = 8;
 
 /**
@@ -72,18 +75,31 @@ export function addForgePrograms(device, whole) {
 
 export function createForge(device, materials) {
     const { gl } = device;
-    const sheet = device.createTarget(SIZE, SIZE, { mips: true, second: 'rgba8' });
+    const sheet = device.createTarget(SIZE, SIZE + LOOSE, { mips: true, second: 'rgba8' });
     const draft = device.createTarget(LARGEST * 2, LARGEST * 2, { format: 'rgba16f' });
-    const cells = new Map(), pack = createPacker(SIZE);
-    let stale = false;
-    device.bindTarget(sheet);
-    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const cells = new Map();
+    let pack = createPacker(SIZE), used = 0, full = false, detail = 1, cleared = -Infinity;
+    let stale = false, loose = null, packLoose = null;
+
+    /** Empty the rows of the sheet from `y` on. */
+    function wipe(y, height) {
+        device.bindTarget(sheet);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, y, SIZE, height);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.disable(gl.SCISSOR_TEST);
+    }
+    wipe(0, SIZE + LOOSE);
 
     function sculpt(part) {
-        const { shapes, count, low, high, crack, grain } = describe(part, materials);
-        const size = Math.min(LARGEST, Math.ceil(part.half * part.radius * 2 * part.detail)), at = pack(size + 2 * GAP, size + 2 * GAP);
-        if (!at) throw new Error(`forge: the sheet is full at "${part.name}"`);
-        const x = at.x + GAP, y = at.y + GAP, seed = part.seed || 0;
+        const { shapes, count, low, high, crack, grain } = describe(part, materials), stays = !loose?.includes(part), reach = part.half * part.radius;
+        const size = Math.min(LARGEST, Math.ceil(reach * 2 * part.detail * (stays ? detail : 1))), at = (stays ? pack : packLoose)(size + 2 * GAP, size + 2 * GAP);
+        if (!at) { // draws nothing in this frame; tidy() makes room before the next
+            full = true;
+            return { half: reach, wide: reach, unit: part.radius, x: 0, y: 0, scale: 0, u0: 0, v0: 0, u1: 0, v1: 0 };
+        }
+        if (stays) used += (size + 2 * GAP) ** 2;
+        const x = at.x + GAP, y = at.y + GAP + (stays ? 0 : SIZE), seed = part.seed || 0;
         device.blend('none');
         device.bindTarget(draft);
         gl.viewport(0, 0, size * 2, size * 2);
@@ -94,11 +110,11 @@ export function createForge(device, materials) {
         device.use('finish', { uFlip: 0, uSolid: draft, uPart: size / LARGEST, uAt: [x, y], uLow: low, uHigh: high, uCrack: crack, uGrain: grain, uHalf: part.half, uSeed: seed });
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         stale = true;
-        const uv = texel => Math.round(texel * 65535 / SIZE), reach = part.half * part.radius;
+        const uv = (texel, all = SIZE) => Math.round(texel * 65535 / all);
         return {
             half: reach, wide: reach, unit: part.radius,     // in world units: half its height and width, height 1
             x: x + size / 2, y: y + size / 2, scale: size / 2 / reach, // for emboss.frag: middle, texels per unit
-            u0: uv(x), v0: uv(y), u1: uv(x + size), v1: uv(y + size),  // for the sprites
+            u0: uv(x), v0: uv(y, SIZE + LOOSE), u1: uv(x + size), v1: uv(y + size, SIZE + LOOSE),  // for the sprites
         };
     }
 
@@ -109,6 +125,31 @@ export function createForge(device, materials) {
             let cell = cells.get(part);
             if (!cell) cells.set(part, cell = sculpt(part));
             return cell;
+        },
+        /** Make room for the small things of another arena, and sculpt them. */
+        lay(parts) {
+            if (loose === parts) return;
+            for (const p of loose || []) cells.delete(p);
+            loose = parts; packLoose = createPacker(SIZE, LOOSE);
+            wipe(SIZE, LOOSE);
+            for (const p of parts) this.cell(p);
+        },
+        /**
+         * Between frames: forget the characters when the sheet is full, or at a new
+         * arena when it soon will be. Whoever is still there is sculpted again.
+         * True: cells from before are no longer valid.
+         */
+        tidy(newArena) {
+            if (newArena) detail = 1;
+            if (!full && !(newArena && used > SIZE * SIZE * ROOMY)) return false;
+            // Full again soon after: too much for one sheet, so everything gets smaller.
+            const now = performance.now();
+            if (full && now - cleared < 20000) detail *= 0.8;
+            cleared = now;
+            for (const key of [...cells.keys()]) if (!loose?.includes(key)) cells.delete(key);
+            pack = createPacker(SIZE); used = 0; full = false;
+            wipe(0, SIZE);
+            return true;
         },
         /** A long part cut across into `n` cells, front first, to be bent like a ribbon. */
         slices(part, n) {

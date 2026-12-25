@@ -193,9 +193,9 @@ window.HERO_LOGIC['psycho'] = {
         player.ownView = { hysteriaGauge: 1, hysteriaActive: true, hysteriaDuration: 'timer' };
         // Draw-pass hook. customDraw replaces the whole draw, so the normal
         // figure is drawn here too.
-        player.customDraw = function (ctx) {
+        player.customDraw = function (ctx, gpu) {
             _self.draw(player, ctx);
-            player.drawBody();
+            player.drawBody(gpu);
         };
 
         // Special UI

@@ -153,7 +153,7 @@ async function perf(o) {
     const workDir = tempDir('perf');
     const loadBefore = os.loadavg()[0];
     const busyAtStart = !quiet();
-    const code = await electron({ kind: 'perf', dist, out: file, workDir, width, height, seconds: o.seconds, refreshHz: o.hz, appVersion, config: config(o) });
+    const code = await electron({ kind: 'perf', dist, out: file, workDir, width, height, seconds: o.seconds, only: o.only, refreshHz: o.hz, appVersion, config: config(o) });
     fs.rmSync(workDir, { recursive: true, force: true });
     if (code) return code;
     const result = { ...JSON.parse(fs.readFileSync(file, 'utf8')), size: `${width}x${height}`, hz: o.hz, busy: busyAtStart, loadBefore, cpu: os.cpus()[0].model };

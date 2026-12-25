@@ -46,7 +46,7 @@ async function openGame() {
     win.webContents.setFrameRate(job.refreshHz || 60);
 
     const errors = [];
-    win.webContents.on('console-message', e => { if (e.level === 'error') errors.push(e.message.slice(0, 300)); });
+    win.webContents.on('console-message', e => { if (e.level === 'error' || e.message.startsWith('[render]')) errors.push(e.message.slice(0, 4000)); });
     const js = code => win.webContents.executeJavaScript(code);
 
     await win.loadFile(path.join(job.dist, 'game.html'));
@@ -84,7 +84,7 @@ const INVENTORY = `(() => {
         enemies: [...window.ENEMY_TYPES],
         elites: window.ELITE_TYPES.map(e => e.id),
         bosses: ['TANK', 'SPEEDSTER', 'SUMMONER', 'NOVA', 'RHINO', 'HYDRA', 'MAKUTA', 'GREEN_GOBLIN',
-            'ZEUS', 'CLOUD_GOLEM', 'STORM_CROW', 'TORNADO_MACHINA', 'AIR_CLONE', 'TEMPEST', 'SHADOW_CLONE',
+            'ZEUS', 'CLOUD_GOLEM', 'STORM_CROW', 'TORNADO_MACHINA', 'AIR_CLONE', 'TEMPEST', 'SHADOW_CLONE', 'GENERATOR_GUARDIAN',
             ...ids(window._DLC_BOSS_REGISTRY)].filter((v, i, a) => a.indexOf(v) === i),
         weathers: window.WEATHER_TYPES.map(w => w.id),
     };

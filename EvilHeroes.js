@@ -35,7 +35,8 @@ window.HERO_LOGIC['green_goblin'] = {
         p.radius = 30;
 
         // Fully replace the standard circle draw with the boss-style Green Goblin art
-        p.customDraw = function(ctx) {
+        p.customDraw = function(ctx, gpu) {
+            if (gpu?.hasHero(this)) { this.drawBody(gpu); return; }
             const gx = this.x, gy = this.y, r = this.radius;
             ctx.save();
             ctx.translate(gx, gy);
@@ -348,7 +349,8 @@ window.HERO_LOGIC['makuta'] = {
         p.radius = 34;
 
         // Fully replace the standard circle draw with boss-style Makuta art
-        p.customDraw = function(ctx) {
+        p.customDraw = function(ctx, gpu) {
+            if (gpu?.hasHero(this)) { this.drawBody(gpu); return; }
             const mx = this.x, my = this.y, mr = this.radius;
             this._mkPulseT = (this._mkPulseT || 0) + 0.06;
             this._mkHornT  = (this._mkHornT  || 0) + 0.025;

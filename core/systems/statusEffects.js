@@ -444,26 +444,34 @@ export function holdGround(player) {
 
 // ── Marks ───────────────────────────────────────────────────────────────────
 // One number per enemy: 4 bits Bleed stacks, 3 bits Drowsy stacks, one bit each
-// for Revealed, Confused, blind and Resonating, and 4 bits for how long it still
-// carries Poison's virus. Online it is all a client gets.
+// for Revealed, Confused, blind and Resonating, 4 bits for how long it still
+// carries Poison's virus, 3 bits for how strong its poison is, and one bit each
+// for the rest of STATUS. Online it is all a client gets.
 const VIRAL_STEP = 40; // frames; 600 at most
+export const STATUS = { revealed: 1 << 7, burning: 1 << 18, slowed: 1 << 19, charmed: 1 << 20, stunned: 1 << 21, weakened: 1 << 22 };
+/** Stacks of poison (0 to 100) to show on this enemy. A ghost's `poisonStacks` are the client's own guess. */
+export const poisonShown = e => (e._ghost ? (e._fx >> 15 & 7) / 7 * 100 : e.poisonStacks || 0);
 
 /** Viral Mutation (PoisonHero): frames this enemy stays a carrier. */
 export const viralTimeLeft = (e) => (e._ghost ? (e._fx >> 11 & 15) * VIRAL_STEP : e.isViralCarrier ? e.viralTimer : 0);
 
 export function statusBits(e) {
     if (e._ghost) return e._fx | 0;
-    const viral = Math.ceil(viralTimeLeft(e) / VIRAL_STEP) << 11;
-    if (!e._fxOn) return viral;
-    return viral | Math.min(15, e._thornBleedStacks | 0)
+    const always = Math.ceil(viralTimeLeft(e) / VIRAL_STEP) << 11 | Math.ceil(Math.min(100, e.poisonStacks || 0) / 100 * 7) << 15
+        | (e._loveCharmed > 0 ? STATUS.charmed : 0); // heroes set these themselves
+    if (!e._fxOn) return always;
+    return always | Math.min(15, e._thornBleedStacks | 0)
         | Math.min(7, e._dreamDrowsy | 0) << 4
         | (e._lightRevealed > 0) << 7
         | (e._psychoConfused > 0) << 8
         | (e._smokeBlind > 0) << 9
-        | (e._resonating > 0) << 10;
+        | (e._resonating > 0) << 10
+        | (e.burnTimer > 0 ? STATUS.burning : 0) | (e._slowTimer > 0 ? STATUS.slowed : 0) | (e._stunTimer > 0 ? STATUS.stunned : 0)
+        | (e._weakTimer > 0 || e._doomTimer > 0 ? STATUS.weakened : 0);
 }
 
-export function drawStatusMarks(ctx, f) {
+/** `gpu`: the renderer that draws the bodies, and on them the states of STATUS. */
+export function drawStatusMarks(ctx, f, gpu) {
     enemies.forEach(e => {
         const bits = statusBits(e);
         if (!bits || e.hp <= 0 || e._netHidden) return;
@@ -471,7 +479,7 @@ export function drawStatusMarks(ctx, f) {
         const confused = bits >> 8 & 1, blinded = bits >> 9 & 1;
         // What floats above the enemy stands side by side.
         let mx = e.x - ((drowsy ? 1 : 0) + confused + blinded - 1) * 11;
-        if (bits & 1 << 7) { // Revealed: gold outline
+        if (bits & STATUS.revealed && !gpu?.hasBody(e)) { // gold outline
             ctx.strokeStyle = 'rgba(241, 196, 15, 0.85)';
             ctx.lineWidth = 2;
             ctx.beginPath();

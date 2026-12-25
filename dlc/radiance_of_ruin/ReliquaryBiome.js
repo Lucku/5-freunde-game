@@ -667,7 +667,6 @@ class ReliquaryBiome {
     }
 
     draw(ctx, arena) {
-        const aw = arena.width, ah = arena.height;
         const t = this.t;
 
         // ── Hanging chandeliers (sway + flicker, foreground) ───────────────
@@ -823,6 +822,12 @@ class ReliquaryBiome {
         });
         ctx.restore();
 
+        this.drawSigns(ctx, arena);
+    }
+
+    /** What players need to see. The renderer draws all the rest itself (render/floors.js). */
+    drawSigns(ctx, arena) {
+        const aw = arena.width, ah = arena.height;
         // ── Civilian Form vignette (desaturation pull) ─────────────────
         if (window.player && window.player.civilianForm) {
             ctx.save();

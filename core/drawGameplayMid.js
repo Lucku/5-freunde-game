@@ -144,7 +144,7 @@ export function _drawGameplayMid(gpu = null) {
     // subsystems unchanged; the only visual delta is that companions etc.
     // now draw AFTER updates of later subsystems in the same frame — which
     // is invisible because update + draw are both per-frame anyway.
-    drawCompanions(ctx, runState);
+    drawCompanions(ctx, runState, gpu);
     // Memory Shards draw pass — survivors of the collection sweep above.
     drawMemoryShards(ctx, runState);
     // Gold Drops draw pass — survivors of the pickup sweep above.
@@ -196,7 +196,7 @@ export function _drawGameplayMid(gpu = null) {
         }
     }
     if (gpu) gpu.enemies(runState);
-    drawStatusMarks(ctx, runState.frame);
+    drawStatusMarks(ctx, runState.frame, gpu);
 
     // Single-instance entity draws (relocated from inline
     // positions earlier in this function). Renders on top of all list-based
@@ -208,7 +208,7 @@ export function _drawGameplayMid(gpu = null) {
         const _hl = window.HERO_LOGIC[player.type];
         if (_hl.drawOverlay) _hl.drawOverlay(player, ctx);
     }
-    if ((isCoopMode || isAICompanionMode) && player2 && !player2.isDead) {
+    if ((isCoopMode || isAICompanionMode) && player2 && (!player2.isDead || runState.p2RevivalMarker && gpu?.hasHero(player2))) { // down, but not out
         player2.draw(gpu);
     }
     if (typeof window.additionalPlayers !== 'undefined') {
@@ -235,9 +235,13 @@ export function _drawGameplayMid(gpu = null) {
     // entities, so under the same transform (zoom, shake, sway) as the world.
     ctx.save();
     _applyCameraTransform();
-    if (window.BIOME_LOGIC && window.BIOME_LOGIC[currentBiomeType] && window.BIOME_LOGIC[currentBiomeType].draw) {
+    // Where the renderer draws the whole world, only what players need to see
+    // is left (drawSigns): the rest is decoration of the look before that.
+    const biomeLogic = window.BIOME_LOGIC && window.BIOME_LOGIC[currentBiomeType];
+    const drawBiome = gpu?.dresses(currentBiomeType) ? biomeLogic?.drawSigns : biomeLogic?.draw;
+    if (drawBiome) {
         ctx.save();
-        window.BIOME_LOGIC[currentBiomeType].draw(ctx, arena);
+        drawBiome.call(biomeLogic, ctx, arena);
         ctx.restore();
     }
     // The world is complete. Everything below is HUD: not lit, not graded.

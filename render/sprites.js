@@ -121,6 +121,7 @@ export function createSprites(device, atlas, forge) {
 
     /** A standard enemy, as Enemy.draw paints it. `lit`: real light falls on it. */
     function enemy(rs, i, target, lit, rigs) {
+        if (rigs?.hasType(getEnemySubType(rs, i))) { parts(rigs.enemy(rs, i), rigs); return; }
         const x = rs.enemyX[i], y = rs.enemyY[i], r = rs.enemyRadius[i], sides = rs.enemySides[i], alpha = rs.enemyAlpha[i];
         const elite = (rs.enemyFlags[i] & ENEMY_FLAG.IS_ELITE) && rs.enemyEliteType[i];
         if (elite) {
@@ -128,7 +129,6 @@ export function createSprites(device, atlas, forge) {
             place(centred('crown', 16, c => { c.font = '20px Arial'; c.textAlign = 'center'; c.fillText('👑', 0, 7); }), 16, x, y - r - 17, WHITE, 1);
         }
         const angle = Math.atan2(target.y - y, target.x - x);
-        if (rigs?.hasType(getEnemySubType(rs, i))) { parts(rigs.enemy(rs, i), rigs); return; }
         const size = Math.ceil(r / RADIUS_STEP) * RADIUS_STEP, half = size + 3, scale = r / size, color = getEnemyPaletteColor(rs.enemyColor[i]);
         place(centred(`enemy${color}:${sides}:${size}:${lit}`, half, c => drawEnemyBody(c, enemyGradient(c, color, size, lit ? 0 : undefined), sides, size)),
             half, x, y, WHITE, alpha, scale, scale, angle);
@@ -201,10 +201,10 @@ export function createSprites(device, atlas, forge) {
             }
         },
 
-        /** Every enemy that no DLC paints itself. */
+        /** Every enemy that has parts, or that no DLC paints itself. */
         enemies(rs, lit, rigs) {
             for (let i = 0; i < rs.enemyCount; i++) {
-                if (rs.enemyExtras[i]?._netHidden || !(rs.enemyRadius[i] > 0) || hasOwnArt(getEnemySubType(rs, i))) continue;
+                if (rs.enemyExtras[i]?._netHidden || !(rs.enemyRadius[i] > 0) || hasOwnArt(getEnemySubType(rs, i)) && !rigs?.hasType(getEnemySubType(rs, i))) continue;
                 enemy(rs, i, rs.player, lit, rigs);
             }
         },

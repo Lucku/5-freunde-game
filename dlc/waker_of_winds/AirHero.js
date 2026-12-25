@@ -120,7 +120,7 @@ class AirHero {
             windArtifacts: [['x', 'y', '+timer']],
         };
         player.ownView = { windArtifacts: player.netView.windArtifacts };
-        player.customDraw = (ctx) => { player.drawBody(); AirHero.draw(player, ctx); };
+        player.customDraw = (ctx, gpu) => { player.drawBody(gpu); AirHero.draw(player, ctx, gpu); };
         player.shoot = (dx, dy, world) => AirHero.shoot(player, dx, dy, world);
         player.customSpecial = (world) => AirHero.useSpecial(player, world);
 
@@ -540,7 +540,7 @@ class AirHero {
 
     // Draw pass (camera transform active): storm ring, wings, tornado, placed
     // effects, artifacts and the flow meter under the hero.
-    static draw(player, ctx) {
+    static draw(player, ctx, gpu = null) {
         const frame = window.frame || 0;
 
         for (const g of player.stormGardens) drawGarden(ctx, g);
@@ -573,7 +573,7 @@ class AirHero {
         }
 
         // Zephyr Wings (dash effect)
-        if (player.wingsVisual) {
+        if (player.wingsVisual && !gpu?.hasHero(player)) {
             const v = player.wingsVisual;
             const alpha = v.timer / 30;
 

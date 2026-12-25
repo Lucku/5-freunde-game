@@ -73,7 +73,7 @@ class LoveHero {
             _loveMeleeRing: ['~r', '~alpha'],
         };
         player.ownView = { affection: 1 };
-        player.customDraw = (ctx) => LoveHero.draw(player, ctx);
+        player.customDraw = (ctx, gpu) => LoveHero.draw(player, ctx, gpu);
         player.customSpecial = (world) => LoveHero.useSpecial(player, world);
         player.melee = (world) => LoveHero.melee(player, world);
         player.shoot = (dx, dy, world) => LoveHero.shoot(player, world);
@@ -695,8 +695,8 @@ class LoveHero {
         ctx.restore();
     }
 
-    static draw(player, ctx) {
-        const r = player.radius;
+    static draw(player, ctx, gpu = null) {
+        const r = player.radius, sculpted = !!gpu?.hasHero(player);
 
         // Heart of Unity overlay — soft pink screen wash (world-space, no translate needed)
         if (player._heartUnityActive) {
@@ -783,11 +783,12 @@ class LoveHero {
         }
 
         // ── Hero body (player-local space) ──
+        if (sculpted) player.drawBody(gpu);
         ctx.save();
         ctx.translate(player.x, player.y);
 
         // Affection glow aura when full
-        if (player.affection >= 80) {
+        if (player.affection >= 80 && !sculpted) {
             const pulse = 0.5 + 0.5 * Math.sin(viewNow() * 0.008);
             ctx.save();
             ctx.globalAlpha = 0.25 * pulse;
@@ -802,7 +803,7 @@ class LoveHero {
 
         // Helmet sprite, rotated to aim direction
         ctx.rotate(player.aimAngle);
-        if (typeof drawHeroSprite === 'function') {
+        if (!sculpted && typeof drawHeroSprite === 'function') {
             drawHeroSprite(ctx, player.stats && player.stats.color || '#ff6b9d', r);
         }
 

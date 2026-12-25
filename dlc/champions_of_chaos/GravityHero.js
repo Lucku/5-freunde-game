@@ -279,10 +279,10 @@ window.HERO_LOGIC['gravity'] = {
         // (no entity array), so the draw pass must render it here or it's invisible.
         // customDraw replaces the whole draw, so we draw the hole (world space,
         // behind the player) and then the normal figure.
-        player.customDraw = (ctx) => {
+        player.customDraw = (ctx, gpu) => {
             if (player.activeBlackHole?.active) BlackHole.draw(ctx, player.activeBlackHole);
             if (player.transformActive && player.currentForm === 'DARK STAR') this.drawDarkStar(player, ctx);
-            player.drawBody();
+            player.drawBody(gpu);
         };
 
         player.getFormName = function () { return 'DARK STAR'; };

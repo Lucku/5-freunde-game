@@ -55,6 +55,7 @@ export function createScene() {
     /** `p`: a placed part, see rigs.js. */
     function sculpted(p) {
         const { cell } = p, half = cell.half * Math.max(Math.abs(p.sx), Math.abs(p.sy));
+        if (p.opacity < 0.5 || p.rim) return; // see-through things have no shape the light could touch
         if (near(p.x, p.y, half, SEEN)) parts.add(p.x, p.y, half, p.angle, cell.x, cell.y, cell.scale / p.sy, p.sx / p.sy, p.height, cell.wide / cell.half, 2, cell.unit * Math.abs(p.sy));
     }
 
@@ -112,7 +113,7 @@ export function createScene() {
         }
     }
 
-    function pickups(rs) {
+    function pickups(rs, rigs) {
         const thing = (form, x, y, radius, color, intensity, look) => {
             stand(form, x, y, form.radius, 14, { blocksLight: false, ...look });
             lights.put(x, y, 25, radius, color, intensity);
@@ -126,7 +127,7 @@ export function createScene() {
         for (let i = 0; i < rs.memoryShardCount; i++) thing(FORMS.shard, rs.memoryShardX[i], rs.memoryShardY[i] + memoryShardBob(), 150, getMemoryShardColor(rs, i), 1.3, { gloss: 0.9 });
         for (let i = 0; i < rs.cardDropCount; i++) thing(FORMS.card, rs.cardDropX[i], rs.cardDropY[i], 120, '#ffffff', 0.9, { gloss: 0.5, angle: rs.cardDropAngle[i] });
         for (let i = 0; i < rs.holyMaskCount; i++) thing(FORMS.masks[rs.holyMaskIsTrueGolden[i] ? 1 : 0], rs.holyMaskX[i], rs.holyMaskY[i], 150, '#ffd866', rs.holyMaskIsTrueGolden[i] ? 1.6 : 0.9, { gloss: 0.9 });
-        for (let i = 0; i < rs.companionCount; i++) if (rs.companionActive[i]) stand(FORMS.companion, rs.companionX[i], rs.companionY[i], FORMS.companion.radius, 24, { gloss: 0.6 });
+        for (let i = 0; i < rs.companionCount; i++) if (rs.companionActive[i] && !rigs?.hasHero({ type: rs.companionType[i] })) stand(FORMS.companion, rs.companionX[i], rs.companionY[i], FORMS.companion.radius, 24, { gloss: 0.6 });
     }
 
     function air(rs, calm) {
@@ -166,7 +167,7 @@ export function createScene() {
             if (only !== undefined) {
                 if (only) enemy(only, rs.player, rigs);
             } else {
-                pickups(rs);
+                pickups(rs, rigs);
                 for (let i = 0; i < enemies.length; i++) enemy(enemies[i], rs.player, rigs);
                 hero(rs.player, true, rigs);
                 hero(rs.player2, true, rigs);

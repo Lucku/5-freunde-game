@@ -86,6 +86,7 @@ import { applyRitualNet } from './core/systems/ritual.js';
 import { clearPowerUps, syncPowerUps } from './core/systems/powerUpSystem.js';
 import { spawnCardDrop, clearCardDrops } from './core/systems/cardDropSystem.js';
 import { spawnParticle, clearParticles } from './core/systems/particleSystem.js';
+import { unpackBoss } from './core/systems/bossView.js';
 import { clearFloatingTexts } from './core/systems/floatingTextSystem.js';
 import { clearMemoryShards } from './core/systems/memoryShardSystem.js';
 import { clearGoldDrops, syncGoldDrops } from './core/systems/goldDropSystem.js';
@@ -927,33 +928,33 @@ function drawCoopMarkers(ctx) {
     if (runState.p2RevivalMarker) drawRevivalMarker(ctx, runState.p2RevivalMarker);
 }
 
-function drawRevivalMarker(ctx, marker) {
+const REVIVE_REACH = 40; // stand this close to bring the partner back
+
+/** The circle on the ground is as large as the place that counts; it fills like a clock. */
+function drawRevivalMarker(ctx, { x, y, progress, maxProgress }) {
+    const beat = 0.5 + 0.5 * Math.sin(runState.frame * 0.1), done = progress / maxProgress, top = -Math.PI / 2;
+    const ring = (radius, from, to, width, style) => { ctx.beginPath(); ctx.arc(x, y, radius, from, to); ctx.lineWidth = width; ctx.strokeStyle = style; ctx.stroke(); };
     ctx.save();
-    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(runState.frame * 0.1);
-    ctx.strokeStyle = '#f1c40f';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(marker.x, marker.y, 30, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    if (marker.progress > 0) {
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(marker.x, marker.y, 30, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * marker.progress / marker.maxProgress));
-        ctx.stroke();
-    }
-    ctx.fillStyle = '#f1c40f';
-    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = `rgba(255, 214, 102, ${0.10 + 0.08 * beat})`;
+    ctx.beginPath(); ctx.arc(x, y, REVIVE_REACH, 0, Math.PI * 2); ctx.fill();
+    ring(REVIVE_REACH, 0, Math.PI * 2, 6, 'rgba(20, 12, 4, 0.55)');
+    ctx.setLineDash([9, 7]); ctx.lineDashOffset = -runState.frame * 0.3;
+    ring(REVIVE_REACH, 0, Math.PI * 2, 2.5, `rgba(255, 214, 102, ${0.65 + 0.35 * beat})`);
+    ctx.setLineDash([]);
+    if (done > 0) { ctx.lineCap = 'round'; ring(REVIVE_REACH, top, top + Math.PI * 2 * done, 5, '#ffffff'); }
+    ctx.font = '800 12px Archivo, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('REVIVE', marker.x, marker.y - 38);
+    ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(20, 12, 4, 0.85)';
+    ctx.strokeText('REVIVE', x, y - REVIVE_REACH - 12);
+    ctx.fillStyle = '#ffe08a';
+    ctx.fillText('REVIVE', x, y - REVIVE_REACH - 12);
     ctx.restore();
 }
 
 // Stand in the circle to fill it. Returns true when the revive is complete.
 function tickRevivalMarker(marker, reviver) {
     if (!reviver) return false;
-    const near = Math.hypot(reviver.x - marker.x, reviver.y - marker.y) < 40;
+    const near = Math.hypot(reviver.x - marker.x, reviver.y - marker.y) < REVIVE_REACH;
     marker.progress = near ? marker.progress + 1 : Math.max(0, marker.progress - 2);
     return marker.progress >= marker.maxProgress;
 }
@@ -5294,24 +5295,15 @@ function _onlineApplySnapshot(s) {
         e.slowTimer   = 0;
         e._fx         = ed.fx || 0;
         e.shootCooldown = ed.wu ?? 120; // only the last steps before a shot travel
+        if (ed.sa !== undefined) e.shieldAngle = ed.sa;
         // Static fields present only on first appearance (delta encoding)
         if (ed.maxHp   !== undefined) e.maxHp   = ed.maxHp;
         if (ed.subType !== undefined) e.subType = ed.subType;
         if (ed.color   !== undefined) e.color   = ed.color;
         if (ed.sides   !== undefined) e.sides   = ed.sides;
+        if (ed.el      !== undefined) { e.isElite = true; e.eliteType = ELITE_TYPES.find(t => t.id === ed.el) || { id: ed.el, color: '#f1c40f' }; }
         if (ed.radius  !== undefined) { if (e.radius !== ed.radius) e._bodyGradient = null; e.radius = ed.radius; }
-        if (e.isBoss) {
-            // Server boss state Boss.draw shows (see GameSession _bossVisuals)
-            if (e._baseState === undefined) e._baseState = e.state;
-            e.phase  = ed.ph || 1;
-            e.immune = !!ed.im;
-            e.attackCooldown = ed.wu ?? 180; // only the last steps before an attack travel
-            e.state  = ed.st !== undefined ? ed.st : e._baseState;
-            e.telegraphTimer = ed.tg ? ed.tg[4] : 0;
-            e.telegraphData  = ed.tg ? { x: ed.tg[0], y: ed.tg[1], radius: ed.tg[2], type: ed.tg[3] } : null;
-            if (e.pendingBombs) e.pendingBombs = ed.bb ? ed.bb.map(k => ({ x: k[0], y: k[1], timer: k[2], maxTimer: k[3], radius: k[4] })) : [];
-            if (e.mkState !== undefined) e.mkState = ed.ms || 'IDLE';
-        }
+        if (e.isBoss) unpackBoss(e, ed);
         return e;
     }));
 
@@ -5549,6 +5541,11 @@ function _onlineProcessGuestEvent(ev) {
             if (Array.isArray(ev.biomes)) window._onlineSharedBiomes = ev.biomes;
             _onlineBeginWave(ev.wave);
             break;
+        case 'zone_dry': {
+            const zone = arena.biomeZones.find(z => z.type === 'DARK_ENERGY' && Math.abs(z.x - ev.x) < 0.1 && Math.abs(z.y - ev.y) < 0.1);
+            if (zone) arena.exhaustZone(zone);
+            break;
+        }
         case 'kill':
             _onlineOnKill(ev);
             break;

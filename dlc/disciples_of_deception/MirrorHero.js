@@ -161,7 +161,7 @@ window.HERO_LOGIC['mirror'] = {
         // drawn from update() via window.ctx, so the draw-phase canvas clear wiped
         // them — activating the special showed no shield visual. customDraw runs in
         // the draw pass (camera transform active; both are world-space at player).
-        player.customDraw = (ctx) => { player.drawBody(); _self.draw(player, ctx); };
+        player.customDraw = (ctx, gpu) => { player.drawBody(gpu); _self.draw(player, ctx); };
 
         // Special UI
         player.setupSpecial = function () {

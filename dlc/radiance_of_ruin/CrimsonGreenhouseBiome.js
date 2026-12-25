@@ -571,7 +571,7 @@ class CrimsonGreenhouseBiome {
     }
 
     draw(ctx, arena) {
-        const aw = arena.width, ah = arena.height;
+        const aw = arena.width;
 
         // Bloom Patches: dark red circular zones with red rim + thorn outline
         ctx.save();
@@ -681,6 +681,12 @@ class CrimsonGreenhouseBiome {
         }
         ctx.restore();
 
+        this.drawSigns(ctx, arena);
+    }
+
+    /** What players need to see. The renderer draws all the rest itself (render/floors.js). */
+    drawSigns(ctx, arena) {
+        const aw = arena.width, ah = arena.height;
         // Reckoning red overlay
         if (window.player && window.player.reckoningActive) {
             ctx.save();

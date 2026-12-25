@@ -262,7 +262,21 @@ export function drawCompanionBody(ctx, color) {
     ctx.fillRect(-10, -4, 20, 8);
 }
 
-export function drawCompanions(ctx, rs) {
+// A companion is one of the friends, only smaller: what a renderer with bodies
+// for heroes needs to know to draw one.
+const _friends = [];
+function _friend(rs, i, target) {
+    const f = _friends[i] ||= { radius: COMPANION_RADIUS, hp: 1, maxHp: 1 };
+    f.type = rs.companionType[i];
+    f.x = rs.companionX[i];
+    f.y = rs.companionY[i];
+    f.aimAngle = target ? Math.atan2(target.y - f.y, target.x - f.x) : rs.companionAngle[i] + Math.PI / 2; // the way it goes around
+    f._fireAnimTimer = target ? rs.companionLastTimer[i] : 0;
+    return f;
+}
+
+/** `gpu`: the renderer, if it draws bodies. */
+export function drawCompanions(ctx, rs, gpu) {
     for (let i = 0; i < rs.companionCount; i++) {
         if (!rs.companionActive[i]) continue;
         const player = rs.companionPlayer[i];
@@ -295,6 +309,7 @@ export function drawCompanions(ctx, rs) {
         ctx.stroke();
         ctx.setLineDash([]);
 
+        if (gpu?.hero(rs, _friend(rs, i, lastTarget))) { ctx.restore(); continue; }
         ctx.translate(cx, cy);
         drawCompanionBody(ctx, color);
 

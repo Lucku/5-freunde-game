@@ -39,6 +39,7 @@ const USAGE = `Usage: npm run online:test -- [options]
   --dev               load the Vite dev server (${DEV_URL}); run \`npm run dev\` first
   --duration <sec>    stop after <sec> and exit 1 if a player never got into the match
   --hidden            offscreen windows, both players on autopilot (for checks)
+  --pictures <dir>    save what each window shows every 10 s (host-1.png, guest-1.png, …)
 
 Env: ONLINE_TEST_PASSWORD (password of the ot-host / ot-guest accounts)`;
 
@@ -52,7 +53,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function parseArgs(argv) {
     const o = {
         server: null, solo: false, p1: 'you', p2: 'auto', hero1: 'fire', hero2: 'water',
-        mode: 'NORMAL', build: true, dev: false, duration: 0, hidden: false,
+        mode: 'NORMAL', build: true, dev: false, duration: 0, hidden: false, pictures: null,
     };
     for (let i = 0; i < argv.length; i++) {
         const flag = argv[i];
@@ -73,6 +74,7 @@ function parseArgs(argv) {
             case '--dev': o.dev = true; o.build = false; break;
             case '--duration': o.duration = Number(value()); break;
             case '--hidden': o.hidden = true; break;
+            case '--pictures': o.pictures = path.resolve(value()); break;
             case '-h': case '--help': console.log(USAGE); process.exit(0); break;
             default: die(`unknown option ${flag}\n\n${USAGE}`);
         }
@@ -308,7 +310,7 @@ async function main() {
         bot = startBot(serverUrl, guestToken);
     }
 
-    const config = { workDir: WORK_DIR, serverUrl, appFile, appUrl, appVersion, mode: opts.mode, hidden: opts.hidden, slots };
+    const config = { workDir: WORK_DIR, serverUrl, appFile, appUrl, appVersion, mode: opts.mode, hidden: opts.hidden, pictures: opts.pictures, slots };
     const env = { ...process.env, ONLINE_TEST_CONFIG: JSON.stringify(config) };
     delete env.ELECTRON_RUN_AS_NODE; // set by VS Code's terminal; Electron would start as plain Node
 

@@ -63,7 +63,7 @@ class TimeHero {
             activeEchoes: [['~x', '~y', '-life', 'maxLife']],
         };
         player.ownView = { fractureShadows: player.netView.fractureShadows, chronoEnergy: 1 };
-        player.customDraw = (ctx) => TimeHero.draw(player, ctx);
+        player.customDraw = (ctx, gpu) => TimeHero.draw(player, ctx, gpu);
         player.customSpecial = (world) => TimeHero.useSpecial(player, world);
         player.melee = (world) => TimeHero.melee(player, world);
         player.shoot = (world) => TimeHero.shoot(player, world);
@@ -749,7 +749,7 @@ class TimeHero {
     static modifyUpgradeOption(player, opt) { return opt; }
 
     // ─── Draw ─────────────────────────────────────────────────────────────────
-    static draw(player, ctx) {
+    static draw(player, ctx, gpu = null) {
         const t = viewNow() / 1000;
         const r = player.radius;
         const ce = player.chronoEnergy || 0;
@@ -798,6 +798,8 @@ class TimeHero {
         }
 
         // ── All further drawing in player-local space ──
+        const sculpted = !!gpu?.hasHero(player);
+        if (sculpted) player.drawBody(gpu);
         ctx.save();
         ctx.translate(player.x, player.y);
 
@@ -905,7 +907,7 @@ class TimeHero {
         ctx.save();
         ctx.rotate(player.aimAngle);
         if (player.paradoxActive) { ctx.shadowColor = '#ffd700'; ctx.shadowBlur = 14; }
-        drawHeroSprite(ctx, bodyColor, r);
+        if (!sculpted) drawHeroSprite(ctx, bodyColor, r);
         ctx.shadowBlur = 0;
         ctx.restore();
 

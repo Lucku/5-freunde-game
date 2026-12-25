@@ -165,6 +165,14 @@ describe('weather', () => {
         });
     }
 
+    it('makes no particles nobody sees: the renderer has its own', () => {
+        const rs = stormy('BLIZZARD');
+        for (let i = 0; i < 60; i++) updateWeatherVisuals(rs, 1280, 800);
+        globalThis.gameEffects = { on: true };
+        try { updateWeatherVisuals(rs, 1280, 800); } finally { delete globalThis.gameEffects; }
+        expect(rs.weatherParticles).toHaveLength(0);
+    });
+
     it('gives a recorded strike its shape and flash, then lets it fade', () => {
         const rs = stormy('THUNDERSTORM');
         rs._weatherBolts.push({ x: 300, y: 200 }, {});

@@ -368,6 +368,20 @@ describe('device', () => {
         expect(of('activeTexture')).toEqual([[1000]]);
     });
 
+    it('compiles what is not needed at the start later: one by one, or at its first use', () => {
+        const { calls, device, of } = fakeGl();
+        for (const name of ['now', 'a', 'b', 'c']) device.addProgram(name, '', '', { later: name !== 'now' });
+        const compiled = () => of('linkProgram').length;
+        expect(compiled()).toBe(1);
+        device.use('b', {});
+        expect(compiled()).toBe(2);
+        device.use('b', {});
+        expect(compiled()).toBe(2);
+        expect([device.compileNext(), device.compileNext(), device.compileNext()]).toEqual([true, true, false]);
+        expect(compiled()).toBe(4);
+        expect(calls.filter(c => c[0] === 'getProgramParameter')).toEqual([]); // asking would wait for the driver
+    });
+
     it('binds a texture again after an old one was freed', () => {
         const { calls, device, of } = fakeGl();
         device.addProgram('p', '', '');

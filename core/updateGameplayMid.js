@@ -238,6 +238,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
             const cx = zone.x + zone.w / 2;
             const cy = zone.y + zone.h / 2;
             enemies.forEach(e => {
+                if (e._ghost) return; // the server moves it
                 if (e.x > zone.x && e.x < zone.x + zone.w &&
                     e.y > zone.y && e.y < zone.y + zone.h) {
                     const angle = Math.atan2(cy - e.y, cx - e.x);
@@ -1183,7 +1184,7 @@ function _updateGameplayMid(deltaTime, _isHitStopped) {
                     if (zone.type === 'WATER') enemySpeedMod = 0.7;
 
                     if (zone.type === 'LAVA' && runState.frame % 60 === 0) {
-                        enemy.hp -= 5;
+                        if (!enemy._ghost) enemy.hp -= 5;
                         createExplosion(enemy.x, enemy.y, '#e74c3c');
                     }
                 }

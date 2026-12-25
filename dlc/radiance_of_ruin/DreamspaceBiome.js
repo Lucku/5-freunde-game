@@ -367,8 +367,6 @@ class DreamspaceBiome {
     }
 
     draw(ctx, arena) {
-        const aw = arena.width, ah = arena.height;
-
         // Drifting "Zzz" sleep puffs (indigo letters)
         ctx.save();
         this.zzzPuffs.forEach(p => {
@@ -437,6 +435,11 @@ class DreamspaceBiome {
         ctx.globalAlpha = 1;
         ctx.restore();
 
+        this.drawSigns(ctx);
+    }
+
+    /** What players need to see. The renderer draws all the rest itself (render/floors.js). */
+    drawSigns(ctx) {
         // Teleport flash overlay
         if (window._world && window._world.enemies) {
             ctx.save();

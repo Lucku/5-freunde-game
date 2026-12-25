@@ -14,6 +14,9 @@ float clouds(vec2 p) {
     return sum / 0.9375;
 }
 
+/** Soft bumps of something that has been blown here: snow, sand. Turned, so that no squares show. */
+vec2 bumpy(vec2 p) { p = mat2(0.8, 0.6, -0.6, 0.8) * p; return vec2(clouds(p), clouds(p + 31.7)) - 0.5; }
+
 /** Broken plates: distance to the nearest gap, and a random number of the plate. */
 vec2 plates(vec2 p) {
     vec2 cell = floor(p), f = p - cell, nearest = vec2(0.0), toNearest = vec2(0.0);

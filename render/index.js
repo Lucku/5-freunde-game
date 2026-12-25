@@ -27,9 +27,11 @@ import { createScaler } from './scaler.js';
 import { addLightingPrograms, createLighting, LEVELS, viewOf } from './lighting.js';
 import { createForge } from './forge.js';
 import { MATERIALS } from './parts/materials.js';
-import { createGround, MARGIN } from './ground.js';
+import { createGround, layoutOf, MARGIN } from './ground.js';
 import { createRigs } from './rigs.js';
 import { createEffects } from './effects.js';
+import { createParticles } from './particles.js';
+import { createWeather } from './weather.js';
 import { createScene } from './scene.js';
 import { createLevelPicker } from './level.js';
 import screenVert from './shaders/screen.vert.glsl?raw';
@@ -38,7 +40,9 @@ import spriteFrag from './shaders/sprite.frag.glsl?raw';
 import copyFrag from './shaders/copy.frag.glsl?raw';
 import postFrag from './shaders/post.frag.glsl?raw';
 import upscaleFrag from './shaders/upscale.frag.glsl?raw';
+import frontFrag from './shaders/front.frag.glsl?raw';
 
+const FRONT_TIME = 1250; // ms until a new world has replaced the old one
 const SHARPEN = 0.5;
 const AUTO_MAX = 1.5; // pixels per CSS pixel; higher only when chosen by hand
 
@@ -58,11 +62,13 @@ export function createRenderer({ base, onChange }) {
     let canvas = null, device = null, atlas = null, sprites = null, lighting = null;
     let art = null; // { forge, ground, rigs, effects }: what is drawn from materials and parts. Needs lighting
     let picture = null, posted = null; // the page's canvas; the finished picture
+    let front = null, spare = null;    // { old, born, … } while a new world comes in; a second target for that
+    let world = {};                    // whose arena was drawn last: { layout, wave, player }
     let ready = false, shown = false;
     let lit = false;   // the canvas holds only the HUD: light() took the world
     let complete = false; // `posted` holds a picture
     let scene = null;  // what is lit; outlives a lost context
-    let scaler = null, scalerMax = 0, measured = 0;
+    let scaler = null, scalerMax = 0, measured = 0, startMs = 0;
     const picker = createLevelPicker();
 
     const enabled = () => ready && globalThis.gameConfig?.gpuRenderer !== false;
@@ -83,11 +89,37 @@ export function createRenderer({ base, onChange }) {
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
         if (picture && (picture.width !== w || picture.height !== h)) {
             device.free(picture); device.free(posted);
-            picture = posted = null;
+            if (spare) device.free(spare);
+            endFront();
+            picture = posted = spare = null;
             lit = complete = false;
         }
         picture ||= device.createTexture(w, h);
         posted ||= device.createTarget(w, h);
+    }
+
+    function endFront() {
+        if (front) device.free(front.old);
+        front = null;
+    }
+    // A new wave has brought a new arena: keep the last picture of the old one.
+    function startFront(arena, seen) {
+        const { player } = globalThis.runState, { uMatrix: m, uOffset: o, uSize } = seen.place;
+        endFront();
+        const old = device.createTarget(posted.width, posted.height);
+        device.blend('none');
+        device.pass('copy', old, { uImage: posted });
+        front = {
+            old, born: viewNow(), color: art.ground.edge,
+            x: (m[0] * player.x + m[2] * player.y + o[0]) / uSize[0], y: (m[1] * player.x + m[3] * player.y + o[1]) / uSize[1],
+        };
+    }
+    function drawFront() {
+        const t = (viewNow() - front.born) / FRONT_TIME;
+        if (!(t >= 0 && t < 1)) { endFront(); return; }
+        spare ||= device.createTarget(posted.width, posted.height);
+        device.pass('front', spare, { uNew: posted, uOld: front.old, uNoise: lighting.noise, uFront: [front.x, front.y, t * (0.55 + 0.45 * t), posted.width / posted.height], uGlow: front.color });
+        [posted, spare] = [spare, posted];
     }
 
     // Draw something with the GPU and blend it into the page's canvas.
@@ -142,7 +174,10 @@ export function createRenderer({ base, onChange }) {
         fitBuffers();
         const { ctx } = base, { pixelWidth: w, pixelHeight: h } = view;
         const tables = { arena: globalThis.arena, enemies: globalThis.enemies, projectiles: globalThis.projectiles };
-        if (modern() && only === undefined) art.effects.collect(rs, globalThis.arena);
+        if (modern() && only === undefined) {
+            art.ground.dangers(tables.arena, art.effects);
+            art.effects.collect(rs, tables.arena);
+        }
         lighting.world(base.canvas, base.matrix(), w, h, LEVELS[name], rs, tables, { only, calm: calm(), floor: modern() && art.ground.active });
         ctx.save();
         base.setMatrix(new DOMMatrix());
@@ -180,28 +215,36 @@ export function createRenderer({ base, onChange }) {
             if (!modern()) return false;
             const seen = lookingAt(base.matrix(), view.pixelWidth, view.pixelHeight);
             art.effects.begin(seen.visible);
+            art.weather.step(calm() ? null : globalThis.runState, seen.visible, layoutOf(arena));
             art.rigs.begin(arena);
-            if (!art.ground.use(arena)) return false;
-            art.effects.embers();
+            const floor = art.ground.use(arena), { wave, player } = globalThis.runState ?? {}, layout = layoutOf(arena);
+            if (layout !== world.layout) {
+                if (complete && player && world.player === player && world.wave !== wave && !calm()) startFront(arena, seen);
+                world = { layout, wave, player };
+            }
+            if (!floor) return false;
+            art.effects.air(art.ground.air, art.ground.mood, calm());
             art.forge.finish();
             paint(() => art.ground.color(lighting.noise, arena, seen, seen.place, clock()));
             return true;
         },
-        /** Is this zone part of the floor? */
-        paintsZone: zone => modern() && art.ground.paints(zone),
-        /** The obstacles, and what lies around. False when the canvas has to draw them. */
+        /** Is the whole world of this biome drawn here? */
+        dresses: biome => modern() && art.ground.dresses(biome),
+        /** Is this zone or trap part of the floor? */
+        paints: thing => modern() && art.ground.paints(thing),
+        /** The obstacles, and what lies around. Returns which ones it has drawn; null: none, the canvas draws them all. */
         blocks(arena) {
-            if (!modern() || !art.ground.active) return false;
-            const own = art.ground.ownsBlocks, from = sprites.count;
+            if (!modern() || !art.ground.active) return null;
+            const from = sprites.count;
             art.rigs.things(art.ground.things).forEach(p => sprites.part(p));
             art.forge.finish();
             paint((matrix, w, h) => {
                 if (sprites.count > from) drawSprites(from, matrix, w, h);
                 const { visible, place } = lookingAt(matrix, w, h);
                 device.blend('none');
-                if (own) art.ground.blockColor(arena, visible, place, clock());
+                art.ground.blockColor(arena, visible, place, clock());
             });
-            return own;
+            return art.ground.ownsBlock;
         },
 
         /** Is this enemy put together from parts? Then `enemies` draws it. */
@@ -233,6 +276,7 @@ export function createRenderer({ base, onChange }) {
         if (withLight) lighting.render(posted, picture, look);
         else if (look) device.pass('post', posted, { uImage: picture, uTexel: [1 / view.width, 1 / view.height], ...look });
         else device.pass('copy', posted, { uImage: picture });
+        if (front) drawFront();
         complete = true;
     }
 
@@ -243,9 +287,9 @@ export function createRenderer({ base, onChange }) {
         art = lighting = null;
         if (device.hdr) {
             scene ||= createScene();
-            const forge = createForge(device, MATERIALS), ground = createGround(device, forge);
-            const effects = createEffects(device, { lights: scene.lights, wave: scene.wave, decal: ground.mark, flare: ground.flare });
-            art = { forge, ground, effects, rigs: createRigs(forge, effects) };
+            const forge = createForge(device, MATERIALS), particles = createParticles(device), weather = createWeather(particles), ground = createGround(device, forge, weather.lies);
+            const effects = createEffects({ particles, lights: scene.lights, wave: scene.wave, decal: ground.mark, flare: ground.flare });
+            art = { forge, ground, effects, weather, rigs: createRigs(forge, effects) };
             art.rigs.warmUp(); ground.warmUp();
             lighting = createLighting(device, art, scene);
         }
@@ -265,14 +309,17 @@ export function createRenderer({ base, onChange }) {
             globalThis.gameLights = { add: scene.lights.add, wave: scene.wave };
             // The simulation's particles and blasts, while they are drawn as light.
             globalThis.gameEffects = { get on() { return enabled() && modern(); }, blast: art.effects.blast, take: art.effects.take };
-            globalThis.arenaMargin = arena => (enabled() && modern() && arena.biomeType === 'fire' ? MARGIN : 0);
+            globalThis.arenaMargin = arena => (enabled() && modern() && art.ground.has(arena) ? MARGIN : 0);
         }
         device.pass('upscale', null, { uImage: posted, uTexel: [1, 1], uSharpen: 0, ...SEE_ALL, uSee: 0 });
         finish();
         complete = false;
         device.gl.finish();
         ready = true;
+        setTimeout(compileRest, 500);
     }
+    // One shader at a time, or the menu would stand still.
+    function compileRest() { if (ready && device.compileNext()) setTimeout(compileRest, 60); }
 
     function hide() {
         if (shown) canvas.style.display = 'none';
@@ -282,6 +329,7 @@ export function createRenderer({ base, onChange }) {
     return {
         /** Set the GPU up. Never throws: without it the game uses the old renderer. */
         async init() {
+            const t0 = performance.now();
             try {
                 canvas = document.createElement('canvas');
                 canvas.id = 'glCanvas';
@@ -290,7 +338,7 @@ export function createRenderer({ base, onChange }) {
                     onLost() {
                         ready = false;
                         lit = complete = false;
-                        picture = posted = null; // gone with the context
+                        picture = posted = spare = front = null; // gone with the context
                         hide();
                         onChange();
                     },
@@ -302,8 +350,10 @@ export function createRenderer({ base, onChange }) {
                 device.addProgram('copy', screenVert, copyFrag);
                 device.addProgram('post', screenVert, postFrag);
                 device.addProgram('upscale', screenVert, upscaleFrag);
+                device.addProgram('front', screenVert, frontFrag);
                 if (device.hdr) addLightingPrograms(device);
                 await start();
+                startMs = performance.now() - t0;
                 onChange();
             } catch (e) {
                 console.warn('[render] GPU renderer off:', e.message);
@@ -314,7 +364,7 @@ export function createRenderer({ base, onChange }) {
         get device() { return device; },
         get lighting() { return lighting; }, // for the forge viewer
         get stats() {
-            return enabled() ? { gpuMs: device.timer.ms, gpuSamples: device.timer.samples, sprites: sprites.count, pictures: atlas.count, lighting: level(), lights: lighting?.scene.lights.chosen.count ?? 0, particles: art?.effects.particles.count ?? 0 } : null;
+            return enabled() ? { startMs, gpuMs: device.timer.ms, gpuSamples: device.timer.samples, sprites: sprites.count, pictures: atlas.count, lighting: level(), lights: lighting?.scene.lights.chosen.count ?? 0, particles: art?.effects.particles.count ?? 0 } : null;
         },
 
         /**

@@ -218,9 +218,9 @@ class LightningHero {
         player.netView = { staticCharge: 1, maxStaticCharge: 1 };
         player.ownView = { staticCharge: 1 };
         // customDraw replaces the whole draw, so the normal figure is drawn here too.
-        player.customDraw = function (ctx) {
+        player.customDraw = function (ctx, gpu) {
             LightningHero.draw(player, ctx);
-            player.drawBody();
+            player.drawBody(gpu);
         };
 
         // Setup Special UI: STORM SURGE

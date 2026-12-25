@@ -30,6 +30,8 @@ import formShadeFrag from './shaders/formshade.frag.glsl?raw';
 import grooves from './shaders/grooves.glsl?raw';
 import cell from './shaders/cell.glsl?raw';
 import rock from './shaders/rock.glsl?raw';
+import lava from './shaders/lava.glsl?raw';
+import weathered from './shaders/weathered.glsl?raw';
 import particleVert from './shaders/particle.vert.glsl?raw';
 import particleFrag from './shaders/particle.frag.glsl?raw';
 import effectVert from './shaders/effect.vert.glsl?raw';
@@ -56,7 +58,7 @@ export const LEVELS = {
 const BLOOM_LEVELS = 6;
 const COLUMNS = 1024, ROWS = 16, SHAPES = 64; // polar.frag
 
-const PARTS = { grooves, cell, rock }; // shader code used in several places
+const PARTS = { grooves, cell, rock, lava, weathered }; // shader code used in several places
 const whole = shader => shader.replace(/^\/\/#include (\w+)$/gm, (_, name) => PARTS[name]);
 
 /** Before `device.programsReady()`. */
@@ -169,7 +171,7 @@ export function createLighting(device, art, scene = createScene()) {
             forms.finish();
             art.forge.finish();
             art.effects.list.count = 0;
-            for (let kind = 0; kind < 9; kind++) art.effects.list.add(10, 10, 5, 5, 0, kind, 0.5, 0, 1, 1, 1, 5);
+            for (let kind = 0; kind < 10; kind++) art.effects.list.add(10, 10, 5, 5, 0, kind, 0.5, 0, 1, 1, 1, 5);
             art.effects.particles.add(0, 10, 10, 0, 0, 5, 2, [1, 1, 1]);
             scene.warps.add(10, 10, 5, 5, 0, 1, 0.5, 0);
             scene.lights.chosen.add(10, 10, 40, 50, 1, 1, 1, 0);
@@ -194,7 +196,7 @@ export function createLighting(device, art, scene = createScene()) {
             scene.collect(rs, tables, visible, forms, art.rigs, { only, calm });
             art.forge.finish();
             const rows = scene.lights.choose(visible, level.casters, calm);
-            const { sun, ...look } = currentLook(rs);
+            const { sun, ...look } = currentLook(rs, art.weather.power);
             frame = {
                 level, look, sun, rows, visible, floor: floor ? tables.arena : null,
                 place: { uMatrix: [matrix.a, matrix.b, matrix.c, matrix.d], uOffset: [matrix.e, matrix.f], uSize: [w, h] },
@@ -210,14 +212,15 @@ export function createLighting(device, art, scene = createScene()) {
 
             device.blend('none');
             const carve = { uAlbedo: b.albedo, uTexel: [1 / b.relief.width, 1 / b.relief.height], uGlow: look.glow };
-            if (floor) art.ground.relief(b.relief, noise, floor, visible, back, time);
+            if (floor) art.ground.relief(b.relief, noise, floor, { visible, back, place, time, carve });
             else device.pass('ground', b.relief, { uNoise: noise, ...back, uRough: look.rough, uGloss: look.gloss, ...carve });
             quads.blocks.load(scene.blocks);
             quads.forms.load(scene.forms);
             quads.parts.load(scene.parts);
-            if (floor && art.ground.ownsBlocks) art.ground.useBlocks(place, visible, time);
-            else device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, uFlip: 0, ...carve });
-            quads.blocks.draw();
+            if (!floor) {
+                device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, uFlip: 0, ...carve });
+                quads.blocks.draw();
+            }
             const pixel = Math.hypot(back.uInverse[0], back.uInverse[1]) * b.albedo.width / b.relief.width;
             device.use('emboss', { ...place, uSweep: [0, 0], uPixel: pixel, uSheet: forms.texture });
             quads.forms.draw();
@@ -256,7 +259,7 @@ export function createLighting(device, art, scene = createScene()) {
             quads.effects.load(art.effects.list);
             device.use('effect', { ...place, uNoise: noise, uRelief: b.relief, uTime: time });
             quads.effects.draw();
-            art.effects.particles.draw({ ...place, uNoise: noise, uLight: b.light, uAmbient: look.ambient });
+            art.effects.particles.draw({ ...place, uNoise: noise, uLight: b.light, uAmbient: look.ambient, uMiddle: [(visible.left + visible.right) / 2, (visible.top + visible.bottom) / 2] });
             device.blend('none');
 
             if (this.inspect) device.pass('inspect', b.hdr, { uRelief: b.relief, uMaterial: b.relief.second, uShade: b.shade, uLight: b.light, uSun: sun, uView: this.inspect });

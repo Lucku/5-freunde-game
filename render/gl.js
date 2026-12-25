@@ -10,7 +10,7 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
     if (!gl) return null;
 
     let parallel, timerExt, hdr, bound; // rebuilt with every new context
-    const programs = new Map();         // name → { vert, frag, handle, uniforms, units }
+    const programs = new Map();         // name → { vert, frag, later, handle, uniforms, units }
 
     function reset() {
         parallel = gl.getExtension('KHR_parallel_shader_compile');
@@ -36,24 +36,47 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
         gl.linkProgram(p.handle);
     }
 
-    function addProgram(name, vert, frag) {
-        const p = { vert, frag, handle: null, uniforms: null };
+    /** `later`: compile at its first use, or before that with compileNext(). */
+    function addProgram(name, vert, frag, { later = false } = {}) {
+        const p = { vert, frag, later, handle: null, uniforms: null };
         programs.set(name, p);
-        startProgram(p);
+        if (!later) startProgram(p);
+    }
+
+    const pending = p => !!parallel && !gl.getProgramParameter(p.handle, parallel.COMPLETION_STATUS_KHR);
+    /** What is wrong with a compiled program, or null. */
+    function faultOf(name, p) {
+        if (gl.getProgramParameter(p.handle, gl.LINK_STATUS)) return null;
+        const logs = gl.getAttachedShaders(p.handle).map(s => gl.getShaderInfoLog(s)).filter(Boolean);
+        return `shader "${name}": ${logs.join('\n') || gl.getProgramInfoLog(p.handle)}`;
     }
 
     /** All programs compile side by side; asking for a status earlier would block. */
     async function programsReady() {
-        if (parallel) {
-            const pending = p => !gl.getProgramParameter(p.handle, parallel.COMPLETION_STATUS_KHR);
-            while (!gl.isContextLost() && [...programs.values()].some(pending)) await new Promise(r => setTimeout(r, 4));
-        }
+        const started = [...programs].filter(([, p]) => p.handle);
+        while (!gl.isContextLost() && started.some(([, p]) => pending(p))) await new Promise(r => setTimeout(r, 4));
         if (gl.isContextLost()) throw new Error('context lost while compiling');
-        for (const [name, p] of programs) {
-            if (gl.getProgramParameter(p.handle, gl.LINK_STATUS)) continue;
-            const logs = gl.getAttachedShaders(p.handle).map(s => gl.getShaderInfoLog(s)).filter(Boolean);
-            throw new Error(`shader "${name}": ${logs.join('\n') || gl.getProgramInfoLog(p.handle)}`);
-        }
+        const broken = started.map(([name, p]) => faultOf(name, p)).filter(Boolean);
+        if (broken.length) throw new Error(broken.join('\n'));
+    }
+
+    /** Compile one of the programs that were added for later, unless the last one is still at it. False: none are left. */
+    let compiling = null;
+    function compileNext() {
+        if (compiling?.handle && pending(compiling)) return true;
+        compiling = [...programs.values()].find(p => !p.handle);
+        if (!compiling) return false;
+        startProgram(compiling);
+        return true;
+    }
+
+    /** Can this program be used? Waits for it. A driver may refuse one that others take. */
+    function works(name) {
+        const p = programs.get(name);
+        if (!p.handle) startProgram(p);
+        const fault = faultOf(name, p);
+        if (fault) console.error('[render]', fault);
+        return !fault;
     }
 
     /**
@@ -62,6 +85,7 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
      */
     function use(name, values) {
         const p = programs.get(name);
+        if (!p.handle) startProgram(p);
         if (bound.program !== p) { gl.useProgram(p.handle); bound.program = p; }
         for (const key in values) {
             let at = p.uniforms.get(key);
@@ -219,13 +243,13 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
     });
     canvas.addEventListener('webglcontextrestored', () => {
         reset();
-        for (const p of programs.values()) startProgram(p);
+        for (const p of programs.values()) { p.handle = null; if (!p.later) startProgram(p); }
         onRestored?.();
     });
 
     reset();
     return {
         gl, get hdr() { return hdr; }, // can draw into float targets
-        addProgram, programsReady, use, createTexture, createTarget, upload, shrink, free, bindTexture, bindTarget, blend, pass, timer,
+        addProgram, programsReady, compileNext, works, use, createTexture, createTarget, upload, shrink, free, bindTexture, bindTarget, blend, pass, timer,
     };
 }

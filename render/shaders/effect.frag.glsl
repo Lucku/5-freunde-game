@@ -28,9 +28,9 @@ void main() {
     } else if (kind == 1) { // shot of an enemy: a hot ball in a dark shell, so it shows on every ground
         float beat = 1.0 + 0.10 * sin(uTime * 24.0 + dice * 6.3), q = r * 2.6 / beat;
         float swirl = noise(vUV * 0.35 + vec2(uTime * 0.8, dice)) - 0.5;
-        float shell = smoothstep(1.62, 1.25, q), ball = smoothstep(1.06, 0.88, q + swirl * 0.35), core = smoothstep(0.62, 0.18, q + swirl * 0.3);
-        vec3 light = c * (ball * 1.5 + exp(-q * 1.7) * 0.9 * (1.0 - ball)) + vec3(1.5, 1.25, 0.95) * core;
-        color = vec4(light * smoothstep(1.0, 0.75, r), shell * 0.80);
+        float shell = smoothstep(2.12, 1.80, q), ball = smoothstep(0.98, 0.82, q + swirl * 0.2), core = smoothstep(0.72, 0.25, q + swirl * 0.3); // the ball is as large as what hits
+        vec3 light = c * (ball * 1.1 + exp(-q * 1.7) * (0.9 - 0.88 * smoothstep(0.92, 1.04, q) * smoothstep(2.15, 1.90, q)) * (1.0 - ball)) + vec3(1.5, 1.4, 1.2) * core;
+        color = vec4(light * smoothstep(1.0, 0.75, r), shell * 0.98);
     } else if (kind == 2) { // comet: a head and a tail of flame, flying to the right
         float x = vUV.x, along = clamp((0.62 - x) / 1.55, 0.0, 1.0); // 0 at the head, 1 at the end of the tail
         float lick = noise(vec2(x * 0.30 + uTime * 1.9 + dice, vUV.y * 0.22 + dice * 3.0)) - 0.5;
@@ -70,6 +70,35 @@ void main() {
         vec2 q = abs(fract(cell) - 0.5);
         float walls = smoothstep(0.38, 0.49, max(q.x, q.y)), rim = smoothstep(0.70, 0.97, r) * smoothstep(1.0, 0.975, r);
         color = vec4(c * (rim * rim * rim * 1.1 + walls * (0.05 + 0.35 * rim) * step(r, 0.97)), 0.10 * rim);
+    } else if (kind == 9) { // beam: from the left to the right end of its box
+        float y = abs(p.y), jitter = 0.85 + 0.15 * sin(uTime * 71.0) * sin(uTime * 43.0), ends = smoothstep(-1.0, -0.97, vUV.x) * smoothstep(1.0, 0.985, vUV.x);
+        float run = noise(vec2(p.x / 150.0 - uTime * 2.2, 0.3)), body = smoothstep(5.0 + pixel, 5.0 - pixel, y);
+        color = vec4((c * (body * (0.55 + 0.5 * run) + exp(-y / 6.5) * 0.45 * smoothstep(1.0, 0.7, abs(vUV.y))) + vec3(2.0, 1.45, 1.2) * smoothstep(2.0, 0.6, y)) * ends * jitter, body * 0.5 * ends);
+    } else if (kind == 10) { // a rock on its way down, seen from above
+        vec2 lump = texture(uNoise, vUV * 0.16 + dice).rg - 0.5; float bump = noise(vUV * 0.21 + dice * 3.0) - 0.5;
+        float far = r + bump * 0.34, dome = sqrt(max(1.0 - far * far, 0.0));
+        float sun = clamp(dot(normalize(vec3(vUV * 0.9 + lump * 0.9, dome + 0.2)), normalize(vec3(-0.5, -0.65, 0.6))), 0.0, 1.0), crack = smoothstep(0.03, 0.0, abs(noise(vUV * 0.11 + dice * 7.0) - 0.5));
+        color = vec4(c * (0.25 + 1.75 * sun) * (1.0 - 0.6 * crack), 1.0) * smoothstep(0.86, 0.82, far);
+    } else if (kind == 11) { // line of an aim: thin, with dashes running along it
+        float along = vUV.x * 0.5 + 0.5, y = abs(p.y), dash = smoothstep(0.62, 0.50, abs(fract(p.x / 22.0 - uTime * 1.6) - 0.5) * 2.0);
+        color = vec4(c * smoothstep(1.1 + pixel, 0.4, y) * (0.45 + 0.55 * dash) * (1.0 - along * along) + c * exp(-y * 1.1) * 0.15 * (1.0 - along), 0.0);
+    } else if (kind == 12) { // lightning from the left to the right end
+        float t = floor(uTime * 22.0) * 0.37 + dice, x = vUV.x, ends = 1.0 - x * x;
+        float bend = (noise(vec2(x * 0.22 + t, t)) - 0.5) * 1.5 + (noise(vec2(x * 0.9 + t * 2.0, t)) - 0.5) * 0.7;
+        float y = abs(vUV.y - bend * ends) * vBox.w;
+        color = vec4(c * exp(-y * 0.75) * 0.8 + (c * 0.5 + vec3(0.9)) * smoothstep(1.5 + pixel * 0.5, 0.2, y), 0.0) * smoothstep(1.0, 0.94, abs(x));
+    } else if (kind == 13) { // reach of an aura: a ring of short strokes that wander around
+        float d = abs(length(p) - (vBox.z - 3.0)), a = atan(p.y, p.x) / 6.2831853;
+        float stroke = smoothstep(0.30, 0.22, abs(fract(a * 40.0 + uTime * 0.35) - 0.5));
+        color = vec4(c * (smoothstep(1.4 + pixel, 0.6, d) * (0.15 + 0.85 * stroke) + exp(-d / 9.0) * 0.10 * step(length(p), vBox.z - 3.0)), 0.0);
+    } else if (kind == 14) { // four corners around whoever is marked
+        float a = mod(atan(vUV.y, vUV.x) + 0.7853982, 1.5707963) - 0.7853982, d = abs(r - 0.90) * vBox.z;
+        float line = smoothstep(1.6 + pixel, 0.8, d) * smoothstep(0.36, 0.30, abs(a)) + smoothstep(1.6 + pixel, 0.8, abs(a) * r * vBox.z) * step(0.78, r) * step(r, 0.99) * 0.8;
+        color = vec4(c * line, 0.0);
+    } else if (kind == 15) { // a shock that runs over the ground: the band is as wide as it hurts
+        float d = length(p) - (vBox.z - 26.0), a = atan(p.y, p.x), torn = noise(vec2(a * 3.0, length(p) * 0.03 + uTime * 0.6));
+        float band = smoothstep(25.0 + pixel, 25.0 - pixel, abs(d)), front = exp(-abs(d - 6.0 + torn * 10.0) / 4.0);
+        color = vec4(c * band * (0.10 + 0.30 * torn + front * 1.1), band * 0.16);
     } else { // a burst: rays from the middle, for muzzles and hits
         float a = atan(vUV.y, vUV.x), ray = noise(vec2(a * 0.32 + dice, dice * 3.0));
         float reach = (0.35 + 0.9 * ray) * (0.55 + 0.6 * progress);
