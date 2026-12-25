@@ -1,0 +1,435 @@
+/* The HUD of a run. Same font and colours as the menus (menus.css); one em is
+ * 16 px on a Steam Deck. The hero's colour marks what belongs to the hero, the
+ * colour of danger stays with the world: nothing here is red until it matters.
+ *
+ * No blur behind the panels: it would be computed anew for every frame. */
+
+.hud {
+    --text: #f0f2f9;
+    --muted: #b1b9cf;
+    --gold: #f0c25a;
+    --bad: #ff9a90;
+    --panel: rgba(9, 10, 20, 0.66);
+    --track: rgba(255, 255, 255, 0.13);
+
+    box-sizing: border-box;
+    font: 500 max(11px, min(1.25vw, 2vh)) / 1.2 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+}
+.hud *, .hud ::before { box-sizing: border-box; }
+.hud b { font-weight: 750; }
+
+.hud-panel {
+    background: var(--panel);
+    border-radius: 0.9em;
+}
+
+/* — Bars — */
+
+.hud-bar {
+    position: relative;
+    flex: 1;
+    height: 0.4em;
+    background: var(--track);
+    border-radius: 0.3em;
+    overflow: hidden;
+}
+.hud-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 100%;
+    background: var(--fill, var(--text));
+    border-radius: inherit;
+    transition: width 0.12s ease-out;
+}
+/* What was just lost: flashes, waits, then drains. */
+.hud-bar .hud-ghost {
+    background: #fff;
+    opacity: 0.85;
+    transition: width 0.45s 0.3s ease-in;
+}
+
+/* — Bottom left: the hero — */
+
+#bottom-ui,
+#p2-hud {
+    position: absolute;
+    bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 0.9em;
+    padding: 0.75em 1em 0.75em 0.75em;
+}
+#bottom-ui { left: 20px; }
+#p2-hud { right: 20px; z-index: 5; pointer-events: none; }
+
+#bars-container { width: 16.5em; }
+#p2-bars-container { width: 14em; }
+
+.hud-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45em;
+    font-size: 0.8em;
+    color: var(--muted);
+}
+.hud-row + .hud-row { margin-top: 0.45em; }
+.hud-row .mm-icon { width: 1.05em; height: 1.05em; }
+
+.hud-bar.is-life {
+    --fill: linear-gradient(color-mix(in srgb, var(--hero) 88%, #fff), color-mix(in srgb, var(--hero) 82%, #000));
+    height: 1.75em;
+    border-radius: 0.45em;
+}
+.hud-bar.is-life span {
+    position: absolute;
+    inset: 0;
+    padding-left: 0.6em;
+    font-size: 1.1em;
+    line-height: 1.6em;
+    color: var(--text);
+    text-shadow: 0 0 0.25em #000, 0 0.06em 0.1em #000;
+}
+.hud-bar.is-life b { font-size: 1.1em; }
+.hud-bar.is-low { animation: hud-low 1.1s ease-in-out infinite; }
+.hud-bar.is-very-low { animation-duration: 0.45s; }
+@keyframes hud-low {
+    50% { box-shadow: 0 0 0 0.16em var(--bad), 0 0 1.2em 0.1em var(--bad); }
+}
+
+.hud-bar.is-level { --fill: var(--muted); }
+#xp-text, #p2-xp-text { min-width: 4.2em; text-align: right; }
+
+.is-blade .hud-bar { height: 0.28em; }
+.is-blade i { opacity: 0.55; transition: none; }
+.is-blade.is-ready { color: var(--text); }
+.is-blade.is-ready i { opacity: 1; }
+
+#stats-row {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.6em;
+    font-size: 0.72em;
+    color: var(--muted);
+}
+#stats-row span { display: flex; align-items: center; gap: 0.3em; }
+#stats-row .mm-icon { width: 1.05em; height: 1.05em; opacity: 0.8; }
+
+/* — The special ability: a seal whose rim fills while it recharges — */
+
+.hud-seal {
+    --left: 0%;
+    position: relative;
+    flex: none;
+    width: 4.5em;
+    height: 4.5em;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.07);
+    display: grid;
+    place-items: center;
+}
+.hud-seal::before {
+    content: '';
+    position: absolute;
+    inset: -0.12em;
+    border-radius: 50%;
+    background: conic-gradient(var(--hero) calc(100% - var(--left)), var(--track) 0);
+    mask: radial-gradient(farthest-side, transparent calc(100% - 0.3em), #000 calc(100% - 0.26em));
+}
+.hud-seal > [id$='special-icon'] { font-size: 1.9em; color: var(--muted); }
+.hud-seal .mm-icon { width: 1.25em; height: 1.25em; }
+.hud-seal.is-ready { animation: hud-ready 0.45s ease-out; box-shadow: 0 0 1.3em -0.1em var(--hero); }
+.hud-seal.is-ready > [id$='special-icon'] { color: var(--hero); }
+@keyframes hud-ready { 40% { transform: scale(1.16); } }
+
+.hud-sweep {
+    position: absolute;
+    inset: 0.2em;
+    border-radius: 50%;
+    background: conic-gradient(transparent calc(100% - var(--left)), rgba(5, 6, 14, 0.6) 0);
+    pointer-events: none;
+}
+
+#special-key {
+    position: absolute;
+    right: -0.35em;
+    bottom: -0.25em;
+    min-width: 1.6em;
+    padding: 0.12em 0.4em;
+    border-radius: 0.4em;
+    background: var(--text);
+    color: #0b0d18;
+    font-size: 0.78em;
+    font-weight: 750;
+    text-align: center;
+}
+
+/* — Boosts, above the panel — */
+
+#buff-container {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.5em);
+    display: flex;
+    gap: 0.4em;
+}
+.buff-icon {
+    display: grid;
+    place-items: center;
+    width: 2em;
+    height: 2em;
+    border-radius: 0.5em;
+    background: var(--panel);
+    color: var(--gold);
+    animation: hud-in 0.25s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.buff-icon.chaos-icon { color: var(--text); box-shadow: inset 0 0 0 0.12em var(--chaos); }
+@keyframes hud-in { from { transform: scale(0.4); opacity: 0; } }
+
+/* — Top left: how far — */
+
+#hud-top-left {
+    display: flex;
+    align-items: baseline;
+    gap: 1.1em;
+    padding: 0.5em 0.95em 0.55em;
+}
+#score-board { display: flex; align-items: baseline; gap: 1.1em; }
+.hud-wave { font-size: 1.05em; }
+.hud-wave b { font-size: 1.5em; line-height: 1; }
+.hud-score { color: var(--muted); }
+.hud-score b { color: var(--text); }
+#hm-indicator { color: var(--bad); font-weight: 650; }
+#gold-display {
+    display: flex;
+    align-items: center;
+    gap: 0.35em;
+    align-self: center;
+    color: var(--gold);
+}
+#gold-display.is-more { animation: hud-more 0.22s ease-out; }
+@keyframes hud-more { 40% { transform: scale(1.18); } }
+
+#combo-display {
+    --size: 1;
+    position: fixed;
+    top: 5.2rem;
+    left: 20px;
+    z-index: 1800;
+    font-size: calc(max(11px, min(1.25vw, 2vh)) * 1.15 * var(--size));
+    font-weight: 600;
+    color: var(--gold);
+    text-shadow: 0 0 0.3em #000, 0 0.08em 0.12em #000;
+    transform-origin: left center;
+    opacity: 0;
+    transition: opacity 0.25s;
+    pointer-events: none;
+}
+#combo-display b { font-size: 2em; line-height: 1; }
+#combo-display.is-on { opacity: 1; }
+#combo-display.is-hit { animation: hud-more 0.14s ease-out; }
+#combo-display.is-step { animation: hud-step 0.45s cubic-bezier(0.2, 1.5, 0.4, 1); }
+@keyframes hud-step { 35% { transform: scale(1.6); color: #fff; } }
+
+/* — Top middle, one below the other: the boss, the task, the weather, messages — */
+
+#hud-middle {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    width: calc(44% / var(--ui-font-scale)); /* larger text needs the room beside it */
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    pointer-events: none;
+}
+
+#boss-hp-container {
+    display: none;
+    width: 30em;
+    max-width: 100%;
+    animation: hud-boss 0.6s ease-out;
+}
+@keyframes hud-boss { from { opacity: 0; width: 8em; } }
+#boss-label {
+    margin-bottom: 0.2em;
+    font-size: 1.15em;
+    font-weight: 700;
+    text-align: center;
+    text-shadow: 0 0 0.3em #000, 0 0.08em 0.12em #000;
+}
+#boss-hp-container .hud-bar {
+    --fill: linear-gradient(#ff6a50, #c92f1c);
+    height: 0.85em;
+    border-radius: 0.3em;
+    background: var(--panel);
+    box-shadow: 0 0 0 0.12em rgba(9, 10, 20, 0.75);
+}
+#boss-hp-container.is-immune .hud-bar { --fill: linear-gradient(#8fc6ff, #3b7fd6); }
+
+#objective-display {
+    padding: 0.6em 1.2em 0.7em;
+    font-weight: 650;
+    text-align: center;
+}
+#objective-title { font-size: 0.8em; font-weight: 500; color: var(--muted); }
+#objective-bar-container { width: 12em; height: 0.5em; margin-top: 0.45em; }
+
+/* Its colour is the weather's own and comes from the game. */
+#weather-display {
+    display: none;
+    font-size: 1.05em;
+    font-weight: 700;
+    text-shadow: 0 0 0.3em #000, 0 0.08em 0.12em #000;
+}
+#weather-bar-wrap {
+    display: none;
+    width: 9em;
+    height: 0.3em;
+    margin-top: -0.35rem;
+    border-radius: 0.2em;
+    background: var(--panel);
+    overflow: hidden;
+}
+#weather-bar-fill { width: 100%; height: 100%; border-radius: inherit; transition: width 0.5s linear; }
+
+#notification-area { display: flex; flex-direction: column; align-items: center; gap: 0.35em; }
+.notif {
+    --kind: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    padding: 0.45em 0.95em 0.5em 0.8em;
+    border-radius: 0.7em;
+    background: var(--panel);
+    font-size: 0.9em;
+    font-weight: 600;
+    animation: notif 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.notif:nth-last-child(n + 5) { display: none; } /* the newest four */
+.notif-icon { color: var(--kind); }
+.notif-positive { --kind: #6fe0a0; }
+.notif-negative { --kind: var(--bad); }
+.notif-warning { --kind: var(--gold); }
+@keyframes notif {
+    0% { opacity: 0; transform: translateY(0.7em) scale(0.94); }
+    12%, 78% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(-0.8em); }
+}
+
+/* — A rare event across the middle — */
+
+#event-text {
+    display: none;
+    position: absolute;
+    top: 22%;
+    width: 100%;
+    font-size: 3.4em;
+    font-weight: 800;
+    text-align: center;
+    color: var(--gold);
+    text-shadow: 0 0 0.3em #000, 0 0.05em 0.08em #000;
+    animation: hud-more 0.5s ease-out;
+}
+
+/* — What the hero says — */
+
+#hero-subtitle {
+    position: fixed;
+    bottom: calc(28px + clamp(0px, (var(--ui-font-scale) - 1) * 2000px, 6.6em)); /* large text: above the panels beside it */
+    left: 50%;
+    z-index: 1200;
+    width: max-content;
+    max-width: min(34em, 38vw);
+    padding: 0.55em 1.1em 0.65em;
+    text-align: center;
+    pointer-events: none;
+    transform: translateX(-50%);
+    transition: opacity 0.25s ease-out, transform 0.25s ease-out;
+}
+#hero-subtitle.hero-sub-hidden { opacity: 0; transform: translate(-50%, 0.5em); }
+.hero-sub-name { display: block; font-size: 0.75em; color: var(--muted); }
+.hero-sub-text { line-height: 1.35; }
+
+/* — The two players online, below the minimap — */
+
+#online-name-bar {
+    position: absolute;
+    top: 160px;
+    right: 20px;
+    display: flex;
+    gap: 0.6em;
+    padding: 0.35em 0.9em 0.4em;
+    font-size: 0.85em;
+    font-weight: 650;
+    pointer-events: none;
+    white-space: nowrap;
+}
+.online-name-host { color: #ffc36b; }
+.online-name-guest { color: #8fd0ff; }
+.online-name-vs { color: var(--muted); font-weight: 500; }
+
+/* — Challenge of Chaos Shuffle, time of a speedrun — */
+
+#chaos-challenge-hud { margin-top: 0.6em; font-weight: 650; text-shadow: 0 0 0.3em #000, 0 0.08em 0.12em #000; }
+#speedrun-hud { display: flex; align-items: baseline; gap: 0.6em; font-size: 1.15em; font-weight: 700; }
+#speedrun-split-toast { font-size: 0.8em; color: var(--gold); opacity: 0; transition: opacity 0.25s; }
+#speedrun-split-toast.show { opacity: 1; }
+
+/* — An achievement slides in from the right — */
+
+#ach-notif {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+    width: 19em;
+    padding: 0.85em 1em 1em;
+    border-radius: 0.9em;
+    background: rgba(9, 10, 20, 0.94);
+    overflow: hidden;
+    pointer-events: none;
+    transform: translateX(calc(100% + 28px));
+}
+#ach-notif.slide-in { animation: ach-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+#ach-notif.slide-out { animation: ach-out 0.3s cubic-bezier(0.55, 0, 1, 0.45) forwards; }
+@keyframes ach-in {
+    from { transform: translateX(calc(100% + 28px)); }
+    to { transform: none; }
+}
+@keyframes ach-out {
+    from { transform: none; }
+    to { transform: translateX(calc(100% + 28px)); }
+}
+.ach-notif-label { font-size: 0.78em; color: var(--muted); }
+.ach-notif-main { display: flex; align-items: center; gap: 0.7em; margin: 0.45em 0; }
+.ach-notif-icon { flex: none; font-size: 1.7em; line-height: 1; color: var(--gold); }
+.ach-notif-text { min-width: 0; }
+.ach-notif-title { font-weight: 700; }
+.ach-notif-desc { font-size: 0.82em; color: var(--muted); }
+.ach-notif-reward { font-size: 0.85em; font-weight: 650; color: var(--gold); }
+.ach-notif-bar { position: absolute; inset: auto 0 0; height: 0.2em; background: var(--track); }
+.ach-notif-bar-fill { width: 100%; height: 100%; background: var(--gold); transform-origin: left; }
+#ach-notif.timing .ach-notif-bar-fill { animation: ach-time var(--ach-duration, 3s) linear forwards; }
+@keyframes ach-time { to { transform: scaleX(0); } }
+
+#minimap {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 1900;
+    width: 172px;
+    height: 129px;
+    border-radius: 12px;
+    pointer-events: none;
+}
+
+/* A cinematic has the screen to itself, but for what is said and won. */
+.hud:not(#hero-subtitle), #minimap { transition: opacity 0.3s; }
+body.cinematic :is(.hud:not(#hero-subtitle, #ach-notif), #minimap) { opacity: 0 !important; }
+
+body.high-contrast .hud { --panel: #000; --muted: #fff; --track: #555; }
+body.reduced-motion :is(.hud, .hud *):not(#ach-notif) { animation: none !important; transition: none !important; }

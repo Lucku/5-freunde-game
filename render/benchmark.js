@@ -5,6 +5,8 @@
 //
 // The settings used here are never saved.
 
+/* global __BUILD__ -- filled in by vite.config.mjs */
+
 import { clearStage as stage, enterStage } from './stage.js';
 
 const LEVELS = ['high', 'medium', 'low'];
@@ -93,7 +95,7 @@ function report(rows, gl) {
     const ms = v => v.toFixed(1).padStart(6), best = recommend(rows), slow = slowScenes(rows);
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     const lines = [
-        `5 Freunde ${window.APP_VERSION}, lighting benchmark`,
+        `5 Freunde ${window.APP_VERSION}, lighting benchmark, build of ${__BUILD__}`,
         `GPU: ${gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}`,
         `Window: ${innerWidth} x ${innerHeight}, ${devicePixelRatio} pixels per point, ${navigator.hardwareConcurrency} CPU threads`,
         '',

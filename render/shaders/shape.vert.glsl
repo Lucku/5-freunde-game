@@ -8,6 +8,7 @@ uniform vec2 uOffset;   //                  e, f
 uniform vec2 uSize;     // size of the picture
 uniform vec2 uSweep;    // where a shadow falls, per unit of height
 uniform float uMargin;
+uniform float uFlip;    // 1 = to the window, see screen.vert
 out vec2 vWorld;
 flat out vec4 vBox;
 flat out vec4 vData;
@@ -20,5 +21,6 @@ void main() {
     vBox = aBox;
     vData = aData;
     vec2 pixel = uMatrix.xy * vWorld.x + uMatrix.zw * vWorld.y + uOffset;
-    gl_Position = vec4(pixel / uSize * 2.0 - 1.0, 0.0, 1.0); // targets keep the top row first
+    vec2 clip = pixel / uSize * 2.0 - 1.0;
+    gl_Position = vec4(clip.x, clip.y * (1.0 - 2.0 * uFlip), 0.0, 1.0); // targets keep the top row first
 }

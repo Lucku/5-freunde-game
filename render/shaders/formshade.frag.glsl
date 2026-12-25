@@ -8,7 +8,7 @@ out vec4 shade;
 
 void main() {
     vec2 here = toCell(vWorld - vPlace.xy), sweep = toCell(uSweep * vLook.x);
-    float r = vLook.w, shadow = 0.0;
+    float r = vLook.z > 1.5 ? vLook.w * abs(vCell.z) : vLook.w, shadow = 0.0;
     // Characters stand on a smaller spot than they cover, so their rim stays clear.
     for (int i = 0; i < 7; i++) {
         float t = mix(0.25, 1.0, float(i) / 6.0);

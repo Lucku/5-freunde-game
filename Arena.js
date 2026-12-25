@@ -76,9 +76,10 @@ class Arena {
             this.camera.x = player.x - canvasWidth / 2;
             this.camera.y = player.y - canvasHeight / 2;
 
-            // Clamp camera to map bounds
-            this.camera.x = Math.max(0, Math.min(this.camera.x, this.width - canvasWidth));
-            this.camera.y = Math.max(0, Math.min(this.camera.y, this.height - canvasHeight));
+            // Clamp camera to map bounds, or a little beyond where there is something to see
+            const over = globalThis.arenaMargin?.(this) || 0;
+            this.camera.x = Math.max(-over, Math.min(this.camera.x, this.width + over - canvasWidth));
+            this.camera.y = Math.max(-over, Math.min(this.camera.y, this.height + over - canvasHeight));
         }
     }
 
@@ -432,7 +433,29 @@ class Arena {
         return { x, y };
     }
 
-    draw(ctx, theme) {
+    // `gpu` (render/index.js) draws floors, zones and obstacles that have a
+    // material of their own; without it everything is drawn with Canvas 2D.
+    draw(ctx, theme, gpu = null) {
+        if (!gpu?.ground(this)) this._drawFloor(ctx, theme);
+
+        // Draw Biome Zones
+        this.biomeZones.forEach(zone => { if (!gpu?.paintsZone(zone)) zone.draw(ctx); });
+
+        // Draw Traps
+        this.traps.forEach(trap => trap.draw(ctx));
+
+        if (gpu?.blocks(this)) return;
+        // Draw Obstacles — blit baked layer. Auto-rebuild if DLC adds /
+        // removes obstacles (PoisonFlask spawn or consume) since last bake.
+        if (this._staticObstacleLayerDirty()) this._rebuildStaticObstacleLayer();
+        if (this._staticObstacleCanvas) {
+            ctx.drawImage(this._staticObstacleCanvas, 0, 0);
+        } else {
+            this.obstacles.forEach(obs => obs.draw(ctx));
+        }
+    }
+
+    _drawFloor(ctx, theme) {
         // Draw Background (Only visible area)
         ctx.fillStyle = theme.bg;
         ctx.fillRect(
@@ -479,21 +502,6 @@ class Arena {
         ctx.strokeStyle = '#ff0000';
         ctx.lineWidth = 5;
         ctx.strokeRect(0, 0, this.width, this.height);
-
-        // Draw Biome Zones
-        this.biomeZones.forEach(zone => zone.draw(ctx));
-
-        // Draw Traps
-        this.traps.forEach(trap => trap.draw(ctx));
-
-        // Draw Obstacles — blit baked layer. Auto-rebuild if DLC adds /
-        // removes obstacles (PoisonFlask spawn or consume) since last bake.
-        if (this._staticObstacleLayerDirty()) this._rebuildStaticObstacleLayer();
-        if (this._staticObstacleCanvas) {
-            ctx.drawImage(this._staticObstacleCanvas, 0, 0);
-        } else {
-            this.obstacles.forEach(obs => obs.draw(ctx));
-        }
     }
 
     update(player) {

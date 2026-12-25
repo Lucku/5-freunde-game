@@ -3,7 +3,8 @@
 //   drawing + blocks + forms ─→ relief (slope, height, kind), material (gloss, glow)
 //   blocks + forms ──→ shade (shadow of the key light, contact)
 //   blocks + bodies + lights ─→ reach (shadow maps) ─→ light (up to 128 point lights)
-//   drawing × (ambient + key + light) + fog + shafts ─→ HDR ─→ bloom
+//   drawing × (ambient + key + light) + fog + shafts ─→ HDR
+//   HDR + effects, particles ─→ HDR ─→ bloom
 //   HDR + bloom, bent by warps ─→ tonemap, colour mood ─→ + HUD ─→ picture
 
 import { createScene } from './scene.js';
@@ -12,6 +13,9 @@ import { FORMS } from './art.js';
 import { currentLook, lookOf } from './looks.js';
 import { createNoise, NOISE_SIZE } from './noise.js';
 import { FIELDS } from './list.js';
+import { createQuads } from './quads.js';
+import { addGroundPrograms } from './ground.js';
+import { addForgePrograms } from './forge.js';
 import { view } from '../core/view.js';
 import { viewNow } from '../core/viewClock.js';
 import screenVert from './shaders/screen.vert.glsl?raw';
@@ -25,6 +29,11 @@ import embossFrag from './shaders/emboss.frag.glsl?raw';
 import formShadeFrag from './shaders/formshade.frag.glsl?raw';
 import grooves from './shaders/grooves.glsl?raw';
 import cell from './shaders/cell.glsl?raw';
+import rock from './shaders/rock.glsl?raw';
+import particleVert from './shaders/particle.vert.glsl?raw';
+import particleFrag from './shaders/particle.frag.glsl?raw';
+import effectVert from './shaders/effect.vert.glsl?raw';
+import effectFrag from './shaders/effect.frag.glsl?raw';
 import polarFrag from './shaders/polar.frag.glsl?raw';
 import lightFrag from './shaders/light.frag.glsl?raw';
 import litFrag from './shaders/lit.frag.glsl?raw';
@@ -47,7 +56,7 @@ export const LEVELS = {
 const BLOOM_LEVELS = 6;
 const COLUMNS = 1024, ROWS = 16, SHAPES = 64; // polar.frag
 
-const PARTS = { grooves, cell }; // shader code used in several places
+const PARTS = { grooves, cell, rock }; // shader code used in several places
 const whole = shader => shader.replace(/^\/\/#include (\w+)$/gm, (_, name) => PARTS[name]);
 
 /** Before `device.programsReady()`. */
@@ -64,33 +73,10 @@ export function addLightingPrograms(device) {
     device.addProgram('bloomDown', screenVert, bloomDownFrag);
     device.addProgram('bloomUp', screenVert, bloomUpFrag);
     device.addProgram('grade', screenVert, gradeFrag);
-}
-
-// Instances made of vec4s, one square each.
-function createQuads(device, fields = FIELDS) {
-    const { gl } = device, vao = gl.createVertexArray(), buffer = gl.createBuffer();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    for (let index = 0; index < fields / 4; index++) {
-        gl.enableVertexAttribArray(index);
-        gl.vertexAttribPointer(index, 4, gl.FLOAT, false, fields * 4, index * 16);
-        gl.vertexAttribDivisor(index, 1);
-    }
-    gl.bindVertexArray(null);
-    let count = 0;
-    return {
-        load(list) {
-            count = list.count;
-            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, list.data.subarray(0, count * fields), gl.STREAM_DRAW);
-        },
-        draw() {
-            if (!count) return;
-            gl.bindVertexArray(vao);
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-            gl.bindVertexArray(null);
-        },
-    };
+    device.addProgram('particle', particleVert, particleFrag);
+    device.addProgram('effect', effectVert, effectFrag);
+    addForgePrograms(device, whole);
+    addGroundPrograms(device, whole);
 }
 
 /** World corners of the picture, and the way back from picture to world. */
@@ -106,13 +92,16 @@ export function viewOf(m, width, height) {
     return { inverse, offset, visible: { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y) } };
 }
 
-/** After the programs are ready; again after a lost context. */
-export function createLighting(device, scene = createScene()) {
+/**
+ * After the programs are ready; again after a lost context.
+ * `art`: { forge, ground, rigs, effects }, what has shapes of its own.
+ */
+export function createLighting(device, art, scene = createScene()) {
     const { gl } = device;
     const noise = device.createTexture(NOISE_SIZE, NOISE_SIZE, { wrapS: gl.REPEAT, bytes: createNoise() });
     const reach = device.createTarget(COLUMNS, ROWS, { format: 'rg16f', wrapS: gl.REPEAT, wrapT: gl.CLAMP_TO_EDGE });
     const forms = createForms(device);
-    const quads = { blocks: createQuads(device), forms: createQuads(device, scene.forms.fields), lights: createQuads(device), warps: createQuads(device) };
+    const quads = { blocks: createQuads(device), forms: createQuads(device, scene.forms.fields), lights: createQuads(device), warps: createQuads(device), parts: createQuads(device, scene.parts.fields), effects: createQuads(device, art.effects.list.fields) };
     const boxes = new Float32Array(SHAPES * 4), circles = new Float32Array(SHAPES * 4), casters = new Float32Array(ROWS * 4);
     let size = '', buffers = null, frame = null;
 
@@ -166,24 +155,28 @@ export function createLighting(device, scene = createScene()) {
     }
 
     return {
-        scene, forms, free,
+        scene, forms, free, noise,
         inspect: 0, // the forge viewer shows one of the buffers instead: see inspect.frag
 
         /** Run every pass once with something of everything. */
         warmUp(canvas, w, h, target, overlay, post) {
             fit(w, h, LEVELS.high);
             device.upload(buffers.albedo, canvas);
-            scene.blocks.count = scene.forms.count = scene.bodies.count = scene.warps.count = scene.lights.chosen.count = 0;
+            scene.blocks.count = scene.forms.count = scene.parts.count = scene.bodies.count = scene.warps.count = scene.lights.chosen.count = 0;
             scene.blocks.add(10, 10, 5, 5, 0, 40, 0, 0);
             const disc = forms.fixed(FORMS.disc);
             scene.forms.add(10, 10, 20, 0, disc.x, disc.y, 2, 1, 30, 1, 0, disc.radius);
             forms.finish();
+            art.forge.finish();
+            art.effects.list.count = 0;
+            for (let kind = 0; kind < 9; kind++) art.effects.list.add(10, 10, 5, 5, 0, kind, 0.5, 0, 1, 1, 1, 5);
+            art.effects.particles.add(0, 10, 10, 0, 0, 5, 2, [1, 1, 1]);
             scene.warps.add(10, 10, 5, 5, 0, 1, 0.5, 0);
             scene.lights.chosen.add(10, 10, 40, 50, 1, 1, 1, 0);
             const { sun, ...look } = lookOf('smoke');
             const visible = { left: 0, top: 0, right: w, bottom: h };
             frame = {
-                level: LEVELS.high, look, sun, rows: 1, visible, time: 0,
+                level: LEVELS.high, look, sun, rows: 1, visible, time: 0, floor: null,
                 place: { uMatrix: [1, 0, 0, 1], uOffset: [0, 0], uSize: [w, h] },
                 back: { uInverse: [1, 0, 0, 1], uInverseOffset: [0, 0], uSize: [w, h] },
             };
@@ -192,17 +185,18 @@ export function createLighting(device, scene = createScene()) {
 
         /**
          * Take over the drawn world. `matrix`: world → pixels while it was drawn.
-         * `only`: see scene.collect.
+         * `only`: see scene.collect. `floor`: the arena has a material (ground.js).
          */
-        world(canvas, matrix, w, h, level, rs, tables, { only, calm }) {
+        world(canvas, matrix, w, h, level, rs, tables, { only, calm, floor }) {
             fit(w, h, level);
             device.upload(buffers.albedo, canvas);
             const { inverse, offset, visible } = viewOf(matrix, w, h);
-            scene.collect(rs, tables, visible, forms, { only, calm });
+            scene.collect(rs, tables, visible, forms, art.rigs, { only, calm });
+            art.forge.finish();
             const rows = scene.lights.choose(visible, level.casters, calm);
             const { sun, ...look } = currentLook(rs);
             frame = {
-                level, look, sun, rows, visible,
+                level, look, sun, rows, visible, floor: floor ? tables.arena : null,
                 place: { uMatrix: [matrix.a, matrix.b, matrix.c, matrix.d], uOffset: [matrix.e, matrix.f], uSize: [w, h] },
                 back: { uInverse: inverse, uInverseOffset: offset, uSize: [w, h] },
                 time: calm ? 0 : viewNow() / 1000 % 3600,
@@ -211,18 +205,24 @@ export function createLighting(device, scene = createScene()) {
 
         /** Light it and draw it into `target`, the `overlay` on top. `post`: as in core/postProcess.js, or null. */
         render(target, overlay, post) {
-            const { level, look, sun, rows, visible, place, back, time } = frame, b = buffers;
+            const { level, look, sun, rows, visible, place, back, time, floor } = frame, b = buffers;
             const sweep = [-sun[0] / sun[2] * 1.1, -sun[1] / sun[2] * 1.1];
 
             device.blend('none');
             const carve = { uAlbedo: b.albedo, uTexel: [1 / b.relief.width, 1 / b.relief.height], uGlow: look.glow };
-            device.pass('ground', b.relief, { uNoise: noise, ...back, uRough: look.rough, uGloss: look.gloss, ...carve });
+            if (floor) art.ground.relief(b.relief, noise, floor, visible, back, time);
+            else device.pass('ground', b.relief, { uNoise: noise, ...back, uRough: look.rough, uGloss: look.gloss, ...carve });
             quads.blocks.load(scene.blocks);
             quads.forms.load(scene.forms);
-            device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, ...carve });
+            quads.parts.load(scene.parts);
+            if (floor && art.ground.ownsBlocks) art.ground.useBlocks(place, visible, time);
+            else device.use('relief', { ...place, uSweep: [0, 0], uMargin: 0, uFlip: 0, ...carve });
             quads.blocks.draw();
-            device.use('emboss', { ...place, uSweep: [0, 0], uSheet: forms.texture });
+            const pixel = Math.hypot(back.uInverse[0], back.uInverse[1]) * b.albedo.width / b.relief.width;
+            device.use('emboss', { ...place, uSweep: [0, 0], uPixel: pixel, uSheet: forms.texture });
             quads.forms.draw();
+            device.use('emboss', { uSheet: art.forge.shapes });
+            quads.parts.draw();
 
             clear(b.shade);
             device.blend('max');
@@ -230,6 +230,8 @@ export function createLighting(device, scene = createScene()) {
             quads.blocks.draw();
             device.use('formShade', { ...place, uSweep: sweep, uSheet: forms.texture });
             quads.forms.draw();
+            device.use('formShade', { uSheet: art.forge.shapes });
+            quads.parts.draw();
 
             if (rows) {
                 const n = loadCasters(visible, rows);
@@ -248,6 +250,14 @@ export function createLighting(device, scene = createScene()) {
                 uAmbient: look.ambient, uKey: look.key, uSun: sun, uGlow: look.glow, uTime: time,
                 uFog: look.fog, uShafts: look.shafts,
             });
+
+            // What shines by itself is light on top of the lit picture.
+            device.blend('over');
+            quads.effects.load(art.effects.list);
+            device.use('effect', { ...place, uNoise: noise, uRelief: b.relief, uTime: time });
+            quads.effects.draw();
+            art.effects.particles.draw({ ...place, uNoise: noise, uLight: b.light, uAmbient: look.ambient });
+            device.blend('none');
 
             if (this.inspect) device.pass('inspect', b.hdr, { uRelief: b.relief, uMaterial: b.relief.second, uShade: b.shade, uLight: b.light, uSun: sun, uView: this.inspect });
 

@@ -39,6 +39,12 @@
 
 export const MAX_ENEMIES = 256;
 
+// Numbers of the rules that the picture has to show exactly (render/rigs.js).
+export const BOMB = { trigger: 60, reach: 100 };  // BOMBER: goes off this close to a player, hurts this far
+export const WINDUP_STEPS = 30;                   // steps before a shot in which the aim shows
+/** Is it about to shoot? Snapshots carry the cooldown only then. */
+export const windingUp = cooldown => cooldown > 0 && cooldown <= WINDUP_STEPS;
+
 // Subtype enum — base 11 subtypes + DLC-extended.
 export const ENEMY_SUBTYPES = [
     'BASIC', 'SHOOTER', 'BRUTE', 'SPEEDSTER', 'SWARM',

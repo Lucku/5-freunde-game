@@ -321,7 +321,7 @@ async function main() {
         console.log(line);
         const [, role, text] = m;
         if (text.startsWith('IN_GAME')) inGame.add(role);
-        if (text.startsWith('FAILED')) failed.push(line);
+        if (text.startsWith('FAILED') || text.includes('[THROWN]')) failed.push(line);
         const code = /^CODE ([A-Z0-9]+)/.exec(text);
         if (code && bot) bot.join(code[1]);
     });

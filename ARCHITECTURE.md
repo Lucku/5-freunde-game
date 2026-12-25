@@ -63,9 +63,21 @@ The game is moving from Canvas 2D to WebGL 2 step by step (plan: [`tasks/graphic
 | [`render/looks.js`](render/looks.js) | Light and colour mood of every biome and weather |
 | [`render/level.js`](render/level.js), [`render/benchmark.js`](render/benchmark.js) | Automatic lighting level; `--benchmark` |
 | [`render/viewer.js`](render/viewer.js), [`render/stage.js`](render/stage.js) | Forge viewer (`--forge`); the empty stage it shares with the benchmark |
+| [`render/forge.js`](render/forge.js), [`render/parts/`](render/parts/materials.js) | New art: parts of characters and props as data (rounded shapes, height, material), sculpted once on the GPU |
+| [`render/rigs.js`](render/rigs.js) | Puts characters together from parts and moves them; pieces of the fallen |
+| [`render/ground.js`](render/ground.js), [`render/quads.js`](render/quads.js) | Floors with a material: plates, pools, cliff, blocks, marks, props |
+| [`render/effects.js`](render/effects.js), [`render/particles.js`](render/particles.js) | What shines: shots, blades, danger marks, blasts; 20,000 particles moved by the vertex shader |
+| [`render/slice.js`](render/slice.js) | `--slice`: a fixed fight in the new look |
+| [`UI/Hud.js`](UI/Hud.js), [`hud.css`](hud.css) | The HUD (DOM, on top of the picture) |
 | [`core/systems/enemyArt.js`](core/systems/enemyArt.js) | Look of the standard enemies, for both renderers. Node-safe. |
 
 **How a drawing gets its relief.** `scene.js` puts each thing on the ground as a *form*: place, size, angle and a cell of the form sheet. The `emboss` shader turns the cell into slope, height, gloss and glow, either from the silhouette and brightness of the drawing or from a painted height map (red = height, green = gloss, blue = glow). `formshade` draws the shadow from the same cell. So new art is lit without extra work; a painted height map in `art.js` makes it better.
+
+**New art (Phase 4, look in [`ART.md`](ART.md)).** It is used while the GPU renderer and lighting are on (`modern()` in `render/index.js`); otherwise, and for everything not ported yet, the Canvas 2D art stays. The drawing code asks: `gpu.ground(arena)`, `gpu.blocks(arena)`, `gpu.hasBody(enemy)`, `gpu.hero(runState, player)`, `gpu.showsShot(…)`. A `false` means "paint it yourself".
+
+- **A character** is a set of parts in `render/parts/` plus a pose in `POSES` (`render/rigs.js`). Rigs keep what they need for the motion (gait, springs, wind-up) themselves, on the view clock. They never write to the entity.
+- **Enemies come from two places.** In singleplayer they are slots of the entity table (`rigs.enemy(rs, i)`). Online every enemy is a plain object in `runState.bossInstances` with `isBoss: false` (`rigs.body(rs, e)`). Both end in the same function. A pose may only read what snapshots carry; wind-ups travel as `wu`, the last 30 steps of a cooldown.
+- **Effects are light**, drawn into the lit picture before bloom, so they lie over everything. That is why a blast on a hero's own spot opens in the middle. The simulation asks for one with `globalThis.gameEffects?.blast(…)`; it does not exist on the server.
 
 Rules:
 - **`canvas.width` and `canvas.height` are view units.** Never use `window.innerWidth` for drawing, and never `getImageData` on the game canvas (use `window.snapshotFrame()`).

@@ -318,18 +318,18 @@ class Enemy {
         else if (this.subType === 'BOMBER') {
             moveX = Math.cos(angle) * currentSpeed; moveY = Math.sin(angle) * currentSpeed;
             const dist = Math.hypot(targetX - this.x, targetY - this.y);
-            if (dist < 60) {
+            if (dist < BOMB.trigger) {
                 // Explode
                 this.hp = 0;
                 createExplosion(this.x, this.y, '#e74c3c');
                 // Explosion damage area — every player in it (was P1 only)
                 for (const _bp of hazardTargets()) {
-                    if (Math.hypot(_bp.x - this.x, _bp.y - this.y) >= 100) continue;
+                    if (Math.hypot(_bp.x - this.x, _bp.y - this.y) >= BOMB.reach) continue;
                     if (!_bp.isInvincible) {
                         _bp.hp -= 40 * (1 - _bp.damageReduction);
                         tookHit(_bp, 40 * (1 - _bp.damageReduction));
                         if (typeof window.recordPlayerDamage === 'function') window.recordPlayerDamage(_bp, 'BOMBER', 40);
-                        floatingTexts.push(FloatingText.acquire(_bp.x, _bp.y - 20, "40", "#e74c3c", 20));
+                        floatingTexts?.push(FloatingText.acquire(_bp.x, _bp.y - 20, "40", "#e74c3c", 20));
                     }
                     // Track hits for Untouchable objective (P1's objective)
                     if (_bp === player && currentObjective && currentObjective.type === 'UNTOUCHABLE') {
@@ -340,7 +340,7 @@ class Enemy {
                 // Damage Sapling
                 if (currentObjective && currentObjective.type === 'DEFENSE' && currentObjective.data.sapling) {
                     const s = currentObjective.data.sapling;
-                    if (Math.hypot(s.x - this.x, s.y - this.y) < 100) {
+                    if (Math.hypot(s.x - this.x, s.y - this.y) < BOMB.reach) {
                         s.hp -= 100;
                         createExplosion(s.x, s.y, '#2ecc71');
                     }
@@ -579,7 +579,7 @@ void acquireEnemySlot; void MAX_ENEMIES; // re-exported for callers
 // then `runState.bossInstances` (Boss class instances, until phase 5.12).
 // All standard array methods routed through the system fns + Boss list.
 
-import { killEnemy, clearEnemies } from './core/systems/enemySystem.js';
+import { killEnemy, clearEnemies, BOMB } from './core/systems/enemySystem.js';
 
 // Iteration order: bosses first, then ECS Enemy slots. Matches the legacy
 // `enemies.unshift(boss)` semantics where bosses landed at index 0 so

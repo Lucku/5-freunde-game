@@ -247,7 +247,7 @@ describe('sprite batches', () => {
         }
         expect(draws.map(d => d.n)).toEqual([300, 120, 300, 120, 300, 120]);
         // First and last particle, 4 units of dot and half a pixel of air to the left.
-        for (const k of [0, 2, 4]) expect([draws[k].f32[0], draws[k].f32[299 * 8]]).toEqual([995.5, 1294.5]);
+        for (const k of [0, 2, 4]) expect([draws[k].f32[0], draws[k].f32[299 * 10]]).toEqual([995.5, 1294.5]);
         for (const k of [1, 3, 5]) expect(draws[k].f32[2]).toBeGreaterThan(30); // a coin with its glow, not a dot
     });
 

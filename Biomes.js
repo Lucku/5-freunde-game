@@ -168,7 +168,7 @@ class FireBiome {
     }
 
     draw(ctx, arena) {
-        if (!this.embers.length) return;
+        if (!this.embers.length || window.gameEffects?.on) return; // drawn as light instead
         ctx.save();
         ctx.shadowBlur = 6;
         ctx.shadowColor = '#ff4400';

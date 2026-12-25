@@ -33,6 +33,7 @@ const ZONE_LIGHT = {
 export function createScene() {
     const blocks = createList(256);    // x, y, half width, half height, 0, height, 0, 0
     const forms = createList(512, 12); // see form.vert
+    const parts = createList(1536, 12); // sculpted, see rigs.js and ground.js
     const bodies = createList(384);    // x, y, radius: what blocks point lights, besides blocks
     const warps = createList(48);   // x, y, half width, half height, WARP kind, strength, progress, 0
     const lights = createLights();
@@ -49,6 +50,12 @@ export function createScene() {
         const cell = typeof shape === 'function' && sheet.live(x, y, radius, shape) || sheet.fixed(shape.paint ? shape : FORMS.disc);
         const scale = cell.radius / radius;
         forms.add(x, y, cell.half / scale, angle, cell.x, cell.y, scale, squeeze, height, gloss, cell.painted ? 1 : 0, cell.radius);
+    }
+
+    /** `p`: a placed part, see rigs.js. */
+    function sculpted(p) {
+        const { cell } = p, half = cell.half * Math.max(Math.abs(p.sx), Math.abs(p.sy));
+        if (near(p.x, p.y, half, SEEN)) parts.add(p.x, p.y, half, p.angle, cell.x, cell.y, cell.scale / p.sy, p.sx / p.sy, p.height, cell.wide / cell.half, 2, cell.unit * Math.abs(p.sy));
     }
 
     function ground(arena) {
@@ -68,9 +75,10 @@ export function createScene() {
         }
     }
 
-    function hero(p, main) {
+    function hero(p, main, rigs) {
         if (!p || p.isDead) return;
-        stand(() => p.draw(), p.x, p.y, p.radius || 20, 34);
+        if (rigs?.hasHero(p)) bodies.add(p.x, p.y, p.radius || 20, 0, 0, 0, 0, 0);
+        else stand(() => p.draw(), p.x, p.y, p.radius || 20, 34);
         const color = p.isGolden ? '#f1c40f' : p.stats?.color || '#ffffff';
         lights.put(p.x, p.y, 80, 430, '#ffffff', main ? 0.4 : 0.25, { priority: PRIORITY.player, shadow: true });
         lights.put(p.x, p.y, 40, 260, color, 1.3, { priority: PRIORITY.player });
@@ -81,10 +89,10 @@ export function createScene() {
     // What nobody can see on the canvas must not show up as a shape either.
     const hidden = e => e._netHidden || e.isBurrowed || e.alpha < 0.5;
 
-    function enemy(e, target) {
+    function enemy(e, target, rigs) {
         if (hidden(e)) return;
         const r = e.radius || 20, height = Math.min(70, r * 1.5);
-        if (isStandardEnemy(e)) stand(enemyForm(e.sides), e.x, e.y, r, height, { gloss: 0.45, angle: Math.atan2(target.y - e.y, target.x - e.x) });
+        if (rigs?.has(e)) { if (near(e.x, e.y, r, REACH)) bodies.add(e.x, e.y, r, 0, 0, 0, 0, 0); } else if (isStandardEnemy(e)) stand(enemyForm(e.sides), e.x, e.y, r, height, { gloss: 0.45, angle: Math.atan2(target.y - e.y, target.x - e.x) });
         else if (e.isBoss || live++ < MAX_LIVE) stand(() => (e._ghost && e.drawGhost ? e.drawGhost() : e.draw()), e.x, e.y, r, height);
         else stand(FORMS.disc, e.x, e.y, r, height);
         if (e.isBoss) lights.put(e.x, e.y, 90, 260 + r * 4, e.color || '#ffffff', 1.6, { priority: PRIORITY.boss, shadow: true });
@@ -135,7 +143,7 @@ export function createScene() {
     }
 
     return {
-        blocks, forms, bodies, warps, lights,
+        blocks, forms, parts, bodies, warps, lights,
 
         /** A ring that runs outwards through the picture. `ttl` in milliseconds. */
         wave({ x, y, radius = 220, strength = 1, ttl = 450 }) {
@@ -145,22 +153,24 @@ export function createScene() {
 
         /**
          * Collect the world inside `visible` (world units), shapes from `from` (forms.js).
+         * `rigs`: the characters made of parts, placed when they were drawn.
          * `only`: a cinematic that draws the arena and at most one character.
          */
-        collect(rs, { arena, enemies, projectiles }, visible, from, { only, calm = false } = {}) {
+        collect(rs, { arena, enemies, projectiles }, visible, from, rigs, { only, calm = false } = {}) {
             area = visible; sheet = from; live = 0;
-            blocks.count = forms.count = bodies.count = warps.count = 0;
+            blocks.count = forms.count = parts.count = bodies.count = warps.count = 0;
             lights.begin();
             sheet.begin();
             ground(arena);
+            for (let i = 0; i < rigs.count; i++) sculpted(rigs.placed[i]);
             if (only !== undefined) {
-                if (only) enemy(only, rs.player);
+                if (only) enemy(only, rs.player, rigs);
             } else {
                 pickups(rs);
-                for (let i = 0; i < enemies.length; i++) enemy(enemies[i], rs.player);
-                hero(rs.player, true);
-                hero(rs.player2, true);
-                for (const p of globalThis.additionalPlayers || []) hero(p, false);
+                for (let i = 0; i < enemies.length; i++) enemy(enemies[i], rs.player, rigs);
+                hero(rs.player, true, rigs);
+                hero(rs.player2, true, rigs);
+                for (const p of globalThis.additionalPlayers || []) hero(p, false, rigs);
                 shots(rs, projectiles);
                 const goal = rs.currentObjective;
                 const sapling = goal?.state === 'ACTIVE' && goal.data?.sapling;

@@ -40,8 +40,9 @@ import { Altar } from './Altar.js';
 import { Manual } from './Tutorial.js';
 import { MenuBackground } from './UI/MenuBackground.js';
 import { mainMenuUI } from './UI/MainMenu.js';
+import { updateHud } from './UI/Hud.js';
 import { emojiIcon, menuIcon } from './UI/menuIcons.js';
-import { escapeHTML, sentence, fmt, fact, progressBar, keepFocus, openPage, setStatusLine } from './UI/menuKit.js';
+import { escapeHTML, sentence, fmt, fact, heroColor, progressBar, keepFocus, openPage, setStatusLine } from './UI/menuKit.js';
 import { getMenuHeroes, getHeroProfile, rosterColumns, readableColor } from './UI/heroRoster.js';
 import { AIController, CompanionAIController } from './Entities/PlayerController.js';
 import { RecordingInputController } from './Entities/NetworkInputController.js';
@@ -161,10 +162,10 @@ function _doBossContinue() {
     runState._bossChoiceGpPrev = {};
     window._bossContinueBtn = null;
     window._bossQuitBtn = null;
-    ctx.clearRect(0, 0, canvas.width, canvas.height); // clear frozen boss-choice frame before story opens
+    _view = 'world'; // behind what comes next: the arena, not this screen
+    _fresh = true;
     triggerStory(runState.wave);
 }
-const buffContainer = document.getElementById('buff-container');
 
 // Initialize DLC Manager
 if (typeof DLCManager !== 'undefined') {
@@ -393,7 +394,12 @@ if (typeof window !== 'undefined') {
 // --- Save Encoding/Decoding ---
 // Moved to SaveManager.js
 
+// Launch options --benchmark, --forge and --slice: a tool instead of the menu.
+// Nothing that happens there counts: the player's progress stays as it is.
+const _tool = ['benchmark', 'forge', 'slice'].find(name => new URLSearchParams(location.search).has(name));
+
 async function saveGame() {
+    if (_tool) return;
     if (typeof SaveManager !== 'undefined') {
         const blob = await SaveManager.saveGame(window.saveData);
         if (typeof CloudSaveManager !== 'undefined') {
@@ -2158,8 +2164,6 @@ let arena; // Arena Instance
 const isStatsOpen = false;
 
 // _shakeIntensity / _shakeDuration moved to Camera.js (Phase A of split).
-let _comboMilestoneTimer = 0;
-let _prevCombo = 0;
 let masksDroppedInWave = 0;  // Cap holy-mask drops per wave
 let waveTimer = 0;           // Sentinel used by versus mode to disable wave timer
 // Combat/cinematic state migrated to runState.X:
@@ -3106,213 +3110,17 @@ function createDeathBurst(x, y, color, subType) {
 
 // drawArena removed - moved to Arena.js
 
-let _hudPrevHp = null, _hudPrevXp = null, _hudPrevMeleeReady = null;
-
 // Exposed for `core/drawGameplayPost.js` to call via globalThis.updateUI.
 // updateUI itself is renderer-only (DOM access) — server bridge's no-op
 // stub for _drawGameplayPost never reaches the leaf module, so this is
 // only relevant to browser builds.
 function updateUI() {
-    document.getElementById('scoreVal').innerText = runState.score;
-    document.getElementById('waveVal').innerText = runState.wave;
-    document.getElementById('goldVal').innerText = runState.player.gold;
-
-    // Hard Mode Indicator
-    const prestige = saveData[runState.player.type].prestige;
-    const scoreBoard = document.getElementById('score-board');
-    if (prestige > 0) {
-        if (!document.getElementById('hm-indicator')) {
-            const hmSpan = document.createElement('span');
-            hmSpan.id = 'hm-indicator';
-            hmSpan.style.color = '#e74c3c';
-            hmSpan.style.marginLeft = '10px';
-            hmSpan.style.fontWeight = 'bold';
-            scoreBoard.appendChild(hmSpan);
-        }
-        document.getElementById('hm-indicator').innerText = `| HM ${prestige}`;
-    } else {
-        const hmSpan = document.getElementById('hm-indicator');
-        if (hmSpan) hmSpan.remove();
-    }
-
-    // Update Special Ability UI
-    const specialPercent = Math.max(0, (runState.player.specialCooldown / runState.player.specialMaxCooldown) * 100);
-    document.getElementById('special-cooldown-overlay').style.height = specialPercent + '%';
-    // Show Y for gamepad, E for keyboard
-    const _specialKeyEl = document.getElementById('special-key');
-    if (_specialKeyEl) _specialKeyEl.innerText = runState.player.usingGamepad ? 'Y' : 'E';
-    if (runState.player.specialCooldown <= 0) {
-        document.getElementById('special-icon').style.opacity = 1;
-        document.getElementById('special-container').style.borderColor = '#f1c40f';
-    } else {
-        document.getElementById('special-icon').style.opacity = 0.5;
-        document.getElementById('special-container').style.borderColor = '#555';
-    }
-
-    // Update Stats Row
-    document.getElementById('stats-row').innerHTML = `
-        <span style="color:#e74c3c">⚔️ ${runState.player.damageMultiplier.toFixed(2)}x</span>
-        <span style="color:#f1c40f">👟 ${runState.player.speedMultiplier.toFixed(2)}x</span>
-        <span style="color:#3498db">⏳ ${runState.player.cooldownMultiplier.toFixed(2)}x</span>
-        <span style="color:#9b59b6">💥 ${(runState.player.critChance * 100).toFixed(0)}%</span>
-    `;
-
-    const comboEl = document.getElementById('combo-display');
-    if (runState.player.combo > 0) {
-        const _comboMilestones = [10, 25, 50, 100];
-        if (_comboMilestones.includes(runState.player.combo) && runState.player.combo !== _prevCombo) {
-            _comboMilestoneTimer = 22;
-        }
-        _prevCombo = runState.player.combo;
-
-        comboEl.innerText = `COMBO x${runState.player.combo}`;
-        comboEl.style.opacity = 1;
-        const _baseScale = 1 + Math.min(0.5, player.combo / 100);
-        if (_comboMilestoneTimer > 0) {
-            const _t = _comboMilestoneTimer / 22;
-            const _bounce = 1 + Math.sin(_t * Math.PI) * 0.55;
-            comboEl.style.transform = `scale(${_baseScale * _bounce})`;
-            comboEl.style.color = `hsl(${45 + _t * 20}, 100%, ${55 + _t * 25}%)`;
-            comboEl.style.textShadow = `0 0 ${12 + _t * 30}px rgba(255,220,30,${0.6 + _t * 0.4}), 0 2px 4px rgba(0,0,0,0.7)`;
-            _comboMilestoneTimer--;
-        } else {
-            comboEl.style.transform = `scale(${_baseScale})`;
-            comboEl.style.color = '#f1c40f';
-            comboEl.style.textShadow = '0 0 24px rgba(241,196,15,0.9), 0 2px 4px rgba(0,0,0,0.7)';
-        }
-    } else {
-        comboEl.style.opacity = 0;
-        _prevCombo = 0;
-    }
-
-    const hpPercent = Math.max(0, (runState.player.hp / runState.player.maxHp) * 100);
-    const displayHp = Math.max(0, Math.ceil(runState.player.hp));
-    const hpFill = document.getElementById('health-fill');
-    hpFill.style.width = hpPercent + '%';
-    document.getElementById('health-text').innerText = displayHp + " / " + runState.player.maxHp;
-    const hpWrap = hpFill.parentElement;
-    if (_hudPrevHp !== null && runState.player.hp < _hudPrevHp) {
-        if (!hpWrap.classList.contains('bar-glow-health')) {
-            hpWrap.classList.add('bar-glow-health');
-            setTimeout(() => hpWrap.classList.remove('bar-glow-health'), 550);
-        }
-    }
-    // Persistent heartbeat glow when low health
-    if (hpPercent < 10) {
-        hpWrap.classList.remove('health-critical-slow');
-        hpWrap.classList.add('health-critical-fast');
-    } else if (hpPercent < 25) {
-        hpWrap.classList.remove('health-critical-fast');
-        hpWrap.classList.add('health-critical-slow');
-    } else {
-        hpWrap.classList.remove('health-critical-slow', 'health-critical-fast');
-    }
-    _hudPrevHp = runState.player.hp;
-
-    const xpPercent = Math.min(100, (runState.player.xp / runState.player.maxXp) * 100);
-    const xpFill = document.getElementById('xp-fill');
-    xpFill.style.width = xpPercent + '%';
-    document.getElementById('xp-text').innerText = "Level " + runState.player.level;
-    if (_hudPrevXp !== null && xpPercent > _hudPrevXp) {
-        const xpWrap = xpFill.parentElement;
-        if (!xpWrap.classList.contains('bar-glow-xp')) {
-            xpWrap.classList.add('bar-glow-xp');
-            setTimeout(() => xpWrap.classList.remove('bar-glow-xp'), 550);
-        }
-    }
-    _hudPrevXp = xpPercent;
-
-    const meleePercent = Math.max(0, 100 - (runState.player.meleeCooldown / runState.player.meleeMaxCooldown * 100));
-    const meleeFill = document.getElementById('melee-fill');
-    meleeFill.style.width = meleePercent + '%';
-    document.getElementById('melee-text').innerText = runState.player.meleeCooldown <= 0 ? "MELEE READY" : "RECHARGING";
-    const meleeReady = runState.player.meleeCooldown <= 0;
-    if (_hudPrevMeleeReady === false && meleeReady) {
-        const meleeWrap = meleeFill.parentElement;
-        if (!meleeWrap.classList.contains('bar-glow-melee')) {
-            meleeWrap.classList.add('bar-glow-melee');
-            setTimeout(() => meleeWrap.classList.remove('bar-glow-melee'), 550);
-        }
-    }
-    _hudPrevMeleeReady = meleeReady;
-
-    const bossContainer = document.getElementById('boss-hp-container');
-    if (runState.bossActive && enemies.length > 0 && enemies[0] instanceof Boss) {
-        bossContainer.style.display = 'block';
-        const boss = enemies[0];
-        const bossHpPercent = Math.max(0, (boss.hp / boss.maxHp) * 100);
-        document.getElementById('boss-hp-fill').style.width = bossHpPercent + '%';
-    } else {
-        bossContainer.style.display = 'none';
-    }
-
-    buffContainer.innerHTML = '';
-    if (runState.player.buffs.speed > 0) {
-        const div = document.createElement('div'); div.className = 'buff-icon';
-        div.style.backgroundColor = '#f1c40f'; div.style.color = 'black'; div.innerText = '⚡';
-        buffContainer.appendChild(div);
-    }
-    if (runState.player.buffs.multi > 0) {
-        const div = document.createElement('div'); div.className = 'buff-icon';
-        div.style.backgroundColor = '#3498db'; div.style.color = 'white'; div.innerText = '⁙';
-        buffContainer.appendChild(div);
-    }
-    if (runState.player.buffs.autoaim > 0) {
-        const div = document.createElement('div'); div.className = 'buff-icon';
-        div.style.backgroundColor = '#9b59b6'; div.style.color = 'white'; div.innerText = '🎯';
-        buffContainer.appendChild(div);
-    }
-
-    // Chaos Mode Indicators
-    if (saveData.chaos && saveData.chaos.active && saveData.chaos.active.length > 0) {
-        const chaosIcons = {
-            'INVERTED': '↔️',
-            'SLIPPERY': '🧊',
-            'GIANT_ENEMIES': '👹',
-            'TINY_PLAYER': '🐜',
-            'EXPLOSIVE_STEPS': '💣',
-            'DRUNK_CAM': '😵',
-            'SPEED_DEMON': '⏩',
-            'GHOST_TOWN': '👻',
-            'MELEE_ONLY': '⚔️'
-        };
-
-        saveData.chaos.active.forEach(id => {
-            const effect = CHAOS_EFFECTS.find(e => e.id === id);
-            if (effect) {
-                const div = document.createElement('div');
-                div.className = 'buff-icon chaos-icon'; // Added class for potential styling
-                div.style.backgroundColor = effect.color;
-                div.style.color = 'white';
-                div.style.border = '2px solid #fff'; // Distinguish from normal buffs
-                div.innerText = chaosIcons[id] || '🌀';
-                div.title = effect.name; // Tooltip
-                buffContainer.appendChild(div);
-            }
-        });
-    }
-
-    // Co-op / AI companion: P2 HUD
-    if ((runState.isCoopMode || runState.isAICompanionMode) && runState.player2) {
-        const p2hud = document.getElementById('p2-hud');
-        if (p2hud) {
-            p2hud.style.display = runState.player2.isDead ? 'none' : 'flex';
-            if (!runState.player2.isDead) {
-                const p2hp = document.getElementById('p2-health-fill');
-                if (p2hp) p2hp.style.width = Math.max(0, runState.player2.hp / runState.player2.maxHp * 100) + '%';
-                const p2ht = document.getElementById('p2-health-text');
-                if (p2ht) p2ht.innerText = Math.ceil(runState.player2.hp) + '/' + runState.player2.maxHp;
-                const p2xp = document.getElementById('p2-xp-fill');
-                if (p2xp) p2xp.style.width = Math.min(100, runState.player2.xp / runState.player2.maxXp * 100) + '%';
-                const p2xt = document.getElementById('p2-xp-text');
-                if (p2xt) p2xt.innerText = 'Level ' + runState.player2.level;
-                const p2ml = document.getElementById('p2-melee-fill');
-                if (p2ml) p2ml.style.width = Math.max(0, 100 - (runState.player2.meleeCooldown / runState.player2.meleeMaxCooldown * 100)) + '%';
-                const p2sp = document.getElementById('p2-special-cooldown-overlay');
-                if (p2sp) p2sp.style.height = (runState.player2.specialCooldown > 0 ? runState.player2.specialCooldown / runState.player2.specialMaxCooldown * 100 : 0) + '%';
-            }
-        }
-    }
+    const { bossActive, player } = runState;
+    updateHud(runState, {
+        prestige: saveData[player.type].prestige,
+        chaos: saveData.chaos?.active || [],
+        foe: bossActive && enemies[0] instanceof Boss ? enemies[0] : null,
+    });
 }
 
 // Called by LevelUpUI after any upgrade is chosen.
@@ -4131,7 +3939,7 @@ function resumeWaveGeneration() {
 
             // Save P1's special icon before Player constructor overwrites #special-icon
             const _p1IconEl = document.getElementById('special-icon');
-            const _p1IconTxt = _p1IconEl ? _p1IconEl.innerText : '★';
+            const _p1IconTxt = _p1IconEl ? _p1IconEl.innerHTML : '★';
 
             runState.player2 = new Player(compType);
             if (window._world) runState.player2._world = window._world;
@@ -4140,8 +3948,8 @@ function resumeWaveGeneration() {
             // Restore P1 icon, write P2 icon to the P2 slot
             const _p2IconEl = document.getElementById('p2-special-icon');
             if (_p2IconEl && _p1IconEl) {
-                _p2IconEl.innerText = _p1IconEl.innerText;
-                _p1IconEl.innerText = _p1IconTxt;
+                _p2IconEl.innerHTML = _p1IconEl.innerHTML;
+                _p1IconEl.innerHTML = _p1IconTxt;
             }
 
             runState.player2.x = runState.player.x + 120;
@@ -4538,7 +4346,7 @@ async function startGame(mode = 'NORMAL') {
 
         // Save P1's special icon before P2's constructor overwrites #special-icon
         const _p1IconEl = document.getElementById('special-icon');
-        const _p1IconTxt = _p1IconEl ? _p1IconEl.innerText : '★';
+        const _p1IconTxt = _p1IconEl ? _p1IconEl.innerHTML : '★';
 
         runState.player2 = new Player(coopP2HeroType || 'water');
         if (window._world) { window._world.player2 = runState.player2; runState.player2._world = window._world; }
@@ -4558,8 +4366,8 @@ async function startGame(mode = 'NORMAL') {
         // P2's constructor wrote its icon to #special-icon — move it to #p2-special-icon, restore P1's
         const _p2IconEl = document.getElementById('p2-special-icon');
         if (_p2IconEl && _p1IconEl) {
-            _p2IconEl.innerText = _p1IconEl.innerText;
-            _p1IconEl.innerText = _p1IconTxt;
+            _p2IconEl.innerHTML = _p1IconEl.innerHTML;
+            _p1IconEl.innerHTML = _p1IconTxt;
         }
 
         runState.player2.x = runState.isVersusMode ? arena.width / 2 + 800 : arena.width / 2 + 100;
@@ -5485,6 +5293,7 @@ function _onlineApplySnapshot(s) {
         e.frozenTimer = ed.frozenTimer || 0;
         e.slowTimer   = 0;
         e._fx         = ed.fx || 0;
+        e.shootCooldown = ed.wu ?? 120; // only the last steps before a shot travel
         // Static fields present only on first appearance (delta encoding)
         if (ed.maxHp   !== undefined) e.maxHp   = ed.maxHp;
         if (ed.subType !== undefined) e.subType = ed.subType;
@@ -5496,6 +5305,7 @@ function _onlineApplySnapshot(s) {
             if (e._baseState === undefined) e._baseState = e.state;
             e.phase  = ed.ph || 1;
             e.immune = !!ed.im;
+            e.attackCooldown = ed.wu ?? 180; // only the last steps before an attack travel
             e.state  = ed.st !== undefined ? ed.st : e._baseState;
             e.telegraphTimer = ed.tg ? ed.tg[4] : 0;
             e.telegraphData  = ed.tg ? { x: ed.tg[0], y: ed.tg[1], radius: ed.tg[2], type: ed.tg[3] } : null;
@@ -5866,7 +5676,7 @@ function _onlineShowReconnectOverlay(show, timeoutSec = 90) {
 // isPhotoMode imported above. F2 keydown handler is registered inside Camera.js.
 
 // Minimap. Renders arena bounds + player(s) + enemies + boss + objective
-// markers into a small 180x135 canvas in the top-right corner. Throttled to 15 Hz
+// markers into a small canvas in the top-right corner. Throttled to 15 Hz
 // since the player only needs rough positional context. Off when:
 //   - gameConfig.minimapEnabled is false
 //   - no arena yet (menu / loading)
@@ -5904,61 +5714,30 @@ function _renderMinimap() {
     const sy = H / ah;
 
     mctx.clearRect(0, 0, W, H);
-    // Arena floor tint
-    mctx.fillStyle = 'rgba(20,30,40,0.55)';
+    mctx.fillStyle = 'rgba(9, 10, 20, 0.66)'; // like the panels in hud.css
     mctx.fillRect(0, 0, W, H);
+    const dot = (color, x, y, r) => { mctx.fillStyle = color; mctx.beginPath(); mctx.arc(x * sx, y * sy, r, 0, Math.PI * 2); mctx.fill(); };
 
-    // Camera viewport rectangle
+    // What the camera sees
     if (arena.camera) {
-        mctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        mctx.lineWidth = 1;
-        mctx.strokeRect(
-            arena.camera.x * sx, arena.camera.y * sy,
-            (arena.camera.width || 0) * sx, (arena.camera.height || 0) * sy
-        );
+        mctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        mctx.fillRect(arena.camera.x * sx, arena.camera.y * sy, (arena.camera.width || 0) * sx, (arena.camera.height || 0) * sy);
     }
+    mctx.fillStyle = 'rgba(177, 185, 207, 0.4)';
+    for (const o of arena.obstacles) mctx.fillRect(o.x * sx, o.y * sy, Math.max(2, o.w * sx), Math.max(2, o.h * sy));
 
-    // Obstacles
-    if (Array.isArray(arena.obstacles)) {
-        mctx.fillStyle = 'rgba(110,90,70,0.55)';
-        for (const o of arena.obstacles) {
-            mctx.fillRect(o.x * sx, o.y * sy, Math.max(1, o.w * sx), Math.max(1, o.h * sy));
-        }
+    for (const e of enemies) {
+        if (!e || e.hp <= 0) continue;
+        if (e instanceof Boss) { dot('#ff4a30', e.x, e.y, 9); dot('#ffffff', e.x, e.y, 4); } else dot('#ff5a40', e.x, e.y, 3.2);
     }
+    const goal = runState.currentObjective;
+    if (goal?.x !== undefined) dot('#7fdca4', goal.x, goal.y, 6);
 
-    // Enemies (red dots; boss = bigger yellow)
-    if (typeof enemies !== 'undefined') {
-        for (const e of enemies) {
-            if (!e || e.hp <= 0) continue;
-            const isBoss = (typeof Boss === 'function') && (e instanceof Boss);
-            mctx.fillStyle = isBoss ? '#f1c40f' : '#e74c3c';
-            const r = isBoss ? 3.5 : 1.6;
-            mctx.beginPath();
-            mctx.arc(e.x * sx, e.y * sy, r, 0, Math.PI * 2);
-            mctx.fill();
-        }
-    }
-
-    // Objective marker (cyan)
-    if (typeof runState.currentObjective !== 'undefined' && runState.currentObjective && runState.currentObjective.x !== undefined) {
-        mctx.fillStyle = '#1abc9c';
-        mctx.beginPath();
-        mctx.arc(runState.currentObjective.x * sx, runState.currentObjective.y * sy, 3, 0, Math.PI * 2);
-        mctx.fill();
-    }
-
-    // Player(s) — green for P1, blue for P2
-    if (typeof runState.player !== 'undefined' && runState.player && !runState.player.isDead) {
-        mctx.fillStyle = '#2ecc71';
-        mctx.beginPath();
-        mctx.arc(runState.player.x * sx, runState.player.y * sy, 3, 0, Math.PI * 2);
-        mctx.fill();
-    }
-    if (typeof runState.player2 !== 'undefined' && runState.player2 && !runState.player2.isDead) {
-        mctx.fillStyle = '#3498db';
-        mctx.beginPath();
-        mctx.arc(runState.player2.x * sx, runState.player2.y * sy, 3, 0, Math.PI * 2);
-        mctx.fill();
+    // The heroes in their colours, on a white rim
+    for (const p of [runState.player2, runState.player]) {
+        if (!p || p.isDead) continue;
+        dot('#ffffff', p.x, p.y, 7);
+        dot(heroColor(p.type), p.x, p.y, 4.8);
     }
 }
 
@@ -6326,7 +6105,9 @@ function _renderBossDeathCinematic() {
     // 1. Frozen arena background
     ctx.save();
     ctx.translate(-arena.camera.x, -arena.camera.y);
-    if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType));
+    const _gpu = _renderer.drawer;
+    if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType), _gpu);
+    _gpu?.remains(runState); // the boss falls apart
     _renderer.light(runState, null);
     ctx.restore();
 
@@ -6451,9 +6232,11 @@ function _renderBossIntroCinematic() {
     ctx.scale(_iZoom, _iZoom);
     ctx.translate(-canvas.width / 2, -canvas.height / 2);
     ctx.translate(-_iCamX, -_iCamY);
-    if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType));
+    const _gpu = _renderer.drawer;
+    if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType), _gpu);
     const _iB = enemies.find(e => e instanceof Boss);
-    if (_iB && typeof _iB.draw === 'function') _iB.draw(ctx);
+    if (_iB && runState.bossIntroTimer === _ITOTAL - 1) _gpu?.land(_iB);
+    if (_iB && !_gpu?.boss(runState, _iB) && typeof _iB.draw === 'function') _iB.draw(ctx);
     _renderer.light(runState, _iB || null);
     ctx.restore();
 
@@ -6473,7 +6256,7 @@ function _renderBossIntroCinematic() {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
-    // Boss name banner (fades 0.22→0.34, holds, fades 0.88→1.0)
+    // Boss name banner, below the boss (fades 0.22→0.34, holds, fades 0.88→1.0)
     if (_ip > 0.22) {
         const _iBannerA = _ip < 0.34 ? (_ip - 0.22) / 0.12 :
                           _ip > 0.88 ? 1 - (_ip - 0.88) / 0.12 : 1.0;
@@ -6482,7 +6265,7 @@ function _renderBossIntroCinematic() {
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const _bLabelY = canvas.height / 2 - 58;
+        const _bLabelY = canvas.height * 0.78 - 58;
 
         // Decorative rule lines
         ctx.globalAlpha = _iba * 0.55;
@@ -6504,14 +6287,14 @@ function _renderBossIntroCinematic() {
         ctx.shadowBlur = 60;
         ctx.fillStyle = '#e74c3c';
         ctx.font = 'bold 72px Arial';
-        ctx.fillText(runState.bossIntroName, canvas.width / 2, canvas.height / 2 - 4);
+        ctx.fillText(runState.bossIntroName, canvas.width / 2, canvas.height * 0.78 - 4);
 
         // Boss name — crisp white pass
         ctx.globalAlpha = _iba;
         ctx.shadowBlur = 18;
         ctx.shadowColor = 'rgba(231,76,60,0.85)';
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(runState.bossIntroName, canvas.width / 2, canvas.height / 2 - 4);
+        ctx.fillText(runState.bossIntroName, canvas.width / 2, canvas.height * 0.78 - 4);
 
         ctx.restore();
     }
@@ -6559,7 +6342,7 @@ ctx.clearRect(0, 0, canvas.width, canvas.height);
 // Arena background
 ctx.save();
 ctx.translate(-arena.camera.x, -arena.camera.y);
-if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType));
+if (arena) arena.draw(ctx, getHeroTheme(runState.currentBiomeType), _renderer.drawer);
 ctx.restore();
 
 // Dark overlay
@@ -6828,6 +6611,7 @@ function renderFrame(alpha, frameMs) {
         // `_fresh`: the step that opened a menu still shows its last picture.
         const gpu = _renderer.begin();
         const world = _view === 'world' && runState.player && (_fresh || playing);
+        document.body.classList.toggle('cinematic', _view === 'cinematic');
         if (world) _drawWorld(alpha, gpu);
         if (world || (_fresh && (_view === 'cinematic' || _view === 'scene'))) {
             const _tFx = performance.now();
@@ -6863,9 +6647,6 @@ const _dlcReady = window.dlcManager
 // Shaders and sprites, so that nothing is prepared in the middle of a fight.
 const _gpuReady = _renderer.init();
 
-// Launch options --benchmark and --forge: a tool instead of the menu.
-const _tool = ['benchmark', 'forge'].find(name => new URLSearchParams(location.search).has(name));
-
 // Called once the intro (if any) is done AND save, DLCs and renderer are ready.
 function _launchMenu() {
     Promise.all([_saveReady, _dlcReady, _gpuReady]).then(() => {
@@ -6875,6 +6656,7 @@ function _launchMenu() {
             document.getElementById('loading-screen')?.remove();
             document.getElementById('intro-backdrop')?.remove();
             if (_tool === 'forge') import('./render/viewer.js').then(m => m.runViewer());
+            else if (_tool === 'slice') import('./render/slice.js').then(m => m.runSlice());
             else import('./render/benchmark.js').then(m => m.runBenchmark());
             return;
         }

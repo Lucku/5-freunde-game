@@ -147,6 +147,11 @@ function buildShots(inv) {
     }
 
     arena('scene/swarm', `V.stage('fire'); for (let i = 0; i < 90; i++) { const a = i * 2.399, r = 130 + i * 4; V.enemy(${JSON.stringify(inv.enemies.slice(0, 11))}[i % 11], 1500 + Math.cos(a) * r, 1500 + Math.sin(a) * r * 0.7); }`, 20);
+    // A fight in the Volcano: pools, shots, a blade, somebody falling apart, soot.
+    arena('scene/volcano', `V.stage('fire'); player.x = 1220; player.y = 1090; const v = [['BASIC', 1400, 1010], ['BASIC', 1330, 1190], ['BRUTE', 1450, 1130], ['SHOOTER', 1080, 900], ['BOMBER', 1000, 1120], ['BASIC', 1160, 1230]].map(e => V.enemy(...e));
+        __vis.step(10); createExplosion(1330, 1190, '#e67e22', 30); v[1].hp = 0; player.rangeCooldown = 0; player.shoot(); __vis.step(4); player.meleeCooldown = 0; player.melee();`, 9);
+    arena('scene/slam', `V.stage('fire'); const b = V.boss('TANK', 0.4); b.phase = 2; b.attackCooldown = 1e9; __vis.step(5); b.telegraphData = { x: b.x, y: b.y, radius: 150, type: 'CIRCLE' }; b.telegraphTimer = 60;`, 42);
+    arena('scene/slam-after', `V.stage('fire'); const b = V.boss('TANK', 0.4); b.phase = 2; b.attackCooldown = 1e9; __vis.step(5); b.telegraphData = { x: b.x, y: b.y, radius: 150, type: 'CIRCLE' }; b.telegraphTimer = 60;`, 82);
     arena('scene/low-hp', `V.stage('ice'); player.hp = player.maxHp * 0.1;`);
     arena('scene/boss-intro', `V.stage('fire'); V.boss('TANK'); runState.bossIntroName = 'TANK'; runState.bossIntroTimer = 180;`, 100);
     arena('scene/boss-death', `V.stage('fire'); runState.bossDeathTimer = 180;`, 90);

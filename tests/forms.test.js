@@ -130,8 +130,8 @@ describe('enemies on the GPU', () => {
     // [middle x, middle y, width, height, angle, opacity] of every sprite
     const drawn = () => {
         sprites.begin(); sprites.enemies(runState, true); sprites.draw(0, { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }, 100, 100);
-        const f = new Float32Array(data.buffer), n = data.length / 32;
-        return Array.from({ length: n }, (_, i) => { const [x, y, w, h] = f.subarray(i * 8, i * 8 + 4); return [x + w / 2, y + h / 2, w, h, f[i * 8 + 7], data[i * 32 + 27] / 255]; });
+        const f = new Float32Array(data.buffer), n = data.length / 40;
+        return Array.from({ length: n }, (_, i) => { const [x, y, w, h] = f.subarray(i * 10, i * 10 + 4); return [x + w / 2, y + h / 2, w, h, f[i * 10 + 7], data[i * 40 + 27] / 255]; });
     };
     beforeEach(() => {
         const gl = new Proxy({}, { get: (_t, k) => {

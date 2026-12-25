@@ -87,7 +87,7 @@ async function runCheck({ win, js, errors, job, sleep, progress }) {
     same('lighting high again: same picture', paused, await picture());
 
     // The baked shapes, read back from the GPU: something in the middle, nothing cut off at the edge.
-    await js(`[0, 3, 4, 5, 6].forEach((sides, i) => { V.enemy('BASIC', 1300 + i * 80, 1300).sides = sides; }); 1`);
+    await js(`[0, 3, 4, 5, 6].forEach((sides, i) => { V.enemy('SPEEDSTER', 1300 + i * 80, 1300).sides = sides; }); 1`);
     await redraw();
     const baked = await js(`(() => {
         const { gl } = gameRenderer.device, { forms } = gameRenderer.lighting, frame = gl.createFramebuffer(), before = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -204,6 +204,60 @@ async function runCheck({ win, js, errors, job, sleep, progress }) {
     check('photo mode: survives a resize', brightness(await picture()) > 5 && await covers());
     await resize(job.width, job.height);
     await js(`togglePhotoMode(); 1`);
+
+    // ── The new look: ground, characters made of parts, particles ────────
+    await start('fire');
+    await js(`V.stage('fire'); ['BASIC', 'SHOOTER', 'BRUTE', 'BOMBER'].forEach((t, i) => V.enemy(t, 1320 + i * 120, 1350));
+        V.boss('TANK'); __vis.step(20); createExplosion(1600, 1600, '#ff6600'); __vis.step(4); 1`);
+    await js(`runState._hitStopFrames = 0; if (!gamePaused) togglePause(); __vis.step(1); 1`);
+    const volcano = await picture();
+    check('new look: there is a picture', brightness(volcano) > 5, brightness(volcano).toFixed(0));
+    check('new look: the explosion throws particles', await js(`gameRenderer.stats.particles`) > 10, `${await js(`gameRenderer.stats.particles`)} particles`);
+    await setting('lighting', 'off'); await redraw();
+    const old = await picture();
+    check('new look: without lighting the old art is back', difference(volcano, old) > 5 && brightness(old) > 5, difference(volcano, old).toFixed(1));
+    await setting('lighting', 'low'); await redraw();
+    same('new look: lighting low shows about the same as high', volcano, await picture(), 10);
+    await setting('lighting', 'high'); await redraw();
+    same('new look: high again is the same picture', volcano, await picture());
+    await js(`window.__lose = gameRenderer.device.gl.getExtension('WEBGL_lose_context'); __lose.loseContext(); 1`);
+    await until(`!gameRenderer.active`); await step(2);
+    same('new look: context lost shows the old art', old, await picture());
+    await js(`__lose.restoreContext(); 1`);
+    await until(`gameRenderer.active`); await step(2);
+    // Particles lived on the lost GPU: gone, everything else is back.
+    same('new look: context back', volcano, await picture(), 4);
+    await resize(1920, 1080); await step(2); await resize(job.width, job.height); await step(2);
+    same('new look: resized twice', volcano, await picture(), 4);
+
+    // ── HUD ──────────────────────────────────────────────────────────────
+    const hudShows = () => js(`(() => {
+        const text = id => document.getElementById(id).textContent, width = id => parseFloat(document.getElementById(id).style.width);
+        return [text('waveVal'), text('scoreVal'), text('goldVal'), text('health-text'), width('health-fill'), width('boss-hp-fill'), text('combo-display'),
+            document.getElementById('special-container').classList.contains('is-ready')].join('|');
+    })()`);
+    await js(`if (gamePaused) togglePause(); runState.wave = 7; runState.score = 4321; player.gold = 55; player.maxHp = 80; player.hp = 20; player.isInvincible = true;
+        player.combo = 9; player.comboTimer = 100; player.specialCooldown = 100; enemies[0].hp = enemies[0].maxHp / 4; runState.bossActive = true; __vis.step(1); 1`);
+    const shown = await hudShows();
+    check('HUD shows the run', shown === '7|4321|55|20 / 80|25|25|9 combo|false', shown);
+    // Every element inside the window, none over another.
+    const boxes = scale => js(`(() => {
+        gameConfig.fontScale = ${scale}; applyConfig();
+        const messages = document.getElementById('notification-area');
+        messages.style.setProperty('display', 'flex', 'important'); // the harness hides it
+        for (let i = 0; i < 9; i++) showNotification('Message ' + i); TestingGrounds.setWeather('HEATWAVE');
+        document.getElementById('objective-display').style.display = 'block';
+        const box = id => { const r = document.getElementById(id).getBoundingClientRect(); return { id, l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+        const all = ['hud-top-left', 'boss-hp-container', 'objective-display', 'weather-display', 'weather-bar-wrap', 'notification-area', 'minimap', 'bottom-ui', 'combo-display'].map(box);
+        const bad = all.filter(a => a.r - a.l < 1 || a.l < 0 || a.t < 0 || a.r > innerWidth || a.b > innerHeight).map(a => a.id);
+        for (const a of all) for (const b of all) if (a.id < b.id && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) bad.push(a.id + ' over ' + b.id);
+        return bad.join();
+    })()`);
+    for (const scale of [1, 1.5]) {
+        const bad = await boxes(scale);
+        check(`HUD at text size ${scale}: everything inside the window and nothing covered`, bad === '', bad);
+    }
+    await js(`gameConfig.fontScale = 1; applyConfig(); 1`);
 
     // ── Scenes that paint in their step ──────────────────────────────────
     await js(`V.stage('fire'); V.boss('TANK'); runState.bossIntroName = 'TANK'; runState.bossIntroTimer = 180; __vis.step(80); 1`);

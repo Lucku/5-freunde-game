@@ -25,6 +25,7 @@ const { startObjective: _startObjective } = require(require('path').join(__dirna
 const { spawnHolyMask: _spawnHolyMask } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'holyMaskSystem.js'));
 const { ritualNetState: _ritualNetState } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'ritual.js'));
 const { viewChanges: _viewChanges, ownViewChanges: _ownViewChanges } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'netView.js'));
+const { windingUp } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'enemySystem.js'));
 const { statusBits } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'statusEffects.js'));
 const { packLook } = require(require('path').join(__dirname, '..', '..', 'core', 'systems', 'projectileLooks.js'));
 const { performance } = require('perf_hooks'); // monotonic clock for the tick scheduler
@@ -176,6 +177,7 @@ function _bossVisuals(b) {
     if (b.phase && b.phase !== 1) v.ph = b.phase;
     if (b.immune) v.im = 1;
     if (b.state) v.st = b.state;
+    if (windingUp(b.attackCooldown)) v.wu = Math.ceil(b.attackCooldown);
     if (b.telegraphTimer > 0 && b.telegraphData) {
         const t = b.telegraphData;
         v.tg = [Math.round(t.x), Math.round(t.y), Math.round(t.radius || 0), t.type, b.telegraphTimer];
@@ -1286,6 +1288,7 @@ class GameSession {
             if (e.frozenTimer > 0) entry.frozenTimer = Math.round(e.frozenTimer);
             const fx = statusBits(e); // Bleed, Drowsy, Revealed, … for the marks
             if (fx) entry.fx = fx;
+            if (e.subType === 'SHOOTER' && windingUp(e.shootCooldown)) entry.wu = Math.ceil(e.shootCooldown);
             const hp = Math.round(e.hp);
             nextLastEnemyHp.set(e._id, hp);
             const prev = st.lastEnemyXY.get(e._id);

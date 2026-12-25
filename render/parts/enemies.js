@@ -1,0 +1,112 @@
+// enemies.js — the parts of the enemies. x points where they look, the body's
+// radius is 1, heights run from 0 to 1. How they move: render/rigs.js.
+
+import { part } from './part.js';
+
+const EYES = { both: true, on: true };
+
+// ── BASIC: a stone imp with a cracked mask ──────────────────────────────────
+const BASIC = { radius: 20 };
+export const IMP = {
+    body: part('imp body', { ...BASIC, half: 1.35 }, s => {
+        s.limb(0.55, 0.16, 0.03, { x: -0.6, turn: Math.PI - 0.25, z: 0.05, rise: 0.16, edge: 0.14, of: 'stone', melt: 0.08 });
+        s.disc(0.62, 0.66, { x: -0.18, z: 0.12, rise: 0.36, edge: 0.55, of: 'stone', melt: 0.08 });
+        s.disc(0.30, 0.27, { x: -0.10, y: 0.56, both: true, z: 0.22, rise: 0.3, edge: 0.26, of: 'stone', melt: 0.10 });
+        for (const [x, r] of [[-0.62, 0.10], [-0.42, 0.13], [-0.18, 0.15]]) s.poly(r, 3, { x, turn: Math.PI, stretch: 0.8, on: true, rise: 0.16, edge: r * 0.6, form: 'flat', of: 'horn' });
+    }),
+    head: part('imp head', { ...BASIC, half: 1.1 }, s => {
+        s.limb(0.46, 0.13, 0.02, { x: 0.02, y: 0.34, both: true, turn: 2.35, z: 0.42, rise: 0.3, edge: 0.11, of: 'horn' });
+        s.disc(0.50, 0.50, { x: 0.02, z: 0.35, rise: 0.4, edge: 0.45, of: 'stone' });
+        s.disc(0.44, 0.47, { x: 0.16, z: 0.52, rise: 0.36, edge: 0.3, of: 'bone' });
+        s.limb(0.34, 0.09, 0.07, { x: 0.22, y: 0.03, both: true, turn: 1.1, on: true, rise: 0.10, edge: 0.08, of: 'bone' });  // brow
+        s.disc(0.105, 0.15, { x: 0.36, y: 0.19, turn: 0.55, ...EYES, rise: -0.16, edge: 0.05, of: 'dark' });
+        s.disc(0.06, 0.10, { x: 0.375, y: 0.185, turn: 0.55, ...EYES, rise: 0.05, edge: 0.05, of: 'ember' });
+        s.box(0.035, 0.16, 0.02, { x: 0.52, on: true, rise: -0.12, edge: 0.03, of: 'dark' });
+        for (const y of [0.05, 0.12]) s.poly(0.04, 3, { x: 0.53, y, ...EYES, turn: Math.PI, rise: 0.12, edge: 0.03, of: 'bone' });
+        s.limb(0.22, 0.022, 0.012, { x: 0.12, y: 0.22, turn: -0.9, on: true, rise: -0.12, edge: 0.02, of: 'dark' });          // the crack
+        s.limb(0.20, 0.016, 0.008, { x: 0.25, y: 0.05, turn: -2.4, on: true, rise: -0.12, edge: 0.02, of: 'dark' });
+    }),
+    hand: part('imp hand', { ...BASIC, half: 0.5 }, s => {
+        for (const a of [-0.5, 0, 0.5]) s.limb(0.24, 0.07, 0.015, { x: 0.06, y: a * 0.18, turn: a, z: 0.1, rise: 0.2, edge: 0.06, of: 'horn' });
+        s.disc(0.19, 0.17, { z: 0.2, rise: 0.35, edge: 0.17, of: 'stone' });
+    }),
+    foot: part('imp foot', { ...BASIC, half: 0.45 }, s => s.disc(0.26, 0.17, { z: 0, rise: 0.25, edge: 0.15, of: 'stone' })),
+};
+
+// ── SHOOTER: a hovering eye with a barrel for an iris ───────────────────────
+const SHOOTER = { radius: 18 };
+export const EYE = {
+    ball: part('eye ball', { ...SHOOTER, half: 1.3 }, s => {
+        s.disc(0.86, 0.86, { z: 0.05, rise: 0.75, edge: 0.86, of: 'white' });
+        s.disc(0.52, 0.90, { x: -0.62, z: 0.1, rise: 0.72, edge: 0.5, of: 'flesh', melt: 0.1 });       // lid at the back
+        s.box(0.09, 0.93, 0.08, { x: -0.16, z: 0.15, rise: 0.78, edge: 0.08, of: 'brass' });         // the harness
+        for (const y of [0.3, 0.62]) s.disc(0.055, 0.055, { x: -0.16, y, both: true, on: true, rise: 0.07, edge: 0.05, of: 'steel' });
+        s.poly(0.34, 6, { x: -0.55, on: true, rise: 0.12, edge: 0.06, form: 'flat', of: 'brass' });
+        s.disc(0.13, 0.13, { x: -0.55, on: true, rise: 0.05, edge: 0.08, of: 'amber' });
+        s.disc(0.44, 0.44, { x: 0.42, on: true, rise: -0.05, edge: 0.1, of: 'flesh' });              // sore around the barrel
+    }),
+    barrel: part('eye barrel', { ...SHOOTER, half: 0.95 }, s => {
+        s.limb(0.50, 0.38, 0.30, { x: -0.18, z: 0.3, rise: 0.5, edge: 0.32, of: 'iron' });
+        s.box(0.075, 0.42, 0.06, { x: -0.10, z: 0.35, rise: 0.55, edge: 0.07, of: 'brass' });
+        s.box(0.095, 0.37, 0.07, { x: 0.46, z: 0.35, rise: 0.55, edge: 0.08, of: 'brass' });
+        s.box(0.05, 0.23, 0.04, { x: 0.54, on: true, rise: -0.4, edge: 0.05, of: 'dark' });
+        s.limb(0.28, 0.035, 0.035, { x: 0.04, on: true, rise: -0.15, edge: 0.03, of: 'amber' });
+    }),
+    lens: part('eye lens', { ...SHOOTER, half: 0.4 }, s => { s.disc(0.13, 0.25, { z: 0.6, rise: 0.3, edge: 0.13, of: 'amber' }); s.disc(0.05, 0.13, { x: 0.02, on: true, rise: 0.1, edge: 0.05, of: 'hot' }); }),
+    fin: part('eye fin', { ...SHOOTER, half: 0.85 }, s => {
+        s.limb(0.62, 0.17, 0.03, { turn: 0.35, z: 0.1, rise: 0.2, edge: 0.12, of: 'flesh' });
+        s.limb(0.48, 0.13, 0.02, { turn: -0.25, z: 0.08, rise: 0.2, edge: 0.1, of: 'flesh' });
+        s.limb(0.5, 0.05, 0.02, { turn: 0.35, on: true, rise: 0.1, edge: 0.04, of: 'horn' });
+    }),
+};
+
+// ── BRUTE: a golem of boulders ──────────────────────────────────────────────
+const BRUTE = { radius: 30 };
+export const GOLEM = {
+    body: part('golem body', { ...BRUTE, half: 1.35 }, s => {
+        s.disc(0.62, 0.80, { x: -0.10, z: 0.1, rise: 0.5, edge: 0.55, of: 'boulder', melt: 0.05 });
+        s.poly(0.50, 5, { x: -0.38, turn: 0.5, z: 0.3, rise: 0.34, edge: 0.28, of: 'boulder', melt: 0.04 });
+        s.poly(0.46, 6, { x: -0.02, y: 0.66, turn: 0.3, both: true, z: 0.25, rise: 0.45, edge: 0.3, of: 'boulder', melt: 0.04 });
+        s.poly(0.25, 5, { x: -0.30, y: 0.80, turn: 0.9, both: true, z: 0.2, rise: 0.4, edge: 0.2, of: 'stone', melt: 0.03 });
+        s.poly(0.17, 5, { x: 0.06, y: 0.78, both: true, on: true, rise: 0.12, edge: 0.1, of: 'stone' });
+        // The rune that keeps it together.
+        s.bow(0.20, 2.3, 0.045, { x: -0.30, on: true, rise: -0.1, edge: 0.03, of: 'amber' });
+        s.limb(0.26, 0.035, 0.035, { x: -0.44, on: true, rise: -0.1, edge: 0.03, of: 'amber' });
+        s.limb(0.18, 0.03, 0.02, { x: -0.05, y: 0.50, turn: 0.7, both: true, on: true, rise: -0.1, edge: 0.03, of: 'amber' });
+    }),
+    head: part('golem head', { ...BRUTE, half: 0.6 }, s => {
+        s.poly(0.33, 6, { z: 0.45, rise: 0.4, edge: 0.24, of: 'boulder' });
+        s.box(0.10, 0.27, 0.06, { x: 0.10, z: 0.6, rise: 0.35, edge: 0.1, of: 'stone' });           // brow
+        s.box(0.05, 0.06, 0.02, { x: 0.235, y: 0.12, both: true, z: 0.55, rise: 0.25, edge: 0.03, of: 'amber' });
+        s.box(0.10, 0.20, 0.05, { x: 0.27, z: 0.3, rise: 0.22, edge: 0.07, of: 'stone' });          // jaw
+    }),
+    arm: part('golem arm', { ...BRUTE, half: 0.62 }, s => { s.limb(0.6, 0.2, 0.16, { x: -0.3, z: 0.2, rise: 0.32, edge: 0.18, of: 'boulder' }); s.poly(0.17, 5, { x: 0.05, on: true, rise: 0.1, edge: 0.08, of: 'stone' }); }),
+    fist: part('golem fist', { ...BRUTE, half: 0.6 }, s => {
+        s.box(0.27, 0.29, 0.12, { z: 0.2, rise: 0.5, edge: 0.2, of: 'boulder' });
+        for (const y of [-0.2, -0.065, 0.07, 0.2]) s.box(0.1, 0.06, 0.04, { x: 0.23, y, z: 0.25, rise: 0.45, edge: 0.06, of: 'stone' });
+        s.box(0.09, 0.055, 0.04, { x: 0.05, y: 0.29, turn: 0.5, z: 0.3, rise: 0.35, edge: 0.05, of: 'stone' });
+        s.limb(0.2, 0.025, 0.015, { x: -0.12, y: -0.06, turn: 0.5, on: true, rise: -0.1, edge: 0.03, of: 'amber' });
+    }),
+    foot: part('golem foot', { ...BRUTE, half: 0.5 }, s => s.box(0.32, 0.22, 0.12, { z: 0, rise: 0.25, edge: 0.14, of: 'boulder' })),
+};
+
+// ── BOMBER: a powder keg on legs ────────────────────────────────────────────
+const BOMBER = { radius: 22 };
+export const KEG = {
+    body: part('keg body', { ...BOMBER, half: 1.15 }, s => {
+        s.disc(0.86, 0.86, { z: 0.1, rise: 0.55, edge: 0.3, of: 'wood' });
+        s.disc(0.80, 0.80, { z: 0.2, rise: 0.60, edge: 0.10, of: 'iron' });
+        s.disc(0.64, 0.64, { on: true, rise: -0.14, edge: 0.05, of: 'wood' });
+        for (const y of [-0.38, -0.13, 0.13, 0.38]) s.box(0.62, 0.018, 0.01, { y, on: true, rise: -0.08, edge: 0.02, form: 'flat', of: 'dark' });
+        for (let i = 0; i < 8; i++) s.disc(0.045, 0.045, { x: 0.72 * Math.cos(i * Math.PI / 4 + 0.39), y: 0.72 * Math.sin(i * Math.PI / 4 + 0.39), on: true, rise: 0.06, edge: 0.04, of: 'steel' });
+        // Skull and eyes, burnt into the lid.
+        s.disc(0.25, 0.27, { x: 0.10, on: true, rise: 0.05, edge: 0.05, of: 'bone' });
+        s.box(0.10, 0.15, 0.03, { x: 0.36, on: true, rise: 0.05, edge: 0.04, of: 'bone' });
+        s.disc(0.075, 0.08, { x: 0.18, y: 0.11, ...EYES, rise: -0.1, edge: 0.04, of: 'ember' });
+        s.poly(0.045, 3, { x: 0.28, turn: Math.PI, on: true, rise: -0.08, edge: 0.02, of: 'dark' });
+        for (const y of [-0.075, 0, 0.075]) s.box(0.06, 0.012, 0.005, { x: 0.40, y, on: true, rise: -0.08, edge: 0.01, of: 'dark' });
+    }),
+    fuse: part('keg fuse', { ...BOMBER, half: 0.6 }, s => { s.disc(0.13, 0.13, { x: 0.28, z: 0.6, rise: 0.25, edge: 0.08, of: 'brass' }); s.bow(0.30, 1.1, 0.055, { x: 0.02, y: 0.02, turn: 1.6, z: 0.65, rise: 0.3, edge: 0.05, of: 'rope' }); }),
+    foot: part('keg foot', { ...BOMBER, half: 0.5 }, s => { s.disc(0.28, 0.19, { z: 0, rise: 0.3, edge: 0.16, of: 'iron' }); s.box(0.05, 0.17, 0.03, { x: 0.05, on: true, rise: 0.06, edge: 0.03, of: 'brass' }); }),
+    hand: part('keg hand', { ...BOMBER, half: 0.42 }, s => { s.disc(0.2, 0.18, { z: 0.15, rise: 0.4, edge: 0.18, of: 'wood' }); s.box(0.05, 0.17, 0.03, { x: -0.08, on: true, rise: 0.05, edge: 0.03, of: 'iron' }); }),
+};

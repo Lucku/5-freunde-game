@@ -44,8 +44,9 @@ function createWindow() {
         win.loadURL('http://localhost:5173/game.html');
     } else if (fs.existsSync(distHtml)) {
         // Tools inside the game: `--benchmark` measures the lighting levels
-        // (render/benchmark.js), `--forge` shows art under a movable light (render/viewer.js).
-        const tool = ['benchmark', 'forge'].find(name => process.argv.includes(`--${name}`));
+        // (render/benchmark.js), `--forge` shows art under a movable light (render/viewer.js),
+        // `--slice` starts a fight in the new look (render/slice.js).
+        const tool = ['benchmark', 'forge', 'slice'].find(name => process.argv.includes(`--${name}`));
         win.loadFile(distHtml, tool ? { query: { [tool]: '1' } } : undefined);
     } else {
         throw new Error(

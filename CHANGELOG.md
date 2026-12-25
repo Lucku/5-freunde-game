@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file, starting wi
 ## [Unreleased]
 
 ### Added
+- **First corner of the new look: the Volcano, the Fire hero, BASIC, SHOOTER, BRUTE, BOMBER and the TANK.** It decides the style before everything else follows ([ART.md](ART.md), draft). It needs the GPU renderer and lighting; without them the old art stays.
+  - **Characters are sculpted from parts** instead of plain shapes: each part has height and a material, is made once on the GPU, and is lit like everything else ([render/forge.js](render/forge.js), [render/parts/](render/parts/materials.js)).
+  - **They move.** Imps run and bite, the eye narrows before it shoots, the golem swings its fists, the keg's fuse burns faster the closer it gets, the TANK spins up and jumps before a slam, and the Fire hero has hands, a blade swing and a cape. Whoever dies falls apart. Wind-ups follow the real timers, and it looks the same online ([render/rigs.js](render/rigs.js)).
+  - **The Volcano has a floor of basalt plates over magma**, blocks of obsidian with real height, a cliff over a sea of magma at the edge instead of a red line, and small stones and vents without collision. Explosions and slams leave marks that fade and are gone with the next wave ([render/ground.js](render/ground.js)).
+  - **Up to 20,000 particles on the GPU** instead of 300: sparks, embers, smoke, chips and fire ([render/particles.js](render/particles.js)).
+  - **One sign for danger.** Slams, bombs and spikes mark their exact area with a white rim, hatching and a ring that fills up, and all enemy shots glow in the same red-orange, so that shape and brightness warn even without seeing the colour ([render/effects.js](render/effects.js)).
+- **`npm run slice`** (launch option `--slice`) starts a fixed fight in the new look: five waves in the Volcano with the four enemies, then the TANK ([render/slice.js](render/slice.js), [index.js](index.js), [game.js](game.js)).
+- **SHOOTERs and bosses show online when they are about to fire.** Snapshots carry the last steps of their cooldown, so **the server has to be updated together with the game** ([server/simulation/GameSession.js](server/simulation/GameSession.js), [tests/windUp.test.js](tests/windUp.test.js)).
+- **`npm run deck` builds the game and copies it to the Steam Deck** over the network. It updates the folder that the entry in Steam starts, and only changed data travels. `npm run deck -- --result` shows the last benchmark of the Deck ([scripts/deck.js](scripts/deck.js), [package.json](package.json), [README.md](README.md)).
+- **The benchmark shows which build it measured** (date and commit) in its first line ([vite.config.mjs](vite.config.mjs), [render/benchmark.js](render/benchmark.js)).
+- **`npm run online:test` fails when the game throws an error** on one of the two screens, and prints it once with its stack. Before, a run passed although every frame failed ([scripts/online-test/](scripts/online-test/run.js)).
+- **More checks and tests for the new look**: `visual:check` covers the parts, particles and the HUD at text sizes 1 and 1.5 ([scripts/visual/check.js](scripts/visual/check.js), [tests/forge.test.js](tests/forge.test.js)).
+
 - **Light and shadow.** The arena is now lit: every biome has its own ambient light, sun, fog and colour mood, and heroes, shots, explosions, pickups, lava, lasers and bosses light up what is around them (up to 128 lights). Obstacles and characters throw shadows from the sun and from the strongest lights. The HUD stays crisp and keeps its exact colours ([render/lighting.js](render/lighting.js), [render/scene.js](render/scene.js), [render/lights.js](render/lights.js), [render/looks.js](render/looks.js)).
 - **Everything that stands in the arena has a real shape in the light.** Heroes, enemies, bosses, companions and pickups are lit by the form of their own drawing instead of a plain dome: enemies are cut stones or domes with glowing eyes, weapons and capes catch the light, and shadows have the outline of what throws them. This includes DLC characters and online ghosts, without any change to their art. Ground, zones, traps and obstacles get fine relief from their own drawing ([render/forms.js](render/forms.js), [render/art.js](render/art.js), [render/shaders/emboss.frag.glsl](render/shaders/emboss.frag.glsl)).
 - **Highlights.** Metal, ice, gems and coins shine where light hits them, and every biome's ground has its own gloss ([render/looks.js](render/looks.js)).
@@ -65,6 +78,8 @@ All notable changes to this project will be documented in this file, starting wi
 - **Finer frame timing in the F1 debug overlay** — new `Update` / `Draw` / `HUD` / `PostFX` p50/p99 phases, plus a long-animation-frame observer (started with the overlay) that lists hitches > 50 ms in the last 10 s with their JS vs style+layout split. The old `Frame work` number only timed JS, so DOM/layout cost and out-of-loop stalls were invisible ([game.js](game.js), [core/drawGameplayPost.js](core/drawGameplayPost.js)).
 
 ### Changed
+- **New HUD in the style of the menus.** Health, experience, melee and the ability sit in one calm panel in the hero's colour. Boss, objective, weather and messages share one column at the top and no longer cover each other, also at text size 1.5. Hero lines, names online, chaos challenges, speedrun time and achievements use the same style ([UI/Hud.js](UI/Hud.js), [hud.css](hud.css), [game.html](game.html), [main.css](main.css)).
+- **The key hint of the Testing Grounds is at the bottom** instead of below the score ([TestingGrounds.js](TestingGrounds.js)).
 - **New main menu: everything on one screen, for 5 to 30 heroes.** With all DLCs the old menu was almost two Steam Deck screens tall and the play buttons were at the bottom. Now all heroes, modes and extras fit without scrolling, from 1280×800 to ultrawide. No function was dropped ([UI/MainMenu.js](UI/MainMenu.js), [main-menu.css](main-menu.css), [game.html](game.html)).
   - The chosen hero is shown large with playstyle, difficulty, base values and records. Skill tree, Altar and hero details are right below, and the menu takes the hero's colour.
   - Every hero has a symbol of its own, so colour is never the only difference. Names of dark heroes (Void, Thorn, Mirror) are readable now ([UI/menuIcons.js](UI/menuIcons.js)).
@@ -107,6 +122,10 @@ All notable changes to this project will be documented in this file, starting wi
 - The replay trace `dlc_gravity_void` was recorded again, twice. The old one contained the fault that Void's melee attacks hit nothing in the online simulation, and later Void's Rift Slash came in ([scripts/replay-traces/dlc_gravity_void.json](scripts/replay-traces/dlc_gravity_void.json)).
 
 ### Fixed
+- **Online, a BOMBER that went off threw an error on the server**: only the first player was hurt, and the rest of that server step was lost ([Enemy.js](Enemy.js)).
+- **The "BOSS DEFEATED" picture no longer shines through** behind the screen that follows it ([game.js](game.js)).
+- **The benchmark and the forge viewer never write to the save file.** They could clear a saved run and count records ([game.js](game.js)).
+- **Player 2 no longer gets player 1's HUD colour** in a later run ([UI/Hud.js](UI/Hud.js)).
 - **Air can start a run again after five skill nodes.** The first Knockback node stopped the hero's set-up with an error ([dlc/waker_of_winds/AirHero.js](dlc/waker_of_winds/AirHero.js)).
 - **Plant and Psycho, and Lightning and Love, no longer share runes.** Switching on one hero's rune also switched on the other's. Saves are converted, and whoever had a shared rune on keeps it for both heroes ([Managers/SaveManager.js](Managers/SaveManager.js)).
 - **Skill tree, shop and hard mode count for every hero.** Love, Time, Void, Sound, Psycho, Mirror, Air and Chance overwrote parts of them at the start of a run, and Lightning's cooldown nodes made it slower.

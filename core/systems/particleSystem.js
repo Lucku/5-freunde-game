@@ -144,6 +144,8 @@ export function clearParticles(rs) {
  * so killParticle's swap-with-last is safe.
  */
 export function updateParticles(rs) {
+    // The GPU moves them from here on (render/particles.js): no limit of 300.
+    if (globalThis.gameEffects?.on) { globalThis.gameEffects.take(rs); return; }
     for (let i = rs.particleCount - 1; i >= 0; i--) {
         rs.particleX[i] += rs.particleVX[i];
         rs.particleY[i] += rs.particleVY[i];

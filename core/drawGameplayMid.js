@@ -70,7 +70,7 @@ export function _drawGameplayMid(gpu = null) {
     // Draw World
     // Background follows Biome Type
     const themeType = currentBiomeType;
-    arena.draw(ctx, getHeroTheme(themeType));
+    arena.draw(ctx, getHeroTheme(themeType), gpu);
 
 
     // Draw Objective Elements
@@ -161,11 +161,11 @@ export function _drawGameplayMid(gpu = null) {
     // our own predicted shots (see updateGameplayMid interp + game.js twins).
     for (let _pi = 0, _pn = projectiles.length; _pi < _pn; _pi++) {
         const _pr = projectiles[_pi];
-        if (_pr._netHidden || _pr._netTwin) continue;
+        if (_pr._netHidden || _pr._netTwin || gpu?.showsShot(runState, _pi)) continue;
         _pr.draw();
     }
     // Melee swipes draw pass — survivors of the update loop above.
-    for (let _mi = 0, _mn = meleeAttacks.length; _mi < _mn; _mi++) meleeAttacks[_mi].draw();
+    if (!gpu?.showsBlades) for (let _mi = 0, _mn = meleeAttacks.length; _mi < _mn; _mi++) meleeAttacks[_mi].draw();
 
     // Particles, then floating texts.
     if (gpu) gpu.effects(runState);
@@ -181,7 +181,7 @@ export function _drawGameplayMid(gpu = null) {
     for (let _ei = 0, _en = enemies.length; _ei < _en; _ei++) {
         const enemy = enemies[_ei];
         if (enemy._netHidden) continue; // online ghost not yet spawned at render time
-        if (gpu && isStandardEnemy(enemy)) continue;
+        if (gpu && (isStandardEnemy(enemy) || gpu.hasBody(enemy))) continue;
         if (enemy._ghost && enemy.drawGhost) enemy.drawGhost(); // online boss
         else enemy.draw();
         // Hit-flash overlay (ghost-only) on top of the enemy sprite.
@@ -203,17 +203,17 @@ export function _drawGameplayMid(gpu = null) {
     // entities so the player is always visible. Z-order:
     //   enemies → player → evil overlay → player2 → versus AI + HP bars
     if (isCoopMode || isAICompanionMode) drawCoopMarkers(ctx);
-    player.draw();
+    player.draw(gpu);
     if (isEvilMode && window.HERO_LOGIC && window.HERO_LOGIC[player.type]) {
         const _hl = window.HERO_LOGIC[player.type];
         if (_hl.drawOverlay) _hl.drawOverlay(player, ctx);
     }
     if ((isCoopMode || isAICompanionMode) && player2 && !player2.isDead) {
-        player2.draw();
+        player2.draw(gpu);
     }
     if (typeof window.additionalPlayers !== 'undefined') {
         window.additionalPlayers.forEach(p2 => {
-            p2.draw();
+            p2.draw(gpu);
             // HP bar overlay
             const percent = Math.max(0, p2.hp / p2.maxHp);
             ctx.save();
@@ -406,20 +406,14 @@ export function _drawGameplayMid(gpu = null) {
     if (_hpRatio < 0.25) {
         ctx.save();
         const _vigIntensity = Math.min(1, (0.25 - _hpRatio) / 0.25);
-        // Static red vignette
-        const _vg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, canvas.height * 0.35, canvas.width / 2, canvas.height / 2, canvas.height * 0.78);
-        _vg.addColorStop(0, 'transparent');
-        _vg.addColorStop(1, `rgba(255, 0, 0, ${0.45 * _vigIntensity})`);
+        // Red rim that beats like a heart, still with reduced motion. The middle
+        // stays clear: there, red marks what is about to hit.
+        const _pulse = isReducedMotion() ? 0.5 : (Math.sin(frame * (0.06 + _vigIntensity * 0.12)) + 1) / 2;
+        const _vg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, canvas.height * 0.52, canvas.width / 2, canvas.height / 2, canvas.height * 0.95);
+        _vg.addColorStop(0, 'rgba(200, 0, 20, 0)');
+        _vg.addColorStop(1, `rgba(200, 0, 20, ${(0.45 + 0.3 * _pulse) * _vigIntensity})`);
         ctx.fillStyle = _vg;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        // Pulse overlay — reduced-motion mode keeps the static vignette
-        // above but skips the time-varying alpha pass entirely.
-        if (!isReducedMotion()) {
-            const _pulseSpeed = 0.06 + _vigIntensity * 0.12;
-            const _pulse = (Math.sin(frame * _pulseSpeed) + 1) / 2;
-            ctx.fillStyle = `rgba(255, 0, 0, ${_pulse * 0.2 * _vigIntensity})`;
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-        }
         ctx.restore();
     }
 }

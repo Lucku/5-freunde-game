@@ -136,7 +136,7 @@ export function createDevice(canvas, { onLost, onRestored } = {}) {
     /** `second`: format of another texture that shaders fill at the same time, as `target.second`. */
     function createTarget(width, height, { second, ...options } = {}) {
         const target = createTexture(width, height, options);
-        if (second) target.second = createTexture(width, height, { format: second });
+        if (second) target.second = createTexture(width, height, { format: second, mips: options.mips });
         target.framebuffer = gl.createFramebuffer();
         bindTarget(target);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target.handle, 0);

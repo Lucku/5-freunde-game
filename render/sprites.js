@@ -9,7 +9,7 @@ import { ENEMY_FLAG, getEnemyPaletteColor, getEnemySubType } from '../core/syste
 import { viewNow } from '../core/viewClock.js';
 import { rgba } from './color.js';
 
-const BYTES = 32; // rect 4×f32, uv 4×u16, tint 4×u8, angle f32
+const BYTES = 40; // rect 4×f32, uv 4×u16, tint 4×u8, angle f32, cover 4×u8, sheet f32
 const COIN_FRAMES = 40; // over a quarter turn: one simulation step each
 const TEXT_PAD = 8; // room for the outline
 
@@ -18,7 +18,8 @@ const RADIUS_STEP = 4; // enemies are painted in sizes this far apart and scaled
 const WHITE = [255, 255, 255, 255];
 const turn = Math.PI * 2;
 
-export function createSprites(device, atlas) {
+/** `forge`: null when the GPU cannot sculpt. */
+export function createSprites(device, atlas, forge) {
     const { gl } = device;
     let capacity = 1024;
     let data = new ArrayBuffer(capacity * BYTES);
@@ -37,6 +38,8 @@ export function createSprites(device, atlas) {
     attribute(1, 4, gl.UNSIGNED_SHORT, true, 16);
     attribute(2, 4, gl.UNSIGNED_BYTE, true, 24);
     attribute(3, 1, gl.FLOAT, false, 28);
+    attribute(4, 4, gl.UNSIGNED_BYTE, true, 32);
+    attribute(5, 1, gl.FLOAT, false, 36);
     gl.bindVertexArray(null);
 
     function grow() {
@@ -51,7 +54,7 @@ export function createSprites(device, atlas) {
     function add(pic, x, y, color, opacity, scaleX = 1, scaleY = 1, angle = 0) {
         if (!pic) return;
         if (count === capacity) grow();
-        const f = count * 8, s = count * 16 + 8, b = count * 32 + 24;
+        const f = count * 10, s = count * 20 + 8, b = count * 40 + 24;
         f32[f] = x + pic.x * scaleX;
         f32[f + 1] = y + pic.y * scaleY;
         f32[f + 2] = pic.w * scaleX;
@@ -60,6 +63,22 @@ export function createSprites(device, atlas) {
         u8[b] = color[0]; u8[b + 1] = color[1]; u8[b + 2] = color[2];
         u8[b + 3] = Math.max(0, Math.min(1, opacity)) * color[3];
         f32[f + 7] = angle;
+        u8[b + 11] = 0; f32[f + 9] = 0;
+        count++;
+    }
+
+    /** A sculpted part where a rig placed it, `p.tint` covering it by `p.amount`. */
+    function part(p) {
+        if (count === capacity) grow();
+        const { cell } = p, f = count * 10, s = count * 20 + 8, b = count * 40 + 24, w = cell.wide * 2 * p.sx, h = cell.half * 2 * p.sy;
+        f32[f] = p.x - w / 2; f32[f + 1] = p.y - h / 2; f32[f + 2] = w; f32[f + 3] = h;
+        u16[s] = cell.u0; u16[s + 1] = cell.v0; u16[s + 2] = cell.u1; u16[s + 3] = cell.v1;
+        u8[b] = u8[b + 1] = u8[b + 2] = 255;
+        u8[b + 3] = Math.max(0, Math.min(1, p.opacity)) * 255;
+        f32[f + 7] = p.angle;
+        if (p.tint) { u8[b + 8] = p.tint[0]; u8[b + 9] = p.tint[1]; u8[b + 10] = p.tint[2]; }
+        u8[b + 11] = p.tint ? p.amount * 255 : 0;
+        f32[f + 9] = 1;
         count++;
     }
 
@@ -101,7 +120,7 @@ export function createSprites(device, atlas) {
     const bar = (x, y, length, width, color, opacity, angle) => place(centred('bar', 4, c => { c.fillStyle = '#fff'; c.fillRect(-4, -4, 8, 8); }), 4, x, y, color, opacity, length / 8, width / 8, angle);
 
     /** A standard enemy, as Enemy.draw paints it. `lit`: real light falls on it. */
-    function enemy(rs, i, target, lit) {
+    function enemy(rs, i, target, lit, rigs) {
         const x = rs.enemyX[i], y = rs.enemyY[i], r = rs.enemyRadius[i], sides = rs.enemySides[i], alpha = rs.enemyAlpha[i];
         const elite = (rs.enemyFlags[i] & ENEMY_FLAG.IS_ELITE) && rs.enemyEliteType[i];
         if (elite) {
@@ -109,6 +128,7 @@ export function createSprites(device, atlas) {
             place(centred('crown', 16, c => { c.font = '20px Arial'; c.textAlign = 'center'; c.fillText('👑', 0, 7); }), 16, x, y - r - 17, WHITE, 1);
         }
         const angle = Math.atan2(target.y - y, target.x - x);
+        if (rigs?.hasType(getEnemySubType(rs, i))) { parts(rigs.enemy(rs, i), rigs); return; }
         const size = Math.ceil(r / RADIUS_STEP) * RADIUS_STEP, half = size + 3, scale = r / size, color = getEnemyPaletteColor(rs.enemyColor[i]);
         place(centred(`enemy${color}:${sides}:${size}:${lit}`, half, c => drawEnemyBody(c, enemyGradient(c, color, size, lit ? 0 : undefined), sides, size)),
             half, x, y, WHITE, alpha, scale, scale, angle);
@@ -142,9 +162,12 @@ export function createSprites(device, atlas) {
         if (hit > 0) place(centred(`cover0:${size}`, half, c => { c.fillStyle = '#fff'; enemyOutline(c, 0, size); c.fill(); }), half, x, y, WHITE, hit / 6 * 0.55, scale * 1.05);
     }
 
+    function parts({ from, to }, rigs) { for (let i = from; i < to; i++) part(rigs.placed[i]); }
+
     return {
         get count() { return count; },
         begin() { count = 0; },
+        part, parts,
 
         gold(rs) {
             const t = viewNow() / 1000;
@@ -179,10 +202,10 @@ export function createSprites(device, atlas) {
         },
 
         /** Every enemy that no DLC paints itself. */
-        enemies(rs, lit) {
+        enemies(rs, lit, rigs) {
             for (let i = 0; i < rs.enemyCount; i++) {
                 if (rs.enemyExtras[i]?._netHidden || !(rs.enemyRadius[i] > 0) || hasOwnArt(getEnemySubType(rs, i))) continue;
-                enemy(rs, i, rs.player, lit);
+                enemy(rs, i, rs.player, lit, rigs);
             }
         },
 
@@ -194,7 +217,7 @@ export function createSprites(device, atlas) {
 
         /** Draw the sprites from `from` on into the window, with the canvas matrix `m`. */
         draw(from, m, width, height) {
-            device.use('sprite', { uAtlas: atlas.texture, uMatrix: [m.a, m.b, m.c, m.d], uOffset: [m.e, m.f], uSize: [width, height] });
+            device.use('sprite', { uAtlas: atlas.texture, uForge: forge ? forge.colors : atlas.texture, uMatrix: [m.a, m.b, m.c, m.d], uOffset: [m.e, m.f], uSize: [width, height] });
             gl.bindVertexArray(vao);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             // Fresh memory each time: no waiting for the batch before.

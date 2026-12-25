@@ -25,6 +25,7 @@ import electronRenderer from 'vite-plugin-electron-renderer';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,8 +44,19 @@ const STATIC_DIRS = ['audio', 'images', 'licenses'];
 // duplicating them at raw paths would ship stale code.
 const DLC_ASSET_SUBDIRS = ['images', 'audio'];
 
+// Which build is this? Shown by the benchmark (render/benchmark.js), so that a
+// photo of its table says what was measured. "+" means: with uncommitted changes.
+function buildStamp() {
+    const date = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    try {
+        const git = args => execSync(`git ${args}`, { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+        return `${date} UTC, ${git('rev-parse --short HEAD')}${git('status --porcelain -uno') ? '+' : ''}`;
+    } catch { return `${date} UTC`; } // no git here
+}
+
 export default defineConfig({
     root: __dirname,
+    define: { __BUILD__: JSON.stringify(buildStamp()) },
     publicDir: false, // we copy static dirs manually below
     server: {
         port: 5173,

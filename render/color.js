@@ -21,6 +21,9 @@ export function rgba(css) {
     return c;
 }
 
+/** RGB as on the screen, 0..1 each. */
+export const srgb = css => Array.from(rgba(css).slice(0, 3), v => v / 255);
+
 /** RGB as amounts of light (what lighting calculates with), 0..1 each. */
 export function linearRgb(css) {
     let c = linear.get(css);

@@ -308,7 +308,7 @@ const EvilMode = (() => {
 
     function _spawnEnemyHero(type, statMult, pos) {
         const iconEl  = document.getElementById('special-icon');
-        const iconTxt = iconEl ? iconEl.innerText : '★';
+        const iconTxt = iconEl ? iconEl.innerHTML : '★';
 
         const cpu = new Player(type, true);
         cpu.controller = new AIController(player);
@@ -326,7 +326,7 @@ const EvilMode = (() => {
 
         window.additionalPlayers.push(cpu);
 
-        if (iconEl) iconEl.innerText = iconTxt;
+        if (iconEl) iconEl.innerHTML = iconTxt;
     }
 
     function _switchToMakuta() {

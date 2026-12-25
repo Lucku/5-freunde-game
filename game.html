@@ -7,6 +7,7 @@
     <title>5 Freunde: Elemental Arena</title>
     <link rel="stylesheet" href="main.css">
     <link rel="stylesheet" href="menus.css">
+    <link rel="stylesheet" href="hud.css">
     <link rel="stylesheet" href="main-menu.css">
     <link rel="stylesheet" href="screens.css">
 </head>
@@ -483,39 +484,48 @@
 
     <div id="ui-layer">
         <div id="top-ui">
-            <div id="hud-top-left">
+            <div id="hud-top-left" class="hud hud-panel">
                 <div id="score-board">
-                    <span class="hud-lbl">SCORE</span><span id="scoreVal">0</span>
-                    <span class="hud-vsep"></span>
-                    <span class="hud-lbl">WAVE</span><span id="waveVal">1</span>
+                    <span class="hud-wave">Wave <b id="waveVal">1</b></span>
+                    <span class="hud-score">Score <b id="scoreVal">0</b></span>
+                    <span id="hm-indicator" hidden></span>
                 </div>
-                <div id="gold-display">🪙 <span id="goldVal">0</span></div>
+                <div id="gold-display"><span data-icon="coin"></span><b id="goldVal">0</b></div>
                 <div id="speedrun-hud" style="display:none;">
                     <span id="speedrun-timer">00:00.0</span>
                     <span id="speedrun-split-toast"></span>
                 </div>
             </div>
-            <div id="chaos-challenge-hud"
-                style="display:none; color: #ff5e5e; font-weight:bold; margin-top:5px; font-size: 14px; text-shadow: 0 0 5px red;">
-            </div>
+            <div id="chaos-challenge-hud" class="hud" style="display:none;"></div>
         </div>
         <!-- #169 — Combo display lives outside the top-left HUD so it can be
              repositioned independently and not overlap the minimap. -->
-        <div id="combo-display" data-hud-id="combo">COMBO x0</div>
+        <div id="combo-display" class="hud" data-hud-id="combo"><b>0</b> combo</div>
         <!-- Online player name bar — shown only in online co-op -->
-        <div id="online-name-bar" style="display:none;">
+        <div id="online-name-bar" class="hud hud-panel" style="display:none;">
             <span id="online-name-p1" class="online-name online-name-host"></span>
             <span class="online-name-vs">vs</span>
             <span id="online-name-p2" class="online-name online-name-guest"></span>
         </div>
 
-        <div id="notification-area"></div>
+        <!-- Top middle, one below the other: nothing here can cover its neighbour. -->
+        <div id="hud-middle">
+            <div id="boss-hp-container" class="hud">
+                <div id="boss-label">Boss</div>
+                <div class="hud-bar"><i id="boss-hp-ghost" class="hud-ghost"></i><i id="boss-hp-fill"></i></div>
+            </div>
+            <div id="objective-display" class="hud hud-panel" style="display:none;">
+                <div id="objective-title">Objective</div>
+                <div id="objective-text">SURVIVE</div>
+                <div id="objective-bar-container" class="hud-bar" style="display:none;"><i id="objective-bar-fill"></i></div>
+            </div>
+            <div id="weather-display" class="hud"></div>
+            <div id="weather-bar-wrap" class="hud"><div id="weather-bar-fill"></div></div>
+            <div id="notification-area" class="hud"></div>
+        </div>
 
         <!-- #170 — Minimap (toggleable in Options). #169 — repositionable. -->
-        <canvas id="minimap" data-hud-id="minimap" width="180" height="135"
-            style="position:fixed; top:14px; right:14px; z-index:1900;
-                background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.18);
-                border-radius: 6px; pointer-events: none;"></canvas>
+        <canvas id="minimap" data-hud-id="minimap" width="360" height="270"></canvas>
 
         <!-- #148 — Debug overlay (F1 toggles) -->
         <div id="debug-overlay" style="display:none; position:fixed; top:8px; right:8px; z-index:3000;
@@ -537,107 +547,58 @@
                     placeholder="give gold 1000 | set wave 50 | spawn boss MAKUTA | kill | god | help">
             </div>
         </div>
-        <div id="hero-subtitle" class="hero-sub-hidden">
+        <div id="hero-subtitle" class="hud hud-panel hero-sub-hidden">
             <span class="hero-sub-name"></span>
             <span class="hero-sub-text"></span>
         </div>
-        <div id="event-text">TWIN EVENT!</div>
-        <div id="weather-display"></div>
-        <div id="weather-bar-wrap">
-            <div id="weather-bar-fill"></div>
-        </div>
+        <div id="event-text" class="hud">TWIN EVENT!</div>
 
-        <div id="objective-display"
-            style="display:none; position:absolute; top:80px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.7); padding:10px 20px; border-radius:10px; border:2px solid #fff; color:#fff; font-weight:bold; font-size:18px; text-align:center;">
-            <div id="objective-title" style="font-size:14px; color:#aaa; margin-bottom:5px;">OBJECTIVE</div>
-            <div id="objective-text">SURVIVE</div>
-            <div id="objective-bar-container"
-                style="width:200px; height:10px; background:#333; margin-top:5px; display:none;">
-                <div id="objective-bar-fill" style="width:0%; height:100%; background:#f1c40f;"></div>
+
+
+        <!-- A lost piece of a bar stays for a moment: that is .hud-ghost. -->
+        <div id="bottom-ui" class="hud hud-panel" data-hud-id="bottomUi">
+            <div id="buff-container"></div>
+            <div id="special-container" class="hud-seal">
+                <div id="special-icon">★</div>
+                <div id="special-cooldown-overlay" class="hud-sweep"></div>
+                <div id="special-key">E</div>
             </div>
-        </div>
-
-        <div id="boss-hp-container">
-            <div id="boss-label">BOSS FIGHT</div>
-            <div id="boss-hp-fill"></div>
-        </div>
-
-        <div id="bottom-ui" data-hud-id="bottomUi">
-            <div id="bottom-left">
-                <div id="buff-container"></div>
-                <!-- Special Ability Icon -->
-                <div id="special-container">
-                    <div id="special-icon">★</div>
-                    <div id="special-cooldown-overlay"></div>
-                    <div id="special-key">E</div>
-                </div>
-            </div>
-
             <div id="bars-container">
-                <div class="bar-row">
-                    <div class="bar-header">
-                        <span class="bar-lbl">❤ HP</span>
-                        <span id="health-text" class="bar-val"></span>
-                    </div>
-                    <div class="bar-wrap">
-                        <div id="health-fill"></div>
-                    </div>
+                <div class="hud-row">
+                    <div class="hud-bar is-life"><i id="health-ghost" class="hud-ghost"></i><i id="health-fill"></i><span id="health-text"></span></div>
                 </div>
-                <div class="bar-row">
-                    <div class="bar-header">
-                        <span class="bar-lbl">✦ XP</span>
-                        <span id="xp-text" class="bar-val">Level 1</span>
-                    </div>
-                    <div class="bar-wrap">
-                        <div id="xp-fill"></div>
-                    </div>
+                <div class="hud-row">
+                    <span data-icon="star"></span>
+                    <div class="hud-bar is-level"><i id="xp-fill"></i></div>
+                    <span id="xp-text">Level 1</span>
                 </div>
-                <div class="bar-row">
-                    <div class="bar-header">
-                        <span class="bar-lbl">⚔ MELEE</span>
-                        <span id="melee-text" class="bar-val">Ready</span>
-                    </div>
-                    <div class="bar-wrap">
-                        <div id="melee-fill"></div>
-                    </div>
+                <div class="hud-row is-blade">
+                    <span data-icon="sword"></span>
+                    <div class="hud-bar"><i id="melee-fill"></i></div>
                 </div>
                 <div id="stats-row"></div>
             </div>
         </div>
 
-        <!-- Co-op: P2 HUD (bottom-right, mirrored). #169 — repositionable. -->
-        <div id="p2-hud" data-hud-id="p2Hud" style="display:none;">
-            <div id="p2-bars-container">
-                <div class="bar-row">
-                    <div class="bar-header">
-                        <span class="bar-lbl p2-lbl">P2 ❤ HP</span>
-                        <span id="p2-health-text" class="bar-val"></span>
-                    </div>
-                    <div class="bar-wrap">
-                        <div id="p2-health-fill"></div>
-                    </div>
-                </div>
-                <div class="bar-row">
-                    <div class="bar-header">
-                        <span class="bar-lbl p2-lbl">✦ XP</span>
-                        <span id="p2-xp-text" class="bar-val">Level 1</span>
-                    </div>
-                    <div class="bar-wrap">
-                        <div id="p2-xp-fill"></div>
-                    </div>
-                </div>
-                <div class="bar-row">
-                    <div class="bar-header">
-                        <span class="bar-lbl p2-lbl">⚔ MELEE</span>
-                    </div>
-                    <div class="bar-wrap">
-                        <div id="p2-melee-fill"></div>
-                    </div>
-                </div>
-            </div>
-            <div id="p2-special-container">
+        <!-- Player 2, bottom right and mirrored. -->
+        <div id="p2-hud" class="hud hud-panel" data-hud-id="p2Hud" style="display:none;">
+            <div id="p2-special-container" class="hud-seal">
                 <div id="p2-special-icon">★</div>
-                <div id="p2-special-cooldown-overlay"></div>
+                <div id="p2-special-cooldown-overlay" class="hud-sweep"></div>
+            </div>
+            <div id="p2-bars-container">
+                <div class="hud-row">
+                    <div class="hud-bar is-life"><i id="p2-health-ghost" class="hud-ghost"></i><i id="p2-health-fill"></i><span id="p2-health-text"></span></div>
+                </div>
+                <div class="hud-row">
+                    <span data-icon="star"></span>
+                    <div class="hud-bar is-level"><i id="p2-xp-fill"></i></div>
+                    <span id="p2-xp-text">Level 1</span>
+                </div>
+                <div class="hud-row is-blade">
+                    <span data-icon="sword"></span>
+                    <div class="hud-bar"><i id="p2-melee-fill"></i></div>
+                </div>
             </div>
         </div>
     </div>
@@ -1656,10 +1617,10 @@
         </div>
     </div>
 
-    <div id="ach-notif" aria-live="polite">
-        <div class="ach-notif-label">Achievement Unlocked</div>
+    <div id="ach-notif" class="hud" aria-live="polite">
+        <div class="ach-notif-label">Achievement unlocked</div>
         <div class="ach-notif-main">
-            <div class="ach-notif-icon">🏆</div>
+            <div class="ach-notif-icon" data-icon="trophy"></div>
             <div class="ach-notif-text">
                 <div class="ach-notif-title"></div>
                 <div class="ach-notif-desc"></div>

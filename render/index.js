@@ -19,11 +19,18 @@
 // core/postProcess.js (the renderer before this one).
 
 import { view } from '../core/view.js';
+import { viewNow } from '../core/viewClock.js';
 import { createDevice } from './gl.js';
 import { createAtlas } from './atlas.js';
 import { createSprites } from './sprites.js';
 import { createScaler } from './scaler.js';
-import { addLightingPrograms, createLighting, LEVELS } from './lighting.js';
+import { addLightingPrograms, createLighting, LEVELS, viewOf } from './lighting.js';
+import { createForge } from './forge.js';
+import { MATERIALS } from './parts/materials.js';
+import { createGround, MARGIN } from './ground.js';
+import { createRigs } from './rigs.js';
+import { createEffects } from './effects.js';
+import { createScene } from './scene.js';
 import { createLevelPicker } from './level.js';
 import screenVert from './shaders/screen.vert.glsl?raw';
 import spriteVert from './shaders/sprite.vert.glsl?raw';
@@ -49,10 +56,12 @@ const SEE_ALL = { uSeeR: [1, 0, 0], uSeeG: [0, 1, 0], uSeeB: [0, 0, 1] };
  */
 export function createRenderer({ base, onChange }) {
     let canvas = null, device = null, atlas = null, sprites = null, lighting = null;
+    let art = null; // { forge, ground, rigs, effects }: what is drawn from materials and parts. Needs lighting
     let picture = null, posted = null; // the page's canvas; the finished picture
     let ready = false, shown = false;
     let lit = false;   // the canvas holds only the HUD: light() took the world
     let complete = false; // `posted` holds a picture
+    let scene = null;  // what is lit; outlives a lost context
     let scaler = null, scalerMax = 0, measured = 0;
     const picker = createLevelPicker();
 
@@ -81,17 +90,13 @@ export function createRenderer({ base, onChange }) {
         posted ||= device.createTarget(w, h);
     }
 
-    // Draw what `fill` adds and blend it into the page's canvas.
-    function batch(fill) {
-        const from = sprites.count;
-        fill();
-        if (sprites.count === from) return;
+    // Draw something with the GPU and blend it into the page's canvas.
+    function paint(draw) {
         const { gl } = device, { ctx } = base, { pixelWidth: w, pixelHeight: h } = view;
         device.bindTarget(null, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
-        device.blend('over');
-        sprites.draw(from, base.matrix(), w, h);
+        draw(base.matrix(), w, h);
         device.blend('none');
         ctx.save();
         base.setMatrix(new DOMMatrix());
@@ -100,8 +105,35 @@ export function createRenderer({ base, onChange }) {
         ctx.drawImage(canvas, 0, 0, w, h, 0, 0, w, h);
         ctx.restore();
     }
+    function drawSprites(from, matrix, w, h) { device.blend('over'); sprites.draw(from, matrix, w, h); }
+    // … the sprites that `fill` adds.
+    function batch(fill) {
+        const from = sprites.count;
+        fill();
+        art?.forge.finish();
+        if (sprites.count > from) paint((matrix, w, h) => drawSprites(from, matrix, w, h));
+    }
+
+    /** Is the world drawn with materials and parts? Otherwise with the art before them. */
+    const modern = () => !!art && !!level();
+    const clock = () => (calm() ? 0 : viewNow() / 1000 % 3600);
+    function lookingAt(m, w, h) {
+        const { inverse, offset, visible } = viewOf(m, w, h), uSize = [w, h];
+        return {
+            visible, back: { uInverse: inverse, uInverseOffset: offset, uSize },
+            place: { uMatrix: [m.a, m.b, m.c, m.d], uOffset: [m.e, m.f], uSize },
+        };
+    }
 
     const calm = () => !!globalThis.isReducedMotion?.();
+
+    // For drawing a world: `gpu` below, with nothing in its batches yet.
+    function drawer() {
+        if (!enabled()) return null;
+        fitBuffers();
+        sprites.begin();
+        return gpu;
+    }
 
     // The canvas holds the finished world, still under the camera's transform.
     function light(rs, only) {
@@ -110,7 +142,8 @@ export function createRenderer({ base, onChange }) {
         fitBuffers();
         const { ctx } = base, { pixelWidth: w, pixelHeight: h } = view;
         const tables = { arena: globalThis.arena, enemies: globalThis.enemies, projectiles: globalThis.projectiles };
-        lighting.world(base.canvas, base.matrix(), w, h, LEVELS[name], rs, tables, { only, calm: calm() });
+        if (modern() && only === undefined) art.effects.collect(rs, globalThis.arena);
+        lighting.world(base.canvas, base.matrix(), w, h, LEVELS[name], rs, tables, { only, calm: calm(), floor: modern() && art.ground.active });
         ctx.save();
         base.setMatrix(new DOMMatrix());
         ctx.clearRect(0, 0, w, h);
@@ -122,8 +155,68 @@ export function createRenderer({ base, onChange }) {
     /** What the drawing code calls for ported entities. */
     const gpu = {
         gold: rs => batch(() => sprites.gold(rs)),
-        enemies: rs => batch(() => sprites.enemies(rs, !!level())),
-        effects: rs => batch(() => { sprites.particles(rs); sprites.texts(rs); }),
+        enemies: rs => {
+            const rigs = modern() ? art.rigs : null;
+            gpu.remains(rs);
+            batch(() => {
+                if (rigs) for (const b of rs.bossInstances) if (!b._netHidden && rigs.has(b)) sprites.parts(rigs.body(rs, b), rigs);
+                sprites.enemies(rs, !!level(), rigs);
+            });
+        },
+        /** A boss made of parts. False: it paints itself. */
+        boss(rs, b) {
+            if (!modern() || !art.rigs.has(b)) return false;
+            batch(() => sprites.parts(art.rigs.body(rs, b), art.rigs));
+            return true;
+        },
+        /** Pieces of those who fell a moment ago. */
+        remains(rs) { if (modern()) batch(() => sprites.parts(art.rigs.remains(rs), art.rigs)); },
+        /** Something heavy comes down on the ground. */
+        land(thing) { if (modern()) art.effects.slam(thing); },
+        effects: rs => batch(() => { if (!modern()) sprites.particles(rs); sprites.texts(rs); }),
+
+        /** The floor of the arena. False when the biome has none: draw it on the canvas. */
+        ground(arena) {
+            if (!modern()) return false;
+            const seen = lookingAt(base.matrix(), view.pixelWidth, view.pixelHeight);
+            art.effects.begin(seen.visible);
+            art.rigs.begin(arena);
+            if (!art.ground.use(arena)) return false;
+            art.effects.embers();
+            art.forge.finish();
+            paint(() => art.ground.color(lighting.noise, arena, seen, seen.place, clock()));
+            return true;
+        },
+        /** Is this zone part of the floor? */
+        paintsZone: zone => modern() && art.ground.paints(zone),
+        /** The obstacles, and what lies around. False when the canvas has to draw them. */
+        blocks(arena) {
+            if (!modern() || !art.ground.active) return false;
+            const own = art.ground.ownsBlocks, from = sprites.count;
+            art.rigs.things(art.ground.things).forEach(p => sprites.part(p));
+            art.forge.finish();
+            paint((matrix, w, h) => {
+                if (sprites.count > from) drawSprites(from, matrix, w, h);
+                const { visible, place } = lookingAt(matrix, w, h);
+                device.blend('none');
+                if (own) art.ground.blockColor(arena, visible, place, clock());
+            });
+            return own;
+        },
+
+        /** Is this enemy put together from parts? Then `enemies` draws it. */
+        hasBody: e => modern() && art.rigs.has(e),
+        /** Is this hero made of parts? */
+        hasHero: p => modern() && art.rigs.hasHero(p),
+        /** The hero, at the place in the drawing order where this is called. False: no parts for this one. */
+        hero(rs, p) {
+            if (!modern() || !art.rigs.hasHero(p)) return false;
+            batch(() => sprites.parts(art.rigs.hero(rs, p), art.rigs));
+            return true;
+        },
+        /** Drawn as light, after the world. */
+        showsShot: (rs, i) => modern() && art.effects.shows(rs, i),
+        get showsBlades() { return modern(); },
         light,
     };
 
@@ -146,9 +239,17 @@ export function createRenderer({ base, onChange }) {
     async function start() {
         await device.programsReady();
         atlas = createAtlas(device);
-        sprites = createSprites(device, atlas);
         lighting?.free();
-        lighting = device.hdr ? createLighting(device, lighting?.scene) : null;
+        art = lighting = null;
+        if (device.hdr) {
+            scene ||= createScene();
+            const forge = createForge(device, MATERIALS), ground = createGround(device, forge);
+            const effects = createEffects(device, { lights: scene.lights, wave: scene.wave, decal: ground.mark, flare: ground.flare });
+            art = { forge, ground, effects, rigs: createRigs(forge, effects) };
+            art.rigs.warmUp(); ground.warmUp();
+            lighting = createLighting(device, art, scene);
+        }
+        sprites = createSprites(device, atlas, art?.forge);
         // Draw once with everything while the loading screen is up: drivers
         // finish compiling a shader at its first use.
         fitBuffers();
@@ -161,7 +262,10 @@ export function createRenderer({ base, onChange }) {
         compose(look, false);
         if (lighting) {
             lighting.warmUp(base.canvas, view.pixelWidth, view.pixelHeight, posted, picture, look);
-            globalThis.gameLights = { add: lighting.scene.lights.add, wave: lighting.scene.wave };
+            globalThis.gameLights = { add: scene.lights.add, wave: scene.wave };
+            // The simulation's particles and blasts, while they are drawn as light.
+            globalThis.gameEffects = { get on() { return enabled() && modern(); }, blast: art.effects.blast, take: art.effects.take };
+            globalThis.arenaMargin = arena => (enabled() && modern() && arena.biomeType === 'fire' ? MARGIN : 0);
         }
         device.pass('upscale', null, { uImage: posted, uTexel: [1, 1], uSharpen: 0, ...SEE_ALL, uSee: 0 });
         finish();
@@ -210,7 +314,7 @@ export function createRenderer({ base, onChange }) {
         get device() { return device; },
         get lighting() { return lighting; }, // for the forge viewer
         get stats() {
-            return enabled() ? { gpuMs: device.timer.ms, gpuSamples: device.timer.samples, sprites: sprites.count, pictures: atlas.count, lighting: level(), lights: lighting?.scene.lights.chosen.count ?? 0 } : null;
+            return enabled() ? { gpuMs: device.timer.ms, gpuSamples: device.timer.samples, sprites: sprites.count, pictures: atlas.count, lighting: level(), lights: lighting?.scene.lights.chosen.count ?? 0, particles: art?.effects.particles.count ?? 0 } : null;
         },
 
         /**
@@ -227,17 +331,18 @@ export function createRenderer({ base, onChange }) {
             return scaler.scale;
         },
 
-        /** Start a frame. Returns the sprite drawer, or null for the old renderer. */
+        /** Start a frame. Returns the drawer for the world, or null for the old renderer. */
         begin() {
             if (!enabled()) return null;
-            fitBuffers();
             if (!level()) lighting?.free();
             atlas.maintain(view.unit);
-            sprites.begin();
             base.allowBlur(!level());
             device.timer.begin();
-            return gpu;
+            return drawer();
         },
+
+        /** The same for cinematics, which paint themselves before the frame starts. */
+        get drawer() { return drawer(); },
 
         /**
          * The world is complete: light it, and treat what follows as HUD. Call

@@ -110,14 +110,23 @@ describe('scene for the lighting', () => {
     };
     const hero = { x: 500, y: 500, radius: 20, stats: { color: '#00ff00' }, draw() {} };
     const slot = fields => ({ x: 600, y: 400, alpha: 1, sides: 6, radius: 20, subType: 'BASIC', color: '#ff0000', _slotIdx: () => 0, ...fields });
-    const collect = (scene, tables, options, from = sheet()) => {
-        scene.collect(runState, { arena: arena(), enemies: [], projectiles: [], ...tables }, everywhere, from, options);
+    const nobody = { count: 0, placed: [], has: () => false, hasHero: () => false }; // no character made of parts
+    const collect = (scene, tables, options, from = sheet(), rigs = nobody) => {
+        scene.collect(runState, { arena: arena(), enemies: [], projectiles: [], ...tables }, everywhere, from, rigs, options);
         scene.lights.choose(everywhere, 8, options?.calm);
         return { blocks: rows(scene.blocks), bodies: rows(scene.bodies), forms: Array.from({ length: scene.forms.count }, (_, i) => [...scene.forms.data.subarray(i * 12, i * 12 + 12)]), warps: rows(scene.warps), lights: rows(scene.lights.chosen) };
     };
     const saved = {};
     beforeEach(() => { for (const k of ['player', 'player2', 'currentWeather']) { saved[k] = runState[k]; runState[k] = null; } clearProjectiles(runState); runState.player = hero; });
     afterEach(() => { Object.assign(runState, saved); clearProjectiles(runState); });
+
+    it('takes a character made of parts by its body alone: its height is in the parts', () => {
+        const enemy = slot({ x: 400, y: 300 }), rigs = { ...nobody, has: e => e === enemy, hasHero: () => true };
+        const alone = collect(createScene(), {}, {}, sheet(), rigs), both = collect(createScene(), { enemies: [enemy] }, {}, sheet(), rigs);
+        expect(alone.forms).toHaveLength(0);
+        expect(both.forms).toHaveLength(0);
+        expect(both.bodies).toHaveLength(alone.bodies.length + 1);
+    });
 
     it('never gives away an enemy the player cannot see', () => {
         const enemy = slot({ x: 400, y: 300, isElite: true });

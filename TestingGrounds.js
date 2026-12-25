@@ -2,6 +2,7 @@
 import { Boss } from './Boss.js';
 import { Enemy } from './Enemy.js';
 import { ENEMY_TYPES } from './Constants.js';
+import { view } from './core/view.js';
 
 const TestingGrounds = {
     spawnMenuOpen: false,
@@ -285,13 +286,16 @@ const TestingGrounds = {
     },
 
     drawHUD(ctx) {
+        // Bottom middle: the corners belong to the HUD.
         ctx.save();
+        ctx.translate(view.width / 2, view.height - 28);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-        roundRect(ctx, 10, 10, 360, 36, 6);
+        roundRect(ctx, -190, -18, 380, 36, 6);
         ctx.fill();
         ctx.fillStyle = '#f1c40f';
         ctx.font = 'bold 13px monospace';
-        ctx.fillText('[TAB] Spawn Menu    [C] Clear    [N] Skip Wave', 20, 33);
+        ctx.textAlign = 'center';
+        ctx.fillText('[TAB] Spawn Menu    [C] Clear    [N] Skip Wave', 0, 5);
         ctx.restore();
     }
 };

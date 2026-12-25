@@ -1220,16 +1220,17 @@ class Player {
         if (this._fireAnimTimer > 0) this._fireAnimTimer--;
     }
 
-    draw() {
+    /** `gpu` (render/index.js): draws heroes that are made of parts. */
+    draw(gpu = null) {
         drawFires(ctx, this.fires);
         // DLC hook: customDraw replaces the whole draw. Heroes that only add
         // effects around the normal figure call player.drawBody() themselves.
         if (this.customDraw) this.customDraw(ctx);
-        else this.drawBody();
+        else this.drawBody(gpu);
     }
 
-    /** The standard hero figure: auras, buff rings, sprite, dash bar. */
-    drawBody() {
+    /** The standard hero figure: auras, buff rings, sprite, dash bar. `gpu`: see draw. */
+    drawBody(gpu = null) {
         ctx.save();
         ctx.translate(this.x, this.y);
         // Use stored aimAngle instead of calculating from mouse every frame
@@ -1262,7 +1263,7 @@ class Player {
         }
 
         // Transformation Aura (all heroes — uses hero accent colour automatically)
-        if (this.transformActive) {
+        if (this.transformActive && !gpu?.hasHero(this)) {
             const t  = viewNow() / 1000;
             const hc = this.stats.color;
 
@@ -1325,7 +1326,10 @@ class Player {
 
         const _fireRaise = this._fireAnimTimer > 0
             ? Math.sin(this._fireAnimTimer / 8 * Math.PI) : 0;
-        drawHeroSprite(ctx, this.isGolden ? '#f1c40f' : this.stats.color, this.radius,
+        ctx.rotate(-this.aimAngle); ctx.translate(-this.x, -this.y); // the GPU places parts in the world
+        const _sculpted = gpu?.hero(runState, this);
+        ctx.translate(this.x, this.y); ctx.rotate(this.aimAngle);
+        if (!_sculpted) drawHeroSprite(ctx, this.isGolden ? '#f1c40f' : this.stats.color, this.radius,
             { lean: this._lean, fireRaise: _fireRaise });
         ctx.restore();
 
